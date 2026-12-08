@@ -1,15 +1,31 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import { deleteHostComment, HostConnection } from "./main/connection";
 import { getConnectionConfig, getConnectionSettings, saveConnectionSettings } from "./main/secrets";
-import { createControlWindow } from "./main/windows";
+import { createControlWindow, createOverlayWindow } from "./main/windows";
 import type { ConnectionSettingsUpdate } from "./shared/types";
 
 let controlWindow: BrowserWindow | undefined;
+let overlayWindow: BrowserWindow | undefined;
+let overlayVisible = true;
 
 const connection = new HostConnection({
-  onEvent: (event) => controlWindow?.webContents.send("nico-dou:serverEvent", event),
+  onEvent: (event) => {
+    controlWindow?.webContents.send("nico-dou:serverEvent", event);
+    // オーバーレイ窓へ流すのは新しい投稿だけ。snapshot は一覧専用で流さない (設計書 6.3)。
+    if (event.type === "comment") overlayWindow?.webContents.send("nico-dou:serverEvent", event);
+  },
   onStatus: (status) => controlWindow?.webContents.send("nico-dou:connectionStatus", status),
 });
+
+/** オーバーレイ窓の表示・非表示を切り替える。結果の表示状態を返す。 */
+const setOverlayVisible = (visible: boolean): boolean => {
+  overlayVisible = visible;
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    if (visible) overlayWindow.showInactive();
+    else overlayWindow.hide();
+  }
+  return overlayVisible;
+};
 
 /** 保存済み設定で接続する。サーバー URL かトークンが無ければ何もしない。 */
 const connectIfConfigured = async (): Promise<void> => {
@@ -27,6 +43,10 @@ const saveAndReconnect = async (update: ConnectionSettingsUpdate) => {
   return view;
 };
 
+ipcMain.handle("nico-dou:getOverlayVisible", () => overlayVisible);
+ipcMain.handle("nico-dou:setOverlayVisible", (_event, visible: boolean) =>
+  setOverlayVisible(Boolean(visible)),
+);
 ipcMain.handle("nico-dou:getConnectionSettings", () => getConnectionSettings());
 ipcMain.handle("nico-dou:saveConnectionSettings", (_event, update: ConnectionSettingsUpdate) =>
   saveAndReconnect(update),
@@ -43,6 +63,11 @@ ipcMain.handle("nico-dou:deleteComment", async (_event, id: string) => {
   if (status < 200 || status >= 300) throw new Error(`削除に失敗しました: HTTP ${status}`);
 });
 
+const openOverlayWindow = (): void => {
+  overlayWindow = createOverlayWindow();
+  if (overlayVisible) overlayWindow.showInactive();
+};
+
 const openControlWindow = (): void => {
   controlWindow = createControlWindow();
   const win = controlWindow;
@@ -54,10 +79,11 @@ const openControlWindow = (): void => {
 
 app.whenReady().then(() => {
   openControlWindow();
+  openOverlayWindow();
   void connectIfConfigured();
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) openControlWindow();
+    if (!controlWindow || controlWindow.isDestroyed()) openControlWindow();
   });
 });
 

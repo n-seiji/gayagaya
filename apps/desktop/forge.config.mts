@@ -30,6 +30,10 @@ const config: ForgeConfig = {
           name: "control_window",
           config: "vite.renderer.config.mts",
         },
+        {
+          name: "overlay_window",
+          config: "vite.renderer.config.mts",
+        },
       ],
     }),
     // Fuses are used to enable/disable various Electron functionality

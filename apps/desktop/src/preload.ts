@@ -7,6 +7,8 @@ const api: NicoDouApi = {
   getConnectionSettings: () => ipcRenderer.invoke("nico-dou:getConnectionSettings"),
   saveConnectionSettings: (update) => ipcRenderer.invoke("nico-dou:saveConnectionSettings", update),
   deleteComment: (id) => ipcRenderer.invoke("nico-dou:deleteComment", id),
+  getOverlayVisible: () => ipcRenderer.invoke("nico-dou:getOverlayVisible"),
+  setOverlayVisible: (visible) => ipcRenderer.invoke("nico-dou:setOverlayVisible", visible),
   onServerEvent: (listener) => {
     const handler = (_event: IpcRendererEvent, event: ServerEvent) => listener(event);
     ipcRenderer.on("nico-dou:serverEvent", handler);

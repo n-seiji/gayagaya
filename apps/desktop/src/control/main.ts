@@ -43,7 +43,31 @@ const settingsForm = el("form", "settings-form");
 settingsForm.append(serverUrlLabel, tokenLabel, saveButton);
 const statusText = el("p", "status", "切断");
 const settingsMessage = el("p", "message");
-settingsSection.append(el("h1", undefined, "nico-dou"), settingsForm, statusText, settingsMessage);
+const overlayCheckbox = el("input") as HTMLInputElement;
+overlayCheckbox.type = "checkbox";
+overlayCheckbox.checked = true;
+const overlayLabel = el("label", "field overlay-toggle", "オーバーレイを表示");
+overlayLabel.prepend(overlayCheckbox);
+overlayCheckbox.addEventListener("change", () => {
+  const visible = overlayCheckbox.checked;
+  void window.nicoDou
+    .setOverlayVisible(visible)
+    .then((result) => {
+      overlayCheckbox.checked = result;
+    })
+    .catch((error: unknown) => {
+      overlayCheckbox.checked = !visible;
+      settingsMessage.textContent = `オーバーレイの切り替えに失敗しました: ${String(error)}`;
+    });
+});
+
+settingsSection.append(
+  el("h1", undefined, "nico-dou"),
+  settingsForm,
+  statusText,
+  settingsMessage,
+  overlayLabel,
+);
 
 // ---- 一覧 ----
 const commentsList = el("ul", "comments");
@@ -162,6 +186,10 @@ window.nicoDou.onConnectionStatus((status) => {
 window.nicoDou.onServerEvent((event) => {
   state = applyServerEvent(state, event);
   render();
+});
+
+void window.nicoDou.getOverlayVisible().then((visible) => {
+  overlayCheckbox.checked = visible;
 });
 
 void window.nicoDou.getConnectionSettings().then((view) => {

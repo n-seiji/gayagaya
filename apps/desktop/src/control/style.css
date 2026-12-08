@@ -44,6 +44,13 @@ body {
   min-height: 1em;
 }
 
+.overlay-toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
 .lists {
   display: grid;
   grid-template-columns: 2fr 1fr;

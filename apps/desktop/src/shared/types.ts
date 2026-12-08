@@ -18,11 +18,13 @@ export type ConnectionSettingsUpdate = Readonly<{
 
 export type Unsubscribe = () => void;
 
-/** preload が操作窓の renderer に公開する API (メイン側がトークンと通信を持つ)。 */
+/** preload が renderer に公開する API (メイン側がトークンと通信を持つ)。 */
 export type NicoDouApi = Readonly<{
   getConnectionSettings: () => Promise<ConnectionSettingsView>;
   saveConnectionSettings: (update: ConnectionSettingsUpdate) => Promise<ConnectionSettingsView>;
   deleteComment: (id: string) => Promise<void>;
+  getOverlayVisible: () => Promise<boolean>;
+  setOverlayVisible: (visible: boolean) => Promise<boolean>;
   onServerEvent: (listener: (event: ServerEvent) => void) => Unsubscribe;
   onConnectionStatus: (listener: (status: ConnectionStatus) => void) => Unsubscribe;
 }>;
