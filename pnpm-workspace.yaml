@@ -1,0 +1,12 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+# Electron Forge は node_modules を平らに置く構成を前提にしている
+nodeLinker: hoisted
+# 公開から 3 日（分単位）経っていないパッケージは入れない（乗っ取られたリリースへの備え）
+minimumReleaseAge: 4320
+# グローバル仮想ストアは使わない（CVE-2026-145650 はこの機能が有効なときに影響する）
+enableGlobalVirtualStore: false
+allowBuilds:
+  esbuild: true
+  workerd: true

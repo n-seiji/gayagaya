@@ -1,0 +1,15 @@
+{
+  "name": "@nico-dou/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "check": "oxlint && oxfmt --check && tsc --noEmit && vitest run --passWithNoTests"
+  }
+}
