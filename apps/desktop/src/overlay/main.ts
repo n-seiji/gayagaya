@@ -1,8 +1,12 @@
 import {
   COMBO_TRIGGER_COUNT,
   COMMENT_FLOW_DURATION_MS,
+  HIGH_SUPERCHAT_DISPLAY_MS,
+  HIGH_SUPERCHAT_MIN_AMOUNT_YEN,
   REACTION_IDS,
   REACTIONS,
+  SUPERCHAT_CONFETTI_MIN_AMOUNT_YEN,
+  SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS,
   SUPERCHATS,
   type Comment,
   type Direction,
@@ -10,6 +14,11 @@ import {
   type ReactionId,
 } from "@nico-dou/shared";
 import { advanceCombo, createComboState, type ComboGauge, type ComboResult } from "./combo";
+import {
+  applyMilestoneSnapshot,
+  applyMilestoneUser,
+  createMilestoneTrackingState,
+} from "./milestones";
 import { playClapCrackers } from "./effects/clap";
 import { playHeartEffect } from "./effects/heart";
 import { playLaughEffect } from "./effects/laugh";
@@ -19,7 +28,7 @@ import { playWowEffect } from "./effects/wow";
 import { allocateLane, computeFlowRoute, laneCountFor } from "./flow";
 import "./style.css";
 
-// オーバーレイ窓の renderer。新しい comment だけを流す (snapshot は流さない。設計書 6.3)。
+// オーバーレイ窓の renderer。新しい comment だけを流す (snapshot は合計の基準だけに使い、流さない。設計書 6.3、8.6)。
 // 投稿された文字列は必ず textContent で描く。
 
 /** 同時に画面に置けるコメントの上限 (設計書 8.2)。超えた分は流さない。 */
@@ -78,17 +87,17 @@ const renderGauges = (gauges: readonly ComboGauge[]): void => {
   }
 };
 
-/** 全部盛りの中央表示 (設計書 8.5)。3 秒出す。 */
-const playJumboText = (): void => {
+/** 中央表示 (設計書 8.5 の全部盛りと 8.6 の合計の節目で使う)。 */
+const playCenterText = (text: string, durationMs: number): void => {
   const layer = document.createElement("div");
   layer.className = "effect-center";
   layer.setAttribute("aria-hidden", "true");
   const node = document.createElement("span");
   node.className = "effect-jumbo-text";
-  node.textContent = "大盛り上がり！";
+  node.textContent = text;
   layer.appendChild(node);
   stage.appendChild(layer);
-  setTimeout(() => layer.remove(), 3000);
+  setTimeout(() => layer.remove(), durationMs);
   node.animate(
     [
       { transform: "scale(0.5)", opacity: 0 },
@@ -97,7 +106,7 @@ const playJumboText = (): void => {
       { transform: "scale(1)", opacity: 1, offset: 0.85 },
       { transform: "scale(1)", opacity: 0 },
     ],
-    { duration: 3000, easing: "ease-out", fill: "backwards" },
+    { duration: durationMs, easing: "ease-out", fill: "backwards" },
   );
 };
 
@@ -105,7 +114,7 @@ const applyComboResult = (result: ComboResult): void => {
   renderGauges(result.gauges);
   if (result.jumbo) {
     for (const reaction of REACTION_IDS) playEffect(reaction);
-    playJumboText();
+    playCenterText("大盛り上がり！", 3000);
   } else {
     for (const effect of result.effects) playEffect(effect);
   }
@@ -175,6 +184,51 @@ const flowComment = (comment: Comment): void => {
   animation.onfinish = remove;
   animation.oncancel = remove;
 };
+
+const formatMoney = (amount: number): string => `¥${amount.toLocaleString("ja-JP")}`;
+
+// 高額スパチャの上部表示 (設計書 8.6)。同時に 1 件だけ出し、重なったら順番に出す。
+const spotlightQueue: Comment[] = [];
+let spotlightShowing = false;
+
+const showNextSpotlight = (): void => {
+  const comment = spotlightQueue.shift();
+  if (!comment) {
+    spotlightShowing = false;
+    return;
+  }
+  if (comment.superchatAmount === null) {
+    showNextSpotlight();
+    return;
+  }
+  spotlightShowing = true;
+  const node = document.createElement("div");
+  node.className = "superchat-spotlight";
+  node.setAttribute("aria-hidden", "true");
+  const name = document.createElement("span");
+  name.className = "superchat-spotlight-name";
+  name.textContent = comment.user.name;
+  const amount = document.createElement("span");
+  amount.className = "superchat-spotlight-amount";
+  amount.textContent = formatMoney(comment.superchatAmount);
+  const body = document.createElement("div");
+  body.className = "superchat-spotlight-body";
+  body.textContent = comment.body;
+  node.append(name, amount, body);
+  stage.appendChild(node);
+  setTimeout(() => {
+    node.remove();
+    showNextSpotlight();
+  }, HIGH_SUPERCHAT_DISPLAY_MS);
+};
+
+const enqueueSpotlight = (comment: Comment): void => {
+  spotlightQueue.push(comment);
+  if (!spotlightShowing) showNextSpotlight();
+};
+
+// 合計金額の追跡 (設計書 8.6)。snapshot は基準だけにし、祝わない。
+let milestoneTrackingState = createMilestoneTrackingState();
 
 let reactionsOnScreen = 0;
 
@@ -252,6 +306,29 @@ setInterval(() => {
 }, 250);
 
 window.nicoDou.onServerEvent((event) => {
-  if (event.type === "comment") flowComment(event.comment);
-  else if (event.type === "reaction") flowReactions(event.counts);
+  if (event.type === "comment") {
+    flowComment(event.comment);
+    const amount = event.comment.superchatAmount;
+    if (amount !== null && amount >= HIGH_SUPERCHAT_MIN_AMOUNT_YEN) {
+      enqueueSpotlight(event.comment);
+    }
+    if (amount !== null && amount >= SUPERCHAT_CONFETTI_MIN_AMOUNT_YEN) {
+      playPartyConfetti(stage);
+    }
+  } else if (event.type === "reaction") {
+    flowReactions(event.counts);
+  } else if (event.type === "snapshot") {
+    // 合計の基準だけにする。snapshot のコメントは流さない (設計書 6.3、8.6)。
+    milestoneTrackingState = applyMilestoneSnapshot(milestoneTrackingState, event.users);
+  } else if (event.type === "user") {
+    const result = applyMilestoneUser(milestoneTrackingState, event.user);
+    milestoneTrackingState = result.state;
+    if (result.milestone !== null) {
+      playClapCrackers(stage);
+      playCenterText(
+        `合計 ${result.milestone.toLocaleString("ja-JP")} 円 突破`,
+        SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS,
+      );
+    }
+  }
 });

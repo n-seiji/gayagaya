@@ -16,8 +16,11 @@ const connection = new HostConnection({
       return;
     }
     controlWindow?.webContents.send("nico-dou:serverEvent", event);
-    // オーバーレイ窓へ流すのは新しい投稿だけ。snapshot は一覧専用で流さない (設計書 6.3)。
-    if (event.type === "comment") overlayWindow?.webContents.send("nico-dou:serverEvent", event);
+    // オーバーレイ窓へ流すコメントは新しい投稿だけ (設計書 6.3)。
+    // snapshot と user は合計の基準と節目の判定にだけ使う (設計書 8.6)。
+    if (event.type === "comment" || event.type === "snapshot" || event.type === "user") {
+      overlayWindow?.webContents.send("nico-dou:serverEvent", event);
+    }
   },
   onStatus: (status) => controlWindow?.webContents.send("nico-dou:connectionStatus", status),
 });
