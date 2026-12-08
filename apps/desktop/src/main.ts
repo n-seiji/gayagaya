@@ -10,6 +10,11 @@ let overlayVisible = true;
 
 const connection = new HostConnection({
   onEvent: (event) => {
+    // リアクションはオーバーレイ窓だけに送る (一覧には出さない。設計書 4.5)。
+    if (event.type === "reaction") {
+      overlayWindow?.webContents.send("nico-dou:serverEvent", event);
+      return;
+    }
     controlWindow?.webContents.send("nico-dou:serverEvent", event);
     // オーバーレイ窓へ流すのは新しい投稿だけ。snapshot は一覧専用で流さない (設計書 6.3)。
     if (event.type === "comment") overlayWindow?.webContents.send("nico-dou:serverEvent", event);

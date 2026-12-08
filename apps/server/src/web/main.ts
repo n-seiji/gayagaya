@@ -2,11 +2,14 @@ import {
   DEFAULT_DIRECTION,
   DIRECTIONS,
   MAX_COMMENT_BODY_CHARS,
+  MAX_REACTIONS_PER_REQUEST,
+  REACTIONS,
   SUPERCHATS,
   codePointLength,
   isDirection,
   isSuperchatAmount,
   type Direction,
+  type ReactionId,
   type SuperchatAmount,
 } from "@nico-dou/shared";
 import "./style.css";
@@ -188,6 +191,73 @@ const renderPosting = (me: Me): void => {
     }
   };
 
+  // リアクション (設計書 4.5、7)。押された回数を種類ごとに数え、1 秒ごとにまとめて送る。
+  const reactionBar = element("div", "reaction-bar");
+  const pendingCounts = new Map<ReactionId, number>();
+  let pendingTotal = 0;
+
+  const floatPressedEmoji = (wrap: HTMLElement, emoji: string): void => {
+    const node = element("span", "reaction-float", emoji);
+    wrap.appendChild(node);
+    const animation = node.animate(
+      [
+        { transform: "translate(-50%, 0px)", opacity: 1 },
+        { transform: "translate(-50%, -44px)", opacity: 0 },
+      ],
+      { duration: 800, easing: "ease-out" },
+    );
+    let removed = false;
+    const remove = (): void => {
+      if (removed) return;
+      removed = true;
+      node.remove();
+    };
+    animation.onfinish = remove;
+    animation.oncancel = remove;
+  };
+
+  for (const reaction of REACTIONS) {
+    const wrap = element("span", "reaction-button-wrap");
+    const button = element("button", "reaction-button", reaction.emoji);
+    button.type = "button";
+    button.setAttribute("aria-label", reaction.meaning);
+    button.addEventListener("click", () => {
+      floatPressedEmoji(wrap, reaction.emoji);
+      // 1 リクエストの合計上限を超えた分は捨てる (持ち越さない)。
+      if (pendingTotal >= MAX_REACTIONS_PER_REQUEST) return;
+      pendingCounts.set(reaction.id, (pendingCounts.get(reaction.id) ?? 0) + 1);
+      pendingTotal += 1;
+    });
+    wrap.appendChild(button);
+    reactionBar.appendChild(wrap);
+  }
+
+  const sendPendingReactions = (): void => {
+    if (pendingTotal === 0) return;
+    const counts: Partial<Record<ReactionId, number>> = {};
+    for (const [id, count] of pendingCounts) {
+      counts[id] = count;
+    }
+    pendingCounts.clear();
+    pendingTotal = 0;
+    void (async (): Promise<void> => {
+      try {
+        const response = await fetch("/api/reactions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ counts }),
+        });
+        if (!response.ok) {
+          // 裏で送るため画面には出さない (失敗しても投稿の流れは止めない)。
+          console.error(`リアクションの送信に失敗しました: HTTP ${response.status}`);
+        }
+      } catch (error) {
+        console.error(error);
+      }
+    })();
+  };
+  const reactionTimer = window.setInterval(sendPendingReactions, 1000);
+
   const logoutButton = element("button", "logout-button", "ログアウト");
   logoutButton.type = "button";
   logoutButton.addEventListener("click", () => {
@@ -198,6 +268,8 @@ const renderPosting = (me: Me): void => {
           errorEl.textContent = await errorMessageFrom(response);
           return;
         }
+        // ログアウトしたら定期送信を止める。
+        window.clearInterval(reactionTimer);
         window.location.href = "/";
       } catch {
         errorEl.textContent = GENERIC_ERROR;
@@ -206,6 +278,7 @@ const renderPosting = (me: Me): void => {
   });
 
   container.appendChild(form);
+  container.appendChild(reactionBar);
   container.appendChild(logoutButton);
   root.replaceChildren(container);
 };

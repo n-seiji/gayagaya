@@ -1,12 +1,14 @@
 import {
   COMMENT_POST_INTERVAL_MS,
   DEFAULT_DIRECTION,
+  REACTION_POST_INTERVAL_MS,
   SNAPSHOT_COMMENT_LIMIT,
   isDirection,
   isSuperchatAmount,
   type Comment,
   type CreateCommentInput,
   type Direction,
+  type ReactionCounts,
   type ServerEvent,
   type SuperchatAmount,
   type User,
@@ -36,6 +38,11 @@ type CommentJoinRow = Readonly<{
 /** `postComment` の結果。間隔制限のときだけ `ok: false`。 */
 export type PostCommentResult =
   | Readonly<{ ok: true; comment: Comment; superchatTotal: number; duplicate: boolean }>
+  | Readonly<{ ok: false; reason: "rate_limited" }>;
+
+/** `postReactions` の結果。間隔制限のときだけ `ok: false`。 */
+export type PostReactionsResult =
+  | Readonly<{ ok: true }>
   | Readonly<{ ok: false; reason: "rate_limited" }>;
 
 const COMMENT_JOIN_COLUMNS =
@@ -218,6 +225,29 @@ export class Room extends DurableObject<Env> {
           user: { ...result.comment.user, superchatTotal: result.superchatTotal },
         });
       }
+    }
+    return result;
+  }
+
+  /**
+   * リアクションを配信するだけ。テーブルには保存せず、ユーザーの行も作らない (設計書 4.5)。
+   * 間隔制限の最終送信時刻だけ meta テーブルに持つ (コメントの最終時刻は comments から読むのと同じく、
+   * ハイバネーションをまたいでも効くように永続化する)。
+   */
+  async postReactions(user: AuthUser, counts: ReactionCounts): Promise<PostReactionsResult> {
+    const now = Date.now();
+    const result = this.ctx.storage.transactionSync((): PostReactionsResult => {
+      const key = `reaction_last_at:${user.sub}`;
+      const last = this.readMeta(key);
+      if (last !== null && now - Number(last) < REACTION_POST_INTERVAL_MS) {
+        return { ok: false, reason: "rate_limited" };
+      }
+      this.writeMeta(key, String(now));
+      return { ok: true };
+    });
+
+    if (result.ok) {
+      this.broadcast({ type: "reaction", counts });
     }
     return result;
   }

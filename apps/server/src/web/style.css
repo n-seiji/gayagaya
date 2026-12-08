@@ -8,7 +8,8 @@ body {
 .app {
   max-width: 480px;
   margin: 0 auto;
-  padding: 16px;
+  /* 下に固定するリアクション欄に隠れないよう、下の余白を広く取る。 */
+  padding: 16px 16px 96px;
   box-sizing: border-box;
 }
 
@@ -105,4 +106,42 @@ textarea {
   color: #aaa;
   border: 1px solid #555;
   margin-top: 16px;
+}
+
+.reaction-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+  background: rgba(17, 17, 17, 0.92);
+  border-top: 1px solid #333;
+  z-index: 10;
+}
+
+.reaction-button-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.reaction-button {
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  font-size: 28px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.reaction-float {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, 0);
+  font-size: 20px;
+  line-height: 1;
+  pointer-events: none;
 }

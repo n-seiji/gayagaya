@@ -42,6 +42,17 @@ const postComment = async (
     }),
   });
 
+const postReaction = async (user: AuthUser, counts: Record<string, unknown>): Promise<Response> =>
+  SELF.fetch(`${ORIGIN}/api/reactions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: await sessionCookie(user),
+      Origin: ORIGIN,
+    },
+    body: JSON.stringify({ counts }),
+  });
+
 const fetchMe = async (user: AuthUser): Promise<MeResponse> => {
   const res = await SELF.fetch(`${ORIGIN}/api/me`, {
     headers: { Cookie: await sessionCookie(user) },
@@ -313,6 +324,111 @@ describe("スパチャ", () => {
     // 金額無しで user が配信されていれば 3 件目は delete にならない。
     expect(events[2]?.type).toBe("delete");
     ws.close();
+  });
+});
+
+describe("POST /api/reactions", () => {
+  it("送ると接続中の WebSocket に reaction が届き、投稿者の情報は載らない", async () => {
+    const user = makeUser("reaction-poster");
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+
+    const res = await postReaction(user, { clap: 3, heart: 1 });
+    expect(res.status).toBe(204);
+
+    await waitForCount(2);
+    const reactionEvent = events[1];
+    if (!reactionEvent || reactionEvent.type !== "reaction") {
+      throw new Error("reaction イベントが届かなかった");
+    }
+    expect(reactionEvent.counts).toEqual({ clap: 3, heart: 1 });
+    // 配信イベントに投稿者の情報は載せない (設計書 4.5)。
+    expect(JSON.stringify(reactionEvent)).not.toContain(user.sub);
+    expect(JSON.stringify(reactionEvent)).not.toContain(user.email);
+    ws.close();
+  });
+
+  it("セッションが無ければ 401", async () => {
+    const res = await SELF.fetch(`${ORIGIN}/api/reactions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: ORIGIN },
+      body: JSON.stringify({ counts: { clap: 1 } }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("Origin が違う POST は拒否する", async () => {
+    const user = makeUser("reaction-origin");
+    const res = await SELF.fetch(`${ORIGIN}/api/reactions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: await sessionCookie(user),
+        Origin: "http://evil.example.com",
+      },
+      body: JSON.stringify({ counts: { clap: 1 } }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("一覧にない種類は 400", async () => {
+    const res = await postReaction(makeUser("reaction-unknown"), { unknownkind: 1 });
+    expect(res.status).toBe(400);
+  });
+
+  it("空の counts は 400", async () => {
+    const res = await postReaction(makeUser("reaction-empty"), {});
+    expect(res.status).toBe(400);
+  });
+
+  it("回数が 1 以上の整数でないものは 400", async () => {
+    const user = makeUser("reaction-invalid-count");
+    for (const count of [0, -1, 1.5, "2"]) {
+      const res = await postReaction(user, { clap: count });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("合計 10 回までは受け付け、11 回以上は 400", async () => {
+    const okRes = await postReaction(makeUser("reaction-ten"), { clap: 6, heart: 4 });
+    expect(okRes.status).toBe(204);
+
+    const user = makeUser("reaction-over");
+    expect((await postReaction(user, { clap: 11 })).status).toBe(400);
+    expect((await postReaction(user, { clap: 6, heart: 5 })).status).toBe(400);
+  });
+
+  it("同じユーザーの 1 秒以内の 2 リクエスト目は 429 で、間隔を空けると送れる", async () => {
+    const user = makeUser("reaction-interval");
+    expect((await postReaction(user, { clap: 1 })).status).toBe(204);
+    expect((await postReaction(user, { clap: 1 })).status).toBe(429);
+
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect((await postReaction(user, { clap: 1 })).status).toBe(204);
+  });
+
+  it("テーブルに行が増えない (コメントもユーザーも増えず、投稿者は snapshot に出ない)", async () => {
+    const user = makeUser("reaction-only");
+    const before = await connectHostWs();
+    await before.waitForCount(1);
+    const beforeSnapshot = before.events[0];
+    if (!beforeSnapshot || beforeSnapshot.type !== "snapshot") {
+      throw new Error("snapshot が届かなかった");
+    }
+
+    expect((await postReaction(user, { party: 2 })).status).toBe(204);
+
+    const after = await connectHostWs();
+    await after.waitForCount(1);
+    const afterSnapshot = after.events[0];
+    if (!afterSnapshot || afterSnapshot.type !== "snapshot") {
+      throw new Error("snapshot が届かなかった");
+    }
+    expect(afterSnapshot.comments).toHaveLength(beforeSnapshot.comments.length);
+    expect(afterSnapshot.users).toHaveLength(beforeSnapshot.users.length);
+    expect(afterSnapshot.users.find((u) => u.id === user.sub)).toBeUndefined();
+    before.ws.close();
+    after.ws.close();
   });
 });
 

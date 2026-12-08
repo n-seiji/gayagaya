@@ -1,6 +1,7 @@
 import * as v from "valibot";
-import { MAX_COMMENT_BODY_CHARS } from "./constants";
+import { MAX_COMMENT_BODY_CHARS, MAX_REACTIONS_PER_REQUEST } from "./constants";
 import { DEFAULT_DIRECTION, DIRECTIONS } from "./directions";
+import { REACTION_IDS } from "./reactions";
 import { SUPERCHAT_AMOUNTS } from "./superchat";
 
 /** コードポイント単位での文字数 (サロゲートペア絵文字等を1文字として数える)。 */
@@ -29,6 +30,29 @@ export const createCommentRequestSchema = v.object({
   direction: v.optional(directionSchema, DEFAULT_DIRECTION),
   superchatAmount: v.optional(superchatAmountSchema),
   clientId: v.pipe(v.string(), v.uuid("clientId が正しくありません")),
+});
+
+const reactionCountSchema = v.pipe(
+  v.number(),
+  v.integer("リアクションの回数は整数で指定してください"),
+  v.minValue(1, "リアクションの回数は 1 以上で指定してください"),
+);
+
+/** リアクションの回数 (種類 → 回数)。空、合計の上限超え、一覧にない種類は検証で落ちる。 */
+export const reactionCountsSchema = v.pipe(
+  v.record(v.picklist(REACTION_IDS, "リアクションの種類が正しくありません"), reactionCountSchema),
+  v.check((counts) => Object.keys(counts).length > 0, "リアクションを 1 つ以上指定してください"),
+  v.check(
+    (counts) =>
+      Object.values(counts).reduce<number>((sum, count) => sum + (count ?? 0), 0) <=
+      MAX_REACTIONS_PER_REQUEST,
+    `リアクションは合計 ${MAX_REACTIONS_PER_REQUEST} 回まで送れます`,
+  ),
+);
+
+/** リアクションリクエスト `{ counts }` (投稿ページが 1 秒ぶんをまとめて送る)。 */
+export const createReactionRequestSchema = v.object({
+  counts: reactionCountsSchema,
 });
 
 export const commentUserSchema = v.object({
@@ -64,7 +88,7 @@ export const apiErrorResponseSchema = v.object({
   error: v.string(),
 });
 
-/** サーバーからアプリへ流れるイベント。reaction はフェーズ7で足す。 */
+/** サーバーからアプリへ流れるイベント。 */
 export const serverEventSchema = v.variant("type", [
   v.object({
     type: v.literal("snapshot"),
@@ -74,6 +98,11 @@ export const serverEventSchema = v.variant("type", [
   v.object({
     type: v.literal("comment"),
     comment: commentSchema,
+  }),
+  // 投稿者の情報は載せない (設計書 4.5)。
+  v.object({
+    type: v.literal("reaction"),
+    counts: reactionCountsSchema,
   }),
   v.object({
     type: v.literal("delete"),

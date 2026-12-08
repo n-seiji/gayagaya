@@ -1,4 +1,8 @@
-import { MAX_REQUEST_BODY_BYTES, createCommentRequestSchema } from "@nico-dou/shared";
+import {
+  MAX_REQUEST_BODY_BYTES,
+  createCommentRequestSchema,
+  createReactionRequestSchema,
+} from "@nico-dou/shared";
 import * as v from "valibot";
 import {
   defaultGoogleAuthDependencies,
@@ -148,6 +152,43 @@ export const createWorkerFetch =
           { comment: posted.comment, superchatTotal: posted.superchatTotal },
           201,
         );
+      }
+
+      if (path === "/api/reactions" && method === "POST") {
+        const user = await getSessionUser(request, env.SESSION_SECRET);
+        if (!user) return errorResponse(401, "ログインが必要です");
+        // 状態を変える session 付き API の CSRF 対策。Origin が自分のオリジンと一致することを確かめる。
+        const origin = request.headers.get("Origin");
+        if (!origin || origin !== url.origin) {
+          return errorResponse(403, "Origin が一致しません");
+        }
+        const contentLength = request.headers.get("Content-Length");
+        if (contentLength && Number(contentLength) > MAX_REQUEST_BODY_BYTES) {
+          return errorResponse(400, "リクエストが大きすぎます");
+        }
+        const rawText = await request.text();
+        if (encoder.encode(rawText).length > MAX_REQUEST_BODY_BYTES) {
+          return errorResponse(400, "リクエストが大きすぎます");
+        }
+        let body: unknown;
+        try {
+          body = JSON.parse(rawText);
+        } catch {
+          return errorResponse(400, "リクエストの形式が正しくありません");
+        }
+        const result = v.safeParse(createReactionRequestSchema, body);
+        if (!result.success) {
+          return errorResponse(
+            400,
+            result.issues[0]?.message ?? "リクエストの形式が正しくありません",
+          );
+        }
+        const stub = env.ROOM.getByName(ROOM_INSTANCE_NAME);
+        const posted = await stub.postReactions(user, result.output.counts);
+        if (!posted.ok) {
+          return errorResponse(429, "リアクションの間隔が短すぎます");
+        }
+        return new Response(null, { status: 204 });
       }
 
       return errorResponse(404, "見つかりません");

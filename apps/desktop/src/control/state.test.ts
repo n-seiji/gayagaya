@@ -81,7 +81,7 @@ describe("applyServerEvent", () => {
 
   it("一覧に無い種類のイベントは状態を変えない", () => {
     const state: ControlState = { comments: [comment(1, "そのまま", userA)], users: [userA] };
-    const reaction = { type: "reaction", counts: { clap: 1 } } as unknown as ServerEvent;
+    const reaction: ServerEvent = { type: "reaction", counts: { clap: 1 } };
     expect(applyServerEvent(state, reaction)).toEqual(state);
   });
 });

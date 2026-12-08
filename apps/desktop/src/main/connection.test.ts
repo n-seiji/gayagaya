@@ -58,10 +58,18 @@ describe("parseServerEvent", () => {
     expect(parseServerEvent(raw)).toEqual(JSON.parse(raw));
   });
 
+  it("reaction イベントもそのまま返す", () => {
+    const raw = JSON.stringify({ type: "reaction", counts: { clap: 2, heart: 1 } });
+    expect(parseServerEvent(raw)).toEqual(JSON.parse(raw));
+  });
+
   it("JSON でないもの、形の違うもの、未知の種類は null にする", () => {
     expect(parseServerEvent("not json")).toBeNull();
     expect(parseServerEvent(JSON.stringify({ type: "comment", comment: { id: 1 } }))).toBeNull();
-    expect(parseServerEvent(JSON.stringify({ type: "reaction", counts: { clap: 1 } }))).toBeNull();
+    expect(parseServerEvent(JSON.stringify({ type: "unknown-kind" }))).toBeNull();
+    expect(
+      parseServerEvent(JSON.stringify({ type: "reaction", counts: { unknownkind: 1 } })),
+    ).toBeNull();
     expect(
       parseServerEvent(
         JSON.stringify({

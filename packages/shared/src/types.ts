@@ -2,6 +2,7 @@ import type * as v from "valibot";
 import type {
   commentSchema,
   createCommentRequestSchema,
+  reactionCountsSchema,
   serverEventSchema,
   userSchema,
 } from "./schemas";
@@ -14,3 +15,6 @@ export type ServerEvent = Readonly<v.InferOutput<typeof serverEventSchema>>;
 export type CreateCommentRequest = Readonly<v.InferInput<typeof createCommentRequestSchema>>;
 /** 検証後の投稿入力。 */
 export type CreateCommentInput = Readonly<v.InferOutput<typeof createCommentRequestSchema>>;
+
+/** リアクションの回数 (種類 → 回数)。配信イベントと送信の両方で使う。 */
+export type ReactionCounts = Readonly<v.InferOutput<typeof reactionCountsSchema>>;
