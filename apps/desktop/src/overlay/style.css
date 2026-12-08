@@ -46,3 +46,156 @@ body {
   will-change: transform, opacity;
   pointer-events: none;
 }
+
+/* コンボ・全部盛りの演出 (effects/)。すべてクリック透過のまま重ねる。 */
+
+.effect-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.effect-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.effect-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.effect-grass-w,
+.effect-laugh-word {
+  position: absolute;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #4ade80;
+  text-shadow:
+    2px 0 0 #000,
+    -2px 0 0 #000,
+    0 2px 0 #000,
+    0 -2px 0 #000,
+    2px 2px 0 #000,
+    -2px -2px 0 #000,
+    2px -2px 0 #000,
+    -2px 2px 0 #000;
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.effect-laugh-word {
+  left: 0;
+  white-space: nowrap;
+}
+
+.effect-heart {
+  position: absolute;
+  line-height: 1;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.effect-wow-text {
+  font-size: 160px;
+  font-weight: 800;
+  line-height: 1;
+  color: #ffe078;
+  text-shadow:
+    3px 0 0 #000,
+    -3px 0 0 #000,
+    0 3px 0 #000,
+    0 -3px 0 #000,
+    3px 3px 0 #000,
+    -3px -3px 0 #000,
+    3px -3px 0 #000,
+    -3px 3px 0 #000;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.effect-thumbsup {
+  font-size: 180px;
+  line-height: 1;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.effect-ripple {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140px;
+  height: 140px;
+  margin: -70px 0 0 -70px;
+  border: 6px solid rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.effect-jumbo-text {
+  font-size: 72px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #fff;
+  text-shadow:
+    3px 0 0 #000,
+    -3px 0 0 #000,
+    0 3px 0 #000,
+    0 -3px 0 #000,
+    3px 3px 0 #000,
+    -3px -3px 0 #000,
+    3px -3px 0 #000,
+    -3px 3px 0 #000;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+/* ゲージ (設計書 8.5)。右下に種類ごとに表示する。 */
+
+.combo-gauges {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.combo-gauge-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #fff;
+}
+
+.combo-gauge-bar {
+  width: 120px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+
+.combo-gauge-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: #ffe078;
+}
