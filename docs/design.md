@@ -4,7 +4,7 @@
 ホスト (画面を映している人) の Mac では Electron アプリが透明なウィンドウにコメントを流す。
 
 この文書は実装者向け。会話の経緯を知らない前提で、決めたことと、決めた理由、採らなかった案を書く。
-「未確定」と書いた項目以外は、この文書のとおりに実装する。
+この文書のとおりに実装する。
 
 - 参考にする既存リポジトリ
   - バックエンド: <https://github.com/n-seiji/conf-board> (Cloudflare Workers + Durable Object + 静的ページ)
@@ -16,11 +16,11 @@
 
 ```
 参加者のブラウザ ──HTTPS──▶ Worker ──▶ Durable Object "Room" (SQLite)
-  (Google でログインして投稿)   │ 認証・セッション検証        │ コメント / ユーザー / スパチャ残数
+  (Google でログインして投稿)   │ 認証・セッション検証        │ コメント / ユーザー / スパチャ合計金額
                               │                            │
 ホストの Mac (Electron) ◀──WebSocket──────────────────────┘
   ├─ オーバーレイ窓: 透明・クリック透過・最前面。コメントを流す
-  └─ 操作窓: コメント一覧、ユーザーごとのスパチャ残数の変更、コメント削除
+  └─ 操作窓: コメント一覧、ユーザーごとのスパチャ合計金額、コメント削除
 ```
 
 | 構成要素 | 役割 | 技術 |
@@ -31,7 +31,7 @@
 | デスクトップアプリ | コメントを流す、一覧を見る、管理する | Electron Forge + Vite |
 
 Durable Object のインスタンスは `main` の 1 つだけ (conf-board と同じ)。
-部屋を分ける機能は作らない。必要になったら `getByName(roomId)` に変えて部屋ごとのインスタンスにする (→ 未確定 1)。
+部屋を分ける機能は作らない。
 
 ## 2. やること / やらないこと
 
@@ -39,13 +39,13 @@ Durable Object のインスタンスは `main` の 1 つだけ (conf-board と�
 
 1. Web で Google ログインしてコメントを投稿する
 2. 投稿ごとに流れる向きを 8 種類から選ぶ
-3. スパチャ: 文字に色が付く投稿。使える回数はユーザーごとに違い、ホストが変えられる。課金はしない
+3. スパチャ: 金額を選ぶと文字に色が付く投稿。回数や残高の制限は無い。ユーザーごとの合計金額を残す。課金はしない
 4. ホストの Mac の画面全体に、クリックを邪魔しない透明な窓でコメントを流す
-5. アプリでコメント一覧を見る、コメントを消す、スパチャ残数を変える
+5. アプリでコメント一覧とユーザーごとのスパチャ合計金額を見る、コメントを消す
 
 やらないこと (頼まれていないので作らない):
 
-- 課金、決済
+- 課金、決済、チャージ、スパチャの回数や残高の制限
 - 部屋の切り替え、複数イベントの同時開催
 - 表示するディスプレイの選択 (プライマリディスプレイ固定)
 - 投稿ページでのコメント一覧表示 (一覧はアプリだけで見る)
@@ -55,7 +55,7 @@ Durable Object のインスタンスは `main` の 1 つだけ (conf-board と�
 
 ## 3. リポジトリ構成
 
-pnpm workspace にする。Worker とアプリで、検証スキーマ・型・定数 (向きの一覧、スパチャの色) を共有するため。
+pnpm workspace にする。Worker とアプリで、検証スキーマ・型・定数 (向きの一覧、スパチャの金額と色) を共有するため。
 
 ```
 package.json              ルート。scripts: check / lint / format / typecheck / test を全 workspace に流す
@@ -68,7 +68,7 @@ packages/shared/
   src/schemas.ts          valibot のスキーマ (API の入出力、WebSocket のイベント)
   src/types.ts            スキーマから導出した型
   src/directions.ts       向きの定義
-  src/superchat.ts        スパチャの色の定義、初期残数
+  src/superchat.ts        スパチャの金額と色の定義
   src/constants.ts        文字数上限、流れる時間など
 apps/server/              conf-board と同じ形
   wrangler.jsonc
@@ -119,7 +119,7 @@ CREATE TABLE users (
   id TEXT PRIMARY KEY,                  -- Google の sub
   email TEXT NOT NULL,
   name TEXT NOT NULL,
-  superchat_remaining INTEGER NOT NULL, -- スパチャを使える残り回数
+  superchat_total INTEGER NOT NULL,     -- これまでに投げたスパチャの合計金額 (円)
   created_at INTEGER NOT NULL
 );
 
@@ -129,7 +129,7 @@ CREATE TABLE comments (
   user_id TEXT NOT NULL,
   body TEXT NOT NULL,
   direction TEXT NOT NULL,
-  superchat_color INTEGER,              -- NULL なら通常のコメント
+  superchat_amount INTEGER,             -- スパチャの金額 (円)。NULL なら通常のコメント
   seq INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
@@ -154,18 +154,35 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- seq の採番
 | `bl-tr` | 左下 → 右上 |
 | `br-tl` | 右下 → 左上 |
 
-向きは投稿者がコメントごとに選ぶ (→ 未確定 3)。文字は向きによらず横書きのまま、移動の向きだけが変わる。
+向きは投稿者がコメントごとに選ぶ。文字は向きによらず横書きのまま、移動の向きだけが変わる。
 
 ### 4.3 スパチャ
 
-- スパチャは「色付きのコメント」。投稿時に色を 1 つ選ぶと、残数を 1 消費する
-- 色は `packages/shared/src/superchat.ts` に 5 色を固定で定義する (ID は 0〜4)。通常のコメントは白文字に黒の縁取り
-- 残数はユーザーごとの整数 `superchat_remaining`。初回ログイン時に `DEFAULT_SUPERCHAT_QUOTA = 3` を入れる
-- 残数を変えられるのはホストだけ。アプリの操作窓から、ユーザーごとに 0〜99 の値を設定する (→ 未確定 2)
-- 残数の減算とコメントの INSERT は 1 つの `transactionSync` で行う。残数が 0 なら 409 を返し、コメントは保存しない
-- `client_id` が既存なら、保存済みのコメントをそのまま返し、残数は減らさない
+- スパチャは「金額を付けた色付きのコメント」。実際の課金はしない
+- 金額は `packages/shared/src/superchat.ts` に固定で定義した 5 段階から選ぶ。色は金額で決まる
 
-採らなかった案: 金額の段階ごとに色と消費量を変える (YouTube 方式)。課金がなく、段階に意味が出ない。
+  | 金額 | 色 |
+  | --- | --- |
+  | 100 円 | 青 |
+  | 500 円 | 緑 |
+  | 1,000 円 | 黄 |
+  | 5,000 円 | 橙 |
+  | 10,000 円 | 赤 |
+
+- 通常のコメントは白文字に黒の縁取り
+- 回数、残高、チャージの制限は無い。誰でも何度でも投げられる
+- ユーザーごとの合計金額を `users.superchat_total` に残す。コメントの INSERT と合計の加算は 1 つの `transactionSync` で行う
+- サーバーは一覧にない金額を 400 で拒否する
+- `client_id` が既存なら、保存済みのコメントをそのまま返し、合計は増やさない
+- コメントを削除しても合計は減らさない (投げた事実の記録として残す)
+- 画面に流すときは色だけを変える。金額は流さず、アプリの一覧に出す
+
+採らなかった案:
+
+- 使える回数をユーザーごとに持ち、ホストが変える: 本人の判断でやめた。制限をかけない
+- 残高をチャージして使う: 同上
+- 金額の自由入力: 色との対応を別に決める必要があり、入力の検証も増える
+- 合計をコメントから毎回集計する: 削除で合計が変わる。列に持てば 1 行読むだけで済む
 
 ### 4.4 上限
 
@@ -186,7 +203,7 @@ Worker で OAuth 2.0 の認可コードフローを実装する (OpenID Connect)
 1. `GET /auth/google/start`: `state`、`nonce`、PKCE の `code_verifier` を作り、短命の cookie に入れて Google へリダイレクトする。scope は `openid email profile`
 2. `GET /auth/google/callback`: `state` を照合し、`code` をトークンエンドポイントで交換する
 3. 返ってきた ID トークンを検証する: 署名 (Google の JWKS)、`iss`、`aud`、`exp`、`nonce`、`email_verified === true`
-4. Durable Object にユーザーを upsert する (初回だけスパチャ残数を入れる)
+4. Durable Object にユーザーを upsert する (初回の合計金額は 0)
 5. セッション cookie を発行して `/` に戻す
 
 ID トークンの検証には `jose` を使う (`createRemoteJWKSet` + `jwtVerify`)。足す依存はこの 1 つ。
@@ -214,7 +231,7 @@ JWKS の取得と署名検証を自前で書くより、検証漏れが起きに
   conf-board のようにリクエストをそのまま `stub.fetch` で渡すのは WebSocket の接続だけにする。
   利用者が付けたヘッダーや本文からユーザー ID を読む経路を作らない
 - 有効なセッションなのに `users` に行が無い場合 (テスト、データを消した後) は、Durable Object が投稿時に
-  セッションの中身から行を作る (スパチャ残数は初期値)。ログイン時の upsert と同じ関数を使う
+  セッションの中身から行を作る (合計金額は 0)。ログイン時の upsert と同じ関数を使う
 - 状態を変える API (`POST` / `PUT` / `DELETE`) は `Origin` ヘッダーが自分のオリジンと一致することを確かめる (CSRF 対策)
 - `SESSION_SECRET` が無ければ起動時に落とす (`wrangler.jsonc` の `secrets.required`)
 
@@ -248,10 +265,10 @@ conf-board は `/api/*` だけなので、そのまま写すと `/auth/*` が静
 | GET | `/auth/google/start` | - | Google へリダイレクト |
 | GET | `/auth/google/callback` | `code`, `state` | cookie を付けて `/` へリダイレクト |
 | POST | `/auth/logout` | - | cookie を消して 204 |
-| GET | `/api/me` | - | `{ user: { name, email, superchatRemaining } }` |
-| POST | `/api/comments` | `{ body, direction, superchatColor?, clientId }` | 201 `{ comment, superchatRemaining }` |
+| GET | `/api/me` | - | `{ user: { name, email, superchatTotal } }` |
+| POST | `/api/comments` | `{ body, direction, superchatAmount?, clientId }` | 201 `{ comment, superchatTotal }` |
 
-`POST /api/comments` の失敗: 400 (検証)、401 (未ログイン)、409 (スパチャ残数なし)、429 (投稿間隔)。
+`POST /api/comments` の失敗: 400 (検証)、401 (未ログイン)、429 (投稿間隔)。
 
 ### 6.2 ホスト向け (`Authorization: Bearer` 必須。無ければ 401)
 
@@ -260,7 +277,6 @@ conf-board は `/api/*` だけなので、そのまま写すと `/auth/*` が静
 | POST | `/api/host/ws-ticket` | - | `{ ticket }` |
 | GET | `/api/host/ws?ticket=` | (Bearer ではなくチケットで認証) | WebSocket |
 | DELETE | `/api/host/comments/:id` | - | 204 |
-| PUT | `/api/host/users/:id/superchat-quota` | `{ remaining }` (0〜99) | `{ user }` |
 
 ### 6.3 WebSocket のイベント (サーバー → アプリ)
 
@@ -269,18 +285,18 @@ type Comment = {
   id: string;
   body: string;
   direction: Direction;
-  superchatColor: SuperchatColorId | null;
+  superchatAmount: SuperchatAmount | null;
   seq: number;
   createdAt: number;
   user: { id: string; name: string; email: string };
 };
-type User = { id: string; name: string; email: string; superchatRemaining: number };
+type User = { id: string; name: string; email: string; superchatTotal: number };
 
 type ServerEvent =
   | { type: "snapshot"; comments: Comment[]; users: User[] }  // 接続直後に 1 回
   | { type: "comment"; comment: Comment }                     // 新しい投稿
   | { type: "delete"; id: string }
-  | { type: "user"; user: User };                             // 新規ユーザー、残数の変化
+  | { type: "user"; user: User };                             // 新規ユーザー、合計金額の変化
 ```
 
 - `snapshot` は一覧を埋めるためだけに使う。画面に流すのは `comment` だけ。
@@ -297,7 +313,7 @@ type ServerEvent =
 - ログイン済み:
   - 本文の入力欄 (残り文字数を表示)
   - 向きの選択 (8 種類。既定は `rtl`)
-  - スパチャの選択 (「なし」と 5 色。残数を表示し、0 なら色を選べない)
+  - スパチャの選択 (「なし」と 5 段階の金額。それぞれの色で表示する)。自分の合計金額を表示する
   - 送信ボタン。送信後は本文を空にし、スパチャを「なし」に戻す。向きは選んだまま残す
   - ログアウト
 - エラーはサーバーが返した文をそのまま出す
@@ -313,7 +329,7 @@ type ServerEvent =
 接続を main に置く理由: トークンを renderer に渡さずに済み、接続が 1 本で済む。
 
 全ての窓で `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true` (twin と同じ)。
-preload が公開する API は、イベントの購読、コメントの削除、残数の変更、接続設定の保存、オーバーレイの表示切り替えだけ。
+preload が公開する API は、イベントの購読、コメントの削除、接続設定の保存、オーバーレイの表示切り替えだけ。
 Fuses の設定は twin の `forge.config.mts` を写す。
 
 ### 8.2 オーバーレイ窓
@@ -345,8 +361,8 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 通常の窓。
 
 - 接続設定: サーバーの URL とホストトークンの入力。接続状態 (接続中 / 切断 / 認証エラー) を表示
-- コメント一覧: 新しい順。本文、投稿者の名前とメール、向き、スパチャの色、時刻。各行に削除ボタン
-- ユーザー一覧: 名前、メール、スパチャ残数。残数を数値で変えられる
+- コメント一覧: 新しい順。本文、投稿者の名前とメール、向き、スパチャの金額 (その色で表示)、時刻。各行に削除ボタン
+- ユーザー一覧: 名前、メール、スパチャの合計金額。合計金額の多い順
 - オーバーレイの表示 / 非表示の切り替え
 
 ### 8.4 再接続
@@ -378,9 +394,9 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 | --- | --- | --- |
 | 1 | workspace、lint、整形、型、CI の土台 | `pnpm check` が通る。CI が PR と main への push で動く |
 | 2 | セッション cookie の発行と検証 (`session.ts`)、Durable Object: テーブル、コメント投稿、ホストの認証、チケット、WebSocket 配信、削除 | Worker のテストで確かめる: 投稿すると接続中の WebSocket に `comment` が届く / 同じ `clientId` の再送で二重に保存されない / トークン無しのホスト API とチケット無しの WebSocket が 401 / 期限切れのチケットが 401 / 向きの不正値が 400。テストはセッション cookie をテスト用の関数で発行し、Google を呼ばない |
-| 3 | スパチャ: 残数、色、残数の変更 API | テスト: 残数ぶんだけ投稿でき、次が 409 でコメントが保存されない / 残数を変えると `user` が配信される |
+| 3 | スパチャ: 金額、色、合計金額 | テスト: スパチャを投げると合計が金額ぶん増え、`user` が配信される / 一覧にない金額が 400 / 同じ `clientId` の再送で合計が増えない / 削除しても合計が減らない |
 | 4 | Google ログインと投稿ページ | テスト: `state` 不一致、`nonce` 不一致、`email_verified` が false をそれぞれ拒否 / cookie 無しの `/api/comments` が 401 / `Origin` が違う POST を拒否。実機: `pnpm dev` でログインして投稿できる。`http://localhost:5173` で `__Host-session` (Secure 付き) が実際に保存されることをブラウザで確かめる。保存されないブラウザがあれば、cookie の名前と属性を決め直す |
-| 5 | アプリ: 接続、操作窓 (一覧、削除、残数の変更) | 実機: 投稿が一覧に出る。削除と残数の変更が反映される。サーバーを止めて起動し直すと再接続する |
+| 5 | アプリ: 接続、操作窓 (コメント一覧、ユーザー一覧、削除) | 実機: 投稿が一覧に出る。スパチャで合計金額が増える。削除が反映される。サーバーを止めて起動し直すと再接続する |
 | 6 | アプリ: オーバーレイ窓と 8 方向 | `flow.ts` のテスト: 8 方向それぞれで、開始位置と終了位置がどちらも画面の外にあり、途中で画面を通る。実機: 8.2 の確認項目 |
 
 ### 10.2 後で足すもの (最初の版では作らない)
@@ -409,14 +425,13 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 - 変更は `src/worker/host-auth.ts` と `apps/desktop/src/main/secrets.ts` に閉じる。API のパスとイベントは変えない
 - 共有トークンは残さず、コードごと消す
 
-## 11. 未確定 (本人に確認する)
+## 11. 本人に確認して決まったこと
 
-いずれも、この文書は推奨の方で書いてある。変える場合は該当の節を直す。
+1. 部屋は 1 つだけ → 1 章
+2. スパチャに回数・残高・チャージの制限をかけない。ユーザーごとの合計金額だけを残す → 4.3
+3. 向きは投稿者がコメントごとに選ぶ → 4.2
 
-1. 部屋は 1 つだけでよいか (推奨: 1 つ)。複数のイベントで同時に使うなら、部屋ごとの Durable Object にする → 1 章、6 章のパス
-2. スパチャ残数は誰が決めるか (推奨: 初期値 3、ホストがアプリで個別に変える) → 4.3
-3. 向きは誰が選ぶか (推奨: 投稿者がコメントごと)。ホストが全体の向きを決める形もありうる → 4.2
-4. 要件の貼り付けが「そして、」で途切れていた。続きの要件があれば足す
+金額の 5 段階と色の対応 (4.3 の表) は設計側で決めた値。変えるときは `packages/shared/src/superchat.ts` だけを直す。
 
 ## 12. 調べた資料
 
