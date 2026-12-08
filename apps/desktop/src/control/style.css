@@ -1,0 +1,100 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  color: #1a1a1a;
+  background: #fafafa;
+}
+
+#app {
+  padding: 16px;
+}
+
+.settings-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.field input {
+  min-width: 240px;
+}
+
+.status {
+  font-weight: 600;
+}
+
+.status[data-status="auth-error"] {
+  color: #b00020;
+}
+
+.status[data-status="connected"] {
+  color: #0a6d2e;
+}
+
+.message {
+  color: #555;
+  min-height: 1em;
+}
+
+.lists {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.comment-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-bottom: 1px solid #ddd;
+}
+
+.comment-body {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.comment-meta,
+.user-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  color: #444;
+  margin: 0;
+}
+
+.superchat {
+  font-weight: 700;
+}
+
+.delete-button {
+  align-self: flex-end;
+}
+
+.user-row {
+  padding: 6px 8px;
+  border-bottom: 1px solid #ddd;
+  color: inherit;
+}
+
+.user-total {
+  margin-left: auto;
+  font-weight: 700;
+}
