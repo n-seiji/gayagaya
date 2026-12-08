@@ -3,10 +3,12 @@ import {
   DEFAULT_DIRECTION,
   SNAPSHOT_COMMENT_LIMIT,
   isDirection,
+  isSuperchatAmount,
   type Comment,
   type CreateCommentInput,
   type Direction,
   type ServerEvent,
+  type SuperchatAmount,
   type User,
 } from "@nico-dou/shared";
 import { DurableObject } from "cloudflare:workers";
@@ -49,11 +51,14 @@ const rowToUser = (row: UserRow): User => ({
   superchatTotal: row.superchat_total,
 });
 
+const toSuperchatAmount = (value: number | null): SuperchatAmount | null =>
+  value !== null && isSuperchatAmount(value) ? value : null;
+
 const rowToComment = (row: CommentJoinRow): Comment => ({
   id: row.id,
   body: row.body,
   direction: (isDirection(row.direction) ? row.direction : DEFAULT_DIRECTION) satisfies Direction,
-  superchatAmount: row.superchat_amount,
+  superchatAmount: toSuperchatAmount(row.superchat_amount),
   seq: row.seq,
   createdAt: row.created_at,
   user: { id: row.user_id, name: row.user_name, email: row.user_email },
@@ -167,21 +172,31 @@ export class Room extends DurableObject<Env> {
 
       this.upsertUserLocked(user, now);
       const seq = this.nextSeqLocked();
+      const superchatAmount = input.superchatAmount ?? null;
       this.ctx.storage.sql.exec(
-        "INSERT INTO comments (id, client_id, user_id, body, direction, superchat_amount, seq, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)",
+        "INSERT INTO comments (id, client_id, user_id, body, direction, superchat_amount, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         id,
         input.clientId,
         user.sub,
         input.body,
         input.direction,
+        superchatAmount,
         seq,
         now,
       );
+      // コメントの INSERT と合計の加算を同じ transactionSync で行う (合計は集計し直さない)。
+      if (superchatAmount !== null) {
+        this.ctx.storage.sql.exec(
+          "UPDATE users SET superchat_total = superchat_total + ? WHERE id = ?",
+          superchatAmount,
+          user.sub,
+        );
+      }
       const comment: Comment = {
         id,
         body: input.body,
         direction: input.direction,
-        superchatAmount: null,
+        superchatAmount,
         seq,
         createdAt: now,
         user: { id: user.sub, name: user.name, email: user.email },
@@ -196,6 +211,13 @@ export class Room extends DurableObject<Env> {
 
     if (result.ok && !result.duplicate) {
       this.broadcast({ type: "comment", comment: result.comment });
+      // 合計金額が変わったときだけ user も配信する (金額無しの新規投稿では配信しない)。
+      if (result.comment.superchatAmount !== null) {
+        this.broadcast({
+          type: "user",
+          user: { ...result.comment.user, superchatTotal: result.superchatTotal },
+        });
+      }
     }
     return result;
   }

@@ -1,6 +1,7 @@
 import * as v from "valibot";
 import { MAX_COMMENT_BODY_CHARS } from "./constants";
 import { DEFAULT_DIRECTION, DIRECTIONS } from "./directions";
+import { SUPERCHAT_AMOUNTS } from "./superchat";
 
 /** コードポイント単位での文字数 (サロゲートペア絵文字等を1文字として数える)。 */
 export const codePointLength = (value: string): number => Array.from(value).length;
@@ -16,10 +17,17 @@ const commentBodySchema = v.pipe(
 
 export const directionSchema = v.picklist(DIRECTIONS, "向きの指定が正しくありません");
 
-/** コメント投稿リクエスト `{ body, direction, clientId }`。向きの省略時は既定の `rtl`。 */
+export const superchatAmountSchema = v.picklist(
+  SUPERCHAT_AMOUNTS,
+  "スパチャの金額が正しくありません",
+);
+
+/** コメント投稿リクエスト `{ body, direction, superchatAmount?, clientId }`。
+ *  向きの省略時は既定の `rtl`、金額の省略時は通常コメントの `null`。 */
 export const createCommentRequestSchema = v.object({
   body: commentBodySchema,
   direction: v.optional(directionSchema, DEFAULT_DIRECTION),
+  superchatAmount: v.optional(superchatAmountSchema),
   clientId: v.pipe(v.string(), v.uuid("clientId が正しくありません")),
 });
 
@@ -33,8 +41,8 @@ export const commentSchema = v.object({
   id: v.string(),
   body: v.string(),
   direction: directionSchema,
-  // スパチャの金額。フェーズ2では常に null (金額の定義はフェーズ3で足す)。
-  superchatAmount: v.nullable(v.number()),
+  // スパチャの金額。null なら通常のコメント。
+  superchatAmount: v.nullable(superchatAmountSchema),
   seq: v.number(),
   createdAt: v.number(),
   user: commentUserSchema,

@@ -42,6 +42,14 @@ const postComment = async (
     }),
   });
 
+const fetchMe = async (user: AuthUser): Promise<MeResponse> => {
+  const res = await SELF.fetch(`${ORIGIN}/api/me`, {
+    headers: { Cookie: await sessionCookie(user) },
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as MeResponse;
+};
+
 const getTicket = async (): Promise<string> => {
   const res = await SELF.fetch(`${ORIGIN}/api/host/ws-ticket`, {
     method: "POST",
@@ -161,6 +169,150 @@ describe("POST /api/comments", () => {
   it("4096 バイトを超える本文は 400", async () => {
     const res = await postComment(makeUser("large"), { padding: "x".repeat(5000) });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("スパチャ", () => {
+  it("金額付き投稿で合計が金額ぶん増え、comment と user が配信される", async () => {
+    const user = makeUser("superchat");
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+
+    const res = await postComment(user, { body: "応援", superchatAmount: 500 });
+    expect(res.status).toBe(201);
+    const data = (await res.json()) as CreateCommentResponse;
+    expect(data.comment.superchatAmount).toBe(500);
+    expect(data.superchatTotal).toBe(500);
+    expect((await fetchMe(user)).user.superchatTotal).toBe(500);
+
+    await waitForCount(3);
+    const commentEvent = events.find((event) => event.type === "comment");
+    const userEvent = events.find((event) => event.type === "user");
+    if (!commentEvent || commentEvent.type !== "comment") {
+      throw new Error("comment イベントが届かなかった");
+    }
+    if (!userEvent || userEvent.type !== "user") {
+      throw new Error("user イベントが届かなかった");
+    }
+    expect(commentEvent.comment.id).toBe(data.comment.id);
+    expect(commentEvent.comment.superchatAmount).toBe(500);
+    expect(userEvent.user.id).toBe(user.sub);
+    expect(userEvent.user.superchatTotal).toBe(500);
+    ws.close();
+  });
+
+  it("5段階すべての金額を受け付け、合計が金額ぶん増える", async () => {
+    for (const amount of [100, 500, 1000, 5000, 10000]) {
+      const user = makeUser(`superchat-${amount}`);
+      const res = await postComment(user, { superchatAmount: amount });
+      expect(res.status).toBe(201);
+      const data = (await res.json()) as CreateCommentResponse;
+      expect(data.comment.superchatAmount).toBe(amount);
+      expect(data.superchatTotal).toBe(amount);
+      expect((await fetchMe(user)).user.superchatTotal).toBe(amount);
+    }
+  });
+
+  it("同じユーザーの複数回のスパチャで合計が累積し、snapshot にも残る", async () => {
+    const user = makeUser("superchat-accumulate");
+    const first = await postComment(user, { body: "1回目", superchatAmount: 500 });
+    expect(first.status).toBe(201);
+    const firstData = (await first.json()) as CreateCommentResponse;
+    expect(firstData.superchatTotal).toBe(500);
+
+    // 投稿間隔の制限 (1 秒) を空けてから 2 回目を投げる。
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const second = await postComment(user, { body: "2回目", superchatAmount: 1000 });
+    expect(second.status).toBe(201);
+    const secondData = (await second.json()) as CreateCommentResponse;
+    expect(secondData.superchatTotal).toBe(1500);
+    expect((await fetchMe(user)).user.superchatTotal).toBe(1500);
+
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+    const snapshot = events[0];
+    if (!snapshot || snapshot.type !== "snapshot") throw new Error("snapshot が届かなかった");
+    const saved = snapshot.comments.find((c) => c.id === secondData.comment.id);
+    expect(saved?.superchatAmount).toBe(1000);
+    expect(snapshot.users.find((u) => u.id === user.sub)?.superchatTotal).toBe(1500);
+    ws.close();
+  });
+
+  it("一覧にない金額は 400 で合計も増えない", async () => {
+    const user = makeUser("superchat-invalid");
+    for (const amount of [0, -100, 200, 9999, 150.5]) {
+      const res = await postComment(user, { superchatAmount: amount });
+      expect(res.status).toBe(400);
+    }
+    expect((await fetchMe(user)).user.superchatTotal).toBe(0);
+  });
+
+  it("同じ clientId の再送で合計が増えず、配信もしない", async () => {
+    const user = makeUser("superchat-duplicate");
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+
+    const clientId = crypto.randomUUID();
+    const first = await postComment(user, { clientId, body: "応援", superchatAmount: 1000 });
+    expect(first.status).toBe(201);
+    const firstData = (await first.json()) as CreateCommentResponse;
+    expect(firstData.superchatTotal).toBe(1000);
+    await waitForCount(3);
+
+    const resent = await postComment(user, { clientId, body: "応援", superchatAmount: 1000 });
+    expect(resent.status).toBe(201);
+    const resentData = (await resent.json()) as CreateCommentResponse;
+    expect(resentData.comment.id).toBe(firstData.comment.id);
+    expect(resentData.comment.superchatAmount).toBe(1000);
+    expect(resentData.superchatTotal).toBe(1000);
+    expect((await fetchMe(user)).user.superchatTotal).toBe(1000);
+
+    const del = await SELF.fetch(`${ORIGIN}/api/host/comments/${firstData.comment.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${TEST_HOST_TOKEN}` },
+    });
+    expect(del.status).toBe(204);
+    await waitForCount(4);
+    // 再送で配信し直されていれば 4 件目は delete にならない。
+    expect(events[3]?.type).toBe("delete");
+    ws.close();
+  });
+
+  it("削除しても合計が減らない", async () => {
+    const user = makeUser("superchat-delete");
+    const res = await postComment(user, { body: "応援", superchatAmount: 5000 });
+    expect(res.status).toBe(201);
+    const data = (await res.json()) as CreateCommentResponse;
+    expect(data.superchatTotal).toBe(5000);
+
+    const del = await SELF.fetch(`${ORIGIN}/api/host/comments/${data.comment.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${TEST_HOST_TOKEN}` },
+    });
+    expect(del.status).toBe(204);
+    expect((await fetchMe(user)).user.superchatTotal).toBe(5000);
+  });
+
+  it("金額無しの投稿では user を配信しない", async () => {
+    const user = makeUser("superchat-plain");
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+
+    const created = await postComment(user, { body: "通常コメント" });
+    expect(created.status).toBe(201);
+    const createdData = (await created.json()) as CreateCommentResponse;
+    expect(createdData.comment.superchatAmount).toBeNull();
+    await waitForCount(2);
+
+    const del = await SELF.fetch(`${ORIGIN}/api/host/comments/${createdData.comment.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${TEST_HOST_TOKEN}` },
+    });
+    expect(del.status).toBe(204);
+    await waitForCount(3);
+    // 金額無しで user が配信されていれば 3 件目は delete にならない。
+    expect(events[2]?.type).toBe("delete");
+    ws.close();
   });
 });
 
