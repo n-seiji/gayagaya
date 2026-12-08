@@ -1,0 +1,108 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background: #111;
+  color: #f5f5f5;
+}
+
+.app {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.login-button {
+  display: block;
+  text-align: center;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff;
+  color: #111;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.field {
+  margin-bottom: 16px;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+textarea,
+select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #555;
+  background: #222;
+  color: #f5f5f5;
+  font-size: 16px;
+}
+
+textarea {
+  min-height: 96px;
+}
+
+.counter {
+  display: block;
+  text-align: right;
+  margin-top: 4px;
+  color: #aaa;
+  font-size: 14px;
+}
+
+.superchat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.superchat-row select {
+  flex: 1;
+}
+
+.superchat-chip {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid #888;
+  flex: none;
+}
+
+.total {
+  font-weight: 600;
+}
+
+.error {
+  color: #ff8a80;
+  min-height: 1.4em;
+}
+
+.submit-button,
+.logout-button {
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: none;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.submit-button {
+  background: #fff;
+  color: #111;
+  width: 100%;
+}
+
+.logout-button {
+  background: transparent;
+  color: #aaa;
+  border: 1px solid #555;
+  margin-top: 16px;
+}

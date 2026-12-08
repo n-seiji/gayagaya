@@ -1,5 +1,12 @@
 import { MAX_REQUEST_BODY_BYTES, createCommentRequestSchema } from "@nico-dou/shared";
 import * as v from "valibot";
+import {
+  defaultGoogleAuthDependencies,
+  handleGoogleCallback,
+  handleGoogleLogout,
+  handleGoogleStart,
+  type GoogleAuthDependencies,
+} from "./auth";
 import { isHostAuthorized, issueWsTicket, verifyWsTicket } from "./host-auth";
 import { Room } from "./room";
 import { getSessionUser } from "./session";
@@ -25,13 +32,35 @@ const isLimitError = (error: unknown): boolean => {
 
 const encoder = new TextEncoder();
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+// GOOGLE_CLIENT_ID は wrangler.jsonc では空文字プレースホルダーのため生成型が "" になる。実行時は文字列として扱う。
+type WorkerEnv = Omit<Env, "GOOGLE_CLIENT_ID"> & Readonly<{ GOOGLE_CLIENT_ID: string }>;
+
+/**
+ * Worker の fetch ハンドラを作る。本番は既定の Google 依存で配線し、
+ * テストはローカル JWKS とモック交換を注入して HTTP 境界で観測するためにこの関数を使う。
+ */
+
+export const createWorkerFetch =
+  (googleAuth: GoogleAuthDependencies = defaultGoogleAuthDependencies) =>
+  async (request: Request, env: WorkerEnv): Promise<Response> => {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
 
     try {
+      // Google ログイン (認可コードフロー)。検証は auth.ts の 1 か所で行う。
+      if (path === "/auth/google/start" && method === "GET") {
+        return handleGoogleStart(request, env);
+      }
+
+      if (path === "/auth/google/callback" && method === "GET") {
+        const stub = env.ROOM.getByName(ROOM_INSTANCE_NAME);
+        return handleGoogleCallback(request, env, stub, googleAuth);
+      }
+
+      if (path === "/auth/logout" && method === "POST") {
+        return handleGoogleLogout(request);
+      }
       // ホスト向け WebSocket。チケットで認証してから DO へアップグレードを中継する。
       if (path === "/api/host/ws" && method === "GET") {
         const ticket = url.searchParams.get("ticket") ?? "";
@@ -130,5 +159,6 @@ export default {
       console.error(error);
       return errorResponse(500, "サーバーエラーが発生しました");
     }
-  },
-} satisfies ExportedHandler<Env>;
+  };
+
+export default { fetch: createWorkerFetch() } satisfies ExportedHandler<Env>;

@@ -5,7 +5,10 @@
   // @cloudflare/vitest-pool-workers の workerd が対応する最新日付 (2026-08-22) に合わせる。ツール側が追いついたら実装日に上げる。
   "compatibility_date": "2026-08-22",
   "secrets": {
-    "required": ["SESSION_SECRET", "HOST_TOKEN"],
+    "required": ["SESSION_SECRET", "HOST_TOKEN", "GOOGLE_CLIENT_SECRET"],
+  },
+  "vars": {
+    "GOOGLE_CLIENT_ID": "",
   },
   "assets": {
     "directory": "./dist/client",
