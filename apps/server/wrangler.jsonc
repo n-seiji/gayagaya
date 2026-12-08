@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nico-dou",
+  "main": "src/worker/index.ts",
+  // @cloudflare/vitest-pool-workers の workerd が対応する最新日付 (2026-08-22) に合わせる。ツール側が追いついたら実装日に上げる。
+  "compatibility_date": "2026-08-22",
+  "secrets": {
+    "required": ["SESSION_SECRET", "HOST_TOKEN"],
+  },
+  "assets": {
+    "directory": "./dist/client",
+    "not_found_handling": "none",
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/api/*", "/auth/*"],
+    "binding": "ASSETS",
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "Room" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": {
+    "enabled": true,
+  },
+}

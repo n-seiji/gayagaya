@@ -1,0 +1,280 @@
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import type { Comment, ServerEvent } from "@nico-dou/shared";
+import { issueWsTicket } from "./host-auth";
+import { createSessionCookie, createSessionToken, type AuthUser } from "./session";
+
+const TEST_SESSION_SECRET = "test-session-secret-for-worker-tests-only-0123456789";
+const TEST_HOST_TOKEN = "test-host-token-for-worker-tests-only";
+const ORIGIN = "http://example.com";
+
+type CreateCommentResponse = { comment: Comment; superchatTotal: number };
+type MeResponse = { user: { name: string; email: string; superchatTotal: number } };
+
+const makeUser = (label: string): AuthUser => {
+  const id = crypto.randomUUID();
+  return {
+    sub: `test-${label}-${id}`,
+    email: `${label}-${id}@example.com`,
+    name: `${label}ユーザー`,
+  };
+};
+
+const sessionCookie = async (user: AuthUser): Promise<string> =>
+  `__Host-session=${await createSessionToken(user, TEST_SESSION_SECRET)}`;
+
+const postComment = async (
+  user: AuthUser,
+  overrides: Record<string, unknown> = {},
+): Promise<Response> =>
+  SELF.fetch(`${ORIGIN}/api/comments`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: await sessionCookie(user),
+      Origin: ORIGIN,
+    },
+    body: JSON.stringify({
+      body: "こんにちは",
+      direction: "rtl",
+      clientId: crypto.randomUUID(),
+      ...overrides,
+    }),
+  });
+
+const getTicket = async (): Promise<string> => {
+  const res = await SELF.fetch(`${ORIGIN}/api/host/ws-ticket`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TEST_HOST_TOKEN}` },
+  });
+  expect(res.status).toBe(200);
+  const data = (await res.json()) as { ticket: string };
+  return data.ticket;
+};
+
+const connectHostWs = async () => {
+  const ticket = await getTicket();
+  const res = await SELF.fetch(`${ORIGIN}/api/host/ws?ticket=${encodeURIComponent(ticket)}`, {
+    headers: { Upgrade: "websocket" },
+  });
+  expect(res.status).toBe(101);
+  const ws = res.webSocket;
+  if (!ws) throw new Error("WebSocket upgrade did not return a webSocket");
+  ws.accept();
+  const events: ServerEvent[] = [];
+  ws.addEventListener("message", (event) => {
+    events.push(JSON.parse(event.data as string) as ServerEvent);
+  });
+  const waitForCount = async (count: number): Promise<void> => {
+    for (let i = 0; i < 200; i += 1) {
+      if (events.length >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`expected ${count} events, got ${events.length}`);
+  };
+  return { ws, events, waitForCount };
+};
+
+describe("POST /api/comments", () => {
+  it("セッションが無ければ 401", async () => {
+    const res = await SELF.fetch(`${ORIGIN}/api/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: ORIGIN },
+      body: JSON.stringify({ body: "x", direction: "rtl", clientId: crypto.randomUUID() }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("有効な投稿は 201 で comment と superchatTotal を返し、/api/me でユーザー情報が読める", async () => {
+    const user = makeUser("poster");
+    const res = await postComment(user);
+    expect(res.status).toBe(201);
+    const data = (await res.json()) as CreateCommentResponse;
+    expect(data.comment.body).toBe("こんにちは");
+    expect(data.comment.direction).toBe("rtl");
+    expect(data.comment.superchatAmount).toBeNull();
+    expect(data.comment.user.id).toBe(user.sub);
+    expect(data.comment.user.name).toBe(user.name);
+    expect(data.superchatTotal).toBe(0);
+
+    const meRes = await SELF.fetch(`${ORIGIN}/api/me`, {
+      headers: { Cookie: await sessionCookie(user) },
+    });
+    expect(meRes.status).toBe(200);
+    const me = (await meRes.json()) as MeResponse;
+    expect(me.user).toEqual({ name: user.name, email: user.email, superchatTotal: 0 });
+  });
+
+  it("向きの不正値は 400", async () => {
+    const res = await postComment(makeUser("direction"), { direction: "diagonal" });
+    expect(res.status).toBe(400);
+  });
+
+  it("本文はコードポイント単位で数える (絵文字 80 個は 201、81 個は 400)", async () => {
+    const ok = await postComment(makeUser("emoji-ok"), { body: "🎉".repeat(80) });
+    expect(ok.status).toBe(201);
+    const tooLong = await postComment(makeUser("emoji-ng"), { body: "🎉".repeat(81) });
+    expect(tooLong.status).toBe(400);
+  });
+
+  it("同じ clientId の再送は同じコメントを返し、二重に保存されない", async () => {
+    const user = makeUser("duplicate");
+    const clientId = crypto.randomUUID();
+    const first = await postComment(user, { clientId, body: "1回目" });
+    const firstData = (await first.json()) as CreateCommentResponse;
+    const second = await postComment(user, { clientId, body: "1回目" });
+    expect(second.status).toBe(201);
+    const secondData = (await second.json()) as CreateCommentResponse;
+    expect(secondData.comment.id).toBe(firstData.comment.id);
+    expect(secondData.comment.seq).toBe(firstData.comment.seq);
+
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+    const snapshot = events[0];
+    if (!snapshot || snapshot.type !== "snapshot") throw new Error("snapshot が届かなかった");
+    expect(snapshot.comments.filter((c) => c.id === firstData.comment.id)).toHaveLength(1);
+    ws.close();
+  });
+
+  it("同じユーザーの 1 秒以内の 2 件目は 429", async () => {
+    const user = makeUser("interval");
+    const first = await postComment(user, { body: "1件目" });
+    expect(first.status).toBe(201);
+    const second = await postComment(user, { body: "2件目" });
+    expect(second.status).toBe(429);
+  });
+
+  it("Origin が違う POST は拒否する", async () => {
+    const user = makeUser("origin");
+    const res = await SELF.fetch(`${ORIGIN}/api/comments`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: await sessionCookie(user),
+        Origin: "http://evil.example.com",
+      },
+      body: JSON.stringify({ body: "x", direction: "rtl", clientId: crypto.randomUUID() }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("4096 バイトを超える本文は 400", async () => {
+    const res = await postComment(makeUser("large"), { padding: "x".repeat(5000) });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("セッション", () => {
+  it("cookie は __Host-session に HttpOnly、Secure、SameSite=Lax、Path=/ を付ける", async () => {
+    const cookie = await createSessionCookie(makeUser("cookie"), TEST_SESSION_SECRET);
+    expect(cookie).toContain("__Host-session=");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toContain("Path=/");
+  });
+
+  it("期限切れのセッションは /api/me で 401", async () => {
+    const user = makeUser("expired-session");
+    const token = await createSessionToken(user, TEST_SESSION_SECRET, -10);
+    const res = await SELF.fetch(`${ORIGIN}/api/me`, {
+      headers: { Cookie: `__Host-session=${token}` },
+    });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("ホスト認証", () => {
+  it("トークン無しの ws-ticket は 401、正しいトークンではチケットが返る", async () => {
+    const noToken = await SELF.fetch(`${ORIGIN}/api/host/ws-ticket`, { method: "POST" });
+    expect(noToken.status).toBe(401);
+    const wrong = await SELF.fetch(`${ORIGIN}/api/host/ws-ticket`, {
+      method: "POST",
+      headers: { Authorization: "Bearer wrong-token" },
+    });
+    expect(wrong.status).toBe(401);
+    const ticket = await getTicket();
+    expect(typeof ticket).toBe("string");
+    expect(ticket.length).toBeGreaterThan(0);
+  });
+
+  it("チケット無しの WebSocket は 401", async () => {
+    const res = await SELF.fetch(`${ORIGIN}/api/host/ws`, {
+      headers: { Upgrade: "websocket" },
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("期限切れのチケットは 401", async () => {
+    const ticket = await issueWsTicket(TEST_SESSION_SECRET, -10);
+    const res = await SELF.fetch(`${ORIGIN}/api/host/ws?ticket=${encodeURIComponent(ticket)}`, {
+      headers: { Upgrade: "websocket" },
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("トークン無しのコメント削除は 401", async () => {
+    const res = await SELF.fetch(`${ORIGIN}/api/host/comments/${crypto.randomUUID()}`, {
+      method: "DELETE",
+    });
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("WebSocket 配信", () => {
+  it("接続直後に snapshot が届き、投稿で comment、削除で delete が届く", async () => {
+    const user = makeUser("ws-poster");
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+    expect(events[0]?.type).toBe("snapshot");
+
+    const created = await postComment(user, { body: "配信テスト", direction: "ltr" });
+    const createdData = (await created.json()) as CreateCommentResponse;
+    await waitForCount(2);
+    const commentEvent = events[1];
+    if (!commentEvent || commentEvent.type !== "comment") {
+      throw new Error("comment イベントが届かなかった");
+    }
+    expect(commentEvent.comment.id).toBe(createdData.comment.id);
+    expect(commentEvent.comment.body).toBe("配信テスト");
+    expect(commentEvent.comment.direction).toBe("ltr");
+    expect(commentEvent.comment.user.id).toBe(user.sub);
+
+    const del = await SELF.fetch(`${ORIGIN}/api/host/comments/${createdData.comment.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${TEST_HOST_TOKEN}` },
+    });
+    expect(del.status).toBe(204);
+    await waitForCount(3);
+    const deleteEvent = events[2];
+    if (!deleteEvent || deleteEvent.type !== "delete") {
+      throw new Error("delete イベントが届かなかった");
+    }
+    expect(deleteEvent.id).toBe(createdData.comment.id);
+    ws.close();
+  });
+
+  it("同じ clientId の再送では comment を配信し直さない", async () => {
+    const user = makeUser("ws-duplicate");
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+
+    const clientId = crypto.randomUUID();
+    const created = await postComment(user, { clientId, body: "一度だけ" });
+    const createdData = (await created.json()) as CreateCommentResponse;
+    await waitForCount(2);
+
+    const resent = await postComment(user, { clientId, body: "一度だけ" });
+    expect(resent.status).toBe(201);
+
+    const del = await SELF.fetch(`${ORIGIN}/api/host/comments/${createdData.comment.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${TEST_HOST_TOKEN}` },
+    });
+    expect(del.status).toBe(204);
+    await waitForCount(3);
+    // 再送で comment が二重に配信されていれば 3 件目は delete にならない。
+    expect(events[2]?.type).toBe("delete");
+    ws.close();
+  });
+});

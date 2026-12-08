@@ -141,9 +141,9 @@ apps/desktop/             twin と同じ形
 既存実装に合わせる点:
 
 - パッケージマネージャ、lint、整形、テスト: pnpm、oxlint、oxfmt、vitest。設定は conf-board の `.oxlintrc.json` / `.oxfmtrc.json` / `tsconfig.json` を写す
-- Worker のテスト: `@cloudflare/vitest-pool-workers`
+- Worker のテスト: `@cloudflare/vitest-pool-workers` (フェーズ 2 時点で `@cloudflare/vitest-plugin` に改名済みで将来更新されない旨の警告が出る。移行は互換日の見直しとまとめて行う)
 - 検証: valibot
-- 依存の版: conf-board と twin の `package.json` に揃え、導入時に最新の安定版を確かめる。`compatibility_date` は実装日にする
+- 依存の版: conf-board と twin の `package.json` に揃え、導入時に最新の安定版を確かめる。`compatibility_date` は実装日にする (ただしフェーズ 2 時点では `@cloudflare/vitest-pool-workers` の workerd が対応する最新日付 2026-08-22 に合わせた。ツール側が追いついたら実装日に上げる))
 - `pnpm-workspace.yaml` に `nodeLinker: hoisted` を入れる。Electron Forge が平らな `node_modules` を前提にするため (twin の `pnpm-workspace.yaml` に同じ記述と理由がある)。`minimumReleaseAge` と `allowBuilds` も twin / conf-board に倣う
 
 採らなかった案:
