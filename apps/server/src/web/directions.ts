@@ -1,4 +1,4 @@
-import type { Direction } from "@nico-dou/shared";
+import type { Direction } from "@gaya/shared";
 
 /**
  * 向きの矢印アイコン。24x24 の線画を自作する (方角や八卦の名前は出さない)。

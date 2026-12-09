@@ -1,4 +1,4 @@
-import { serverEventSchema, type ServerEvent } from "@nico-dou/shared";
+import { serverEventSchema, type ServerEvent } from "@gaya/shared";
 import * as v from "valibot";
 import type { ConnectionStatus } from "../shared/types";
 

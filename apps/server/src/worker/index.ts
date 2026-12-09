@@ -3,7 +3,7 @@ import {
   createCommentRequestSchema,
   createReactionRequestSchema,
   type MeResponse,
-} from "@nico-dou/shared";
+} from "@gaya/shared";
 import * as v from "valibot";
 import {
   defaultGoogleAuthDependencies,

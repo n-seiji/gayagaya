@@ -1,4 +1,4 @@
-import { REACTION_IDS, REACTIONS, type ReactionCounts } from "@nico-dou/shared";
+import { REACTION_IDS, REACTIONS, type ReactionCounts } from "@gaya/shared";
 import { prefersReducedMotion } from "./motion";
 import { advanceCombo, createComboState, type ComboGauge, type ComboResult } from "./combo";
 import { playEffectByReaction } from "./effects";

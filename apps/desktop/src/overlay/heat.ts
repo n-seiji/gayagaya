@@ -1,4 +1,4 @@
-import { FEVER_OFF_SCORE, FEVER_ON_SCORE, HEAT_WINDOW_MS } from "@nico-dou/shared";
+import { FEVER_OFF_SCORE, FEVER_ON_SCORE, HEAT_WINDOW_MS } from "@gaya/shared";
 
 export type HeatPhase = "calm" | "fever";
 

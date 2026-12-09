@@ -1,11 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import {
-  meResponseSchema,
-  type Comment,
-  type MeResponse,
-  type ServerEvent,
-} from "@nico-dou/shared";
+import { meResponseSchema, type Comment, type MeResponse, type ServerEvent } from "@gaya/shared";
 import * as v from "valibot";
 import { issueWsTicket } from "./host-auth";
 import { createSessionCookie, createSessionToken, type AuthUser } from "./session";

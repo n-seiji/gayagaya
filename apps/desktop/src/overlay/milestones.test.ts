@@ -1,4 +1,4 @@
-import type { User } from "@nico-dou/shared";
+import type { User } from "@gaya/shared";
 import { describe, expect, it } from "vitest";
 import {
   applyMilestoneSnapshot,

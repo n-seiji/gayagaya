@@ -181,7 +181,7 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@nico-dou/shared':
+      '@gaya/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       valibot:
@@ -221,7 +221,7 @@ importers:
 
   apps/server:
     dependencies:
-      '@nico-dou/shared':
+      '@gaya/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       jose:

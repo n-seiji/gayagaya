@@ -1,4 +1,4 @@
-import type { ReactionId } from "@nico-dou/shared";
+import type { ReactionId } from "@gaya/shared";
 import { describe, expect, it } from "vitest";
 import { advanceCombo, createComboState, type ComboResult, type ComboState } from "./combo";
 

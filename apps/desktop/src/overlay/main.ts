@@ -4,7 +4,7 @@ import {
   HIGH_SUPERCHAT_MIN_AMOUNT_YEN,
   SUPERCHAT_CONFETTI_MIN_AMOUNT_YEN,
   SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS,
-} from "@nico-dou/shared";
+} from "@gaya/shared";
 import { playCenterText } from "./centerText";
 import { createCommentLayer } from "./comments";
 import { playClapCrackers } from "./effects/clap";
@@ -72,7 +72,7 @@ setInterval(() => applyHeat(null), HEAT_TICK_MS);
 // 合計金額の追跡 (設計書 8.6)。snapshot は基準だけにし、祝わない。
 let milestoneTrackingState = createMilestoneTrackingState();
 
-window.nicoDou.onServerEvent((event) => {
+window.gaya.onServerEvent((event) => {
   if (event.type === "comment") {
     comments.flow(event.comment);
     applyHeat({ at: Date.now(), weight: HEAT_COMMENT_WEIGHT });

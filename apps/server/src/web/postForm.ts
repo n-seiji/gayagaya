@@ -3,7 +3,7 @@ import {
   SUPERCHATS,
   codePointLength,
   type SuperchatAmount,
-} from "@nico-dou/shared";
+} from "@gaya/shared";
 import { postComment, type Me } from "./api";
 import { chipGroup } from "./chips";
 import { appendAll, element } from "./dom";

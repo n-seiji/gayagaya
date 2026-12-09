@@ -15,7 +15,7 @@ import {
   type ServerEvent,
   type SuperchatAmount,
   type User,
-} from "@nico-dou/shared";
+} from "@gaya/shared";
 import { DurableObject } from "cloudflare:workers";
 import type { AuthUser } from "./session";
 

@@ -1,4 +1,4 @@
-import { shapeOffset, type Direction, type PathShape } from "@nico-dou/shared";
+import { shapeOffset, type Direction, type PathShape } from "@gaya/shared";
 
 export type Point = Readonly<{ x: number; y: number }>;
 export type Size = Readonly<{ width: number; height: number }>;

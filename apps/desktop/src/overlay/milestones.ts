@@ -1,4 +1,4 @@
-import { SUPERCHAT_TOTAL_MILESTONE_STEP_YEN, type User } from "@nico-dou/shared";
+import { SUPERCHAT_TOTAL_MILESTONE_STEP_YEN, type User } from "@gaya/shared";
 
 /**
  * 合計金額の追跡状態 (設計書 8.6)。

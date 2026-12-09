@@ -5,12 +5,12 @@ import {
   isFlowSpeed,
   type Direction,
   type FlowSpeed,
-} from "@nico-dou/shared";
+} from "@gaya/shared";
 
 export type FlowSettings = Readonly<{ direction: Direction; flowSpeed: FlowSpeed }>;
 
-const DIRECTION_STORAGE_KEY = "nico-dou:direction";
-const FLOW_SPEED_STORAGE_KEY = "nico-dou:flowSpeed";
+const DIRECTION_STORAGE_KEY = "gaya:direction";
+const FLOW_SPEED_STORAGE_KEY = "gaya:flowSpeed";
 
 const readItem = (key: string): string | null => {
   try {

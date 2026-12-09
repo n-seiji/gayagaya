@@ -96,10 +96,6 @@ a {
   line-height: 1;
 }
 
-.wordmark-dash {
-  color: var(--accent);
-}
-
 .wordmark-large {
   display: block;
   font-size: var(--text-hero);

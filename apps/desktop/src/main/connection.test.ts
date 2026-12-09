@@ -7,7 +7,7 @@ import {
   parseWsTicket,
   type ConnectionStatus,
 } from "./connection";
-import type { ServerEvent } from "@nico-dou/shared";
+import type { ServerEvent } from "@gaya/shared";
 
 describe("buildWsUrl", () => {
   it("http のサーバー URL から ws の接続先を作る", () => {

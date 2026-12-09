@@ -12,17 +12,17 @@ const connection = new HostConnection({
   onEvent: (event) => {
     // リアクションはオーバーレイ窓だけに送る (一覧には出さない。設計書 4.5)。
     if (event.type === "reaction") {
-      overlayWindow?.webContents.send("nico-dou:serverEvent", event);
+      overlayWindow?.webContents.send("gaya:serverEvent", event);
       return;
     }
-    controlWindow?.webContents.send("nico-dou:serverEvent", event);
+    controlWindow?.webContents.send("gaya:serverEvent", event);
     // オーバーレイ窓へ流すコメントは新しい投稿だけ (設計書 6.3)。
     // snapshot と user は合計の基準と節目の判定にだけ使う (設計書 8.6)。
     if (event.type === "comment" || event.type === "snapshot" || event.type === "user") {
-      overlayWindow?.webContents.send("nico-dou:serverEvent", event);
+      overlayWindow?.webContents.send("gaya:serverEvent", event);
     }
   },
-  onStatus: (status) => controlWindow?.webContents.send("nico-dou:connectionStatus", status),
+  onStatus: (status) => controlWindow?.webContents.send("gaya:connectionStatus", status),
 });
 
 /** オーバーレイ窓の表示・非表示を切り替える。結果の表示状態を返す。 */
@@ -51,16 +51,16 @@ const saveAndReconnect = async (update: ConnectionSettingsUpdate) => {
   return view;
 };
 
-ipcMain.handle("nico-dou:getOverlayVisible", () => overlayVisible);
-ipcMain.handle("nico-dou:setOverlayVisible", (_event, visible: boolean) =>
+ipcMain.handle("gaya:getOverlayVisible", () => overlayVisible);
+ipcMain.handle("gaya:setOverlayVisible", (_event, visible: boolean) =>
   setOverlayVisible(Boolean(visible)),
 );
-ipcMain.handle("nico-dou:getConnectionSettings", () => getConnectionSettings());
-ipcMain.handle("nico-dou:saveConnectionSettings", (_event, update: ConnectionSettingsUpdate) =>
+ipcMain.handle("gaya:getConnectionSettings", () => getConnectionSettings());
+ipcMain.handle("gaya:saveConnectionSettings", (_event, update: ConnectionSettingsUpdate) =>
   saveAndReconnect(update),
 );
 // 削除は main 経由で Bearer 付きで呼ぶ。トークンは renderer に渡さない (設計書 8.1)。
-ipcMain.handle("nico-dou:deleteComment", async (_event, id: string) => {
+ipcMain.handle("gaya:deleteComment", async (_event, id: string) => {
   const config = await getConnectionConfig();
   if (!config.serverUrl || !config.hostToken) throw new Error("接続設定が保存されていません");
   const status = await deleteHostComment(config, String(id));
@@ -81,7 +81,7 @@ const openControlWindow = (): void => {
   const win = controlWindow;
   win.webContents.once("did-finish-load", () => {
     if (!win.isDestroyed())
-      win.webContents.send("nico-dou:connectionStatus", connection.currentStatus());
+      win.webContents.send("gaya:connectionStatus", connection.currentStatus());
   });
 };
 

@@ -1,4 +1,4 @@
-# nico-dou
+# gaya
 
 画面の上をコメントが流れるアプリ。参加者は Web から Google でログインして投稿し、
 ホストの Mac では Electron アプリが透明なウィンドウにコメントを流す。
@@ -43,7 +43,7 @@ cp apps/server/.dev.vars.example apps/server/.dev.vars
 
 ```sh
 pnpm install
-pnpm --filter @nico-dou/server run dev
+pnpm --filter @gaya/server run dev
 ```
 
 `http://localhost:5173` で「Google でログイン」を押すと Google の画面へ進み、
@@ -99,13 +99,13 @@ pnpm run deploy
 ```
 
 投稿ページをビルドし、Worker と secret をまとめて送る (`vite build && wrangler deploy --secrets-file .prod.vars`)。
-終わると `https://nico-dou.<サブドメイン>.workers.dev` の URL が表示される。これが本番ホスト。
+終わると `https://gaya.<サブドメイン>.workers.dev` の URL が表示される。これが本番ホスト。
 4 つの値は `secrets.required` に並べてあるので、入れ忘れると Worker が起動しない。
 
 ### 4. Google にリダイレクト URI を登録する
 
 Google Cloud Console の OAuth クライアントを開き、「承認済みのリダイレクト URI」に
-`https://nico-dou.<サブドメイン>.workers.dev/auth/google/callback` を足す (手順 3 で表示された URL に合わせる)。
+`https://gaya.<サブドメイン>.workers.dev/auth/google/callback` を足す (手順 3 で表示された URL に合わせる)。
 登録が反映されるまで数分かかることがある。
 
 ### 5. 動作を確かめる
@@ -144,7 +144,7 @@ Google Cloud Console の OAuth クライアントを開き、「承認済みの�
 
 ```sh
 pnpm install
-pnpm --filter @nico-dou/server run dev
+pnpm --filter @gaya/server run dev
 ```
 
 サーバーは `http://localhost:5173` で待ち受ける。
@@ -154,7 +154,7 @@ pnpm --filter @nico-dou/server run dev
 別のターミナルで次を実行する。
 
 ```sh
-pnpm --filter @nico-dou/desktop run start
+pnpm --filter @gaya/desktop run start
 ```
 
 操作窓が開いたら、接続設定に次を入れて「保存して接続」を押す。
@@ -172,8 +172,8 @@ pnpm --filter @nico-dou/desktop run start
 ### 3. 署名なしで使う Mac でビルドする
 
 ```sh
-pnpm --filter @nico-dou/desktop run make
+pnpm --filter @gaya/desktop run make
 ```
 
 `apps/desktop/out/make/zip/darwin/arm64/` に zip ができる。これを対象の Mac に移して展開すると、
-`nico-dou.app` が得られる。署名・公証はしていないので、初回起動時に macOS の警告が出る場合がある。
+`gaya.app` が得られる。署名・公証はしていないので、初回起動時に macOS の警告が出る場合がある。

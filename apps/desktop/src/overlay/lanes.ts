@@ -1,4 +1,4 @@
-import type { Direction } from "@nico-dou/shared";
+import type { Direction } from "@gaya/shared";
 
 /** 画面を進行方向と直角に固定の刻みで分けたレーン。コメントの大きさに依存しない。 */
 export type LaneGrid = Readonly<{ pitch: number; count: number }>;

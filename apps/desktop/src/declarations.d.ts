@@ -10,5 +10,5 @@ declare const OVERLAY_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const OVERLAY_WINDOW_VITE_NAME: string;
 
 interface Window {
-  nicoDou: import("./shared/types").NicoDouApi;
+  gaya: import("./shared/types").GayaApi;
 }

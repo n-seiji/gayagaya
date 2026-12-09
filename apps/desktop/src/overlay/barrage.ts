@@ -3,7 +3,7 @@ import {
   BARRAGE_WALL_COOLDOWN_MS,
   BARRAGE_WALL_TRIGGER_COUNT,
   BARRAGE_WINDOW_MS,
-} from "@nico-dou/shared";
+} from "@gaya/shared";
 
 /**
  * 弾幕の判定状態 (設計書 8.7)。

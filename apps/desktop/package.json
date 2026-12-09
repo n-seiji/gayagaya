@@ -1,5 +1,5 @@
 {
-  "name": "@nico-dou/desktop",
+  "name": "@gaya/desktop",
   "version": "0.1.0",
   "private": true,
   "description": "ホストの Mac でコメントを流す・管理する Electron アプリ",
@@ -18,7 +18,7 @@
     "check": "oxlint && oxfmt --check && tsc --noEmit && vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@nico-dou/shared": "workspace:*",
+    "@gaya/shared": "workspace:*",
     "valibot": "1.6.0"
   },
   "devDependencies": {
@@ -33,5 +33,5 @@
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
-  "productName": "nico-dou"
+  "productName": "gaya"
 }

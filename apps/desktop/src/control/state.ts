@@ -1,4 +1,4 @@
-import type { Comment, ServerEvent, User } from "@nico-dou/shared";
+import type { Comment, ServerEvent, User } from "@gaya/shared";
 
 /**
  * 操作窓の表示状態。コメントは新しい順 (seq の降順)、

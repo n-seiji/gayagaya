@@ -1,5 +1,5 @@
 {
-  "name": "@nico-dou/server",
+  "name": "@gaya/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -17,7 +17,7 @@
     "check": "oxlint && oxfmt --check && tsc --noEmit && vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@nico-dou/shared": "workspace:*",
+    "@gaya/shared": "workspace:*",
     "jose": "6.3.0",
     "valibot": "1.6.0"
   },

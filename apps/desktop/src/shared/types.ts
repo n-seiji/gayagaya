@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@nico-dou/shared";
+import type { ServerEvent } from "@gaya/shared";
 
 /** サーバーへの接続状態。操作窓にこのまま表示する。 */
 export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "auth-error";
@@ -19,7 +19,7 @@ export type ConnectionSettingsUpdate = Readonly<{
 export type Unsubscribe = () => void;
 
 /** preload が renderer に公開する API (メイン側がトークンと通信を持つ)。 */
-export type NicoDouApi = Readonly<{
+export type GayaApi = Readonly<{
   getConnectionSettings: () => Promise<ConnectionSettingsView>;
   saveConnectionSettings: (update: ConnectionSettingsUpdate) => Promise<ConnectionSettingsView>;
   deleteComment: (id: string) => Promise<void>;

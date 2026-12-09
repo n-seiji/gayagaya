@@ -1,4 +1,4 @@
-import { SUPERCHATS, type SuperchatAmount } from "@nico-dou/shared";
+import { SUPERCHATS, type SuperchatAmount } from "@gaya/shared";
 import type { ConnectionStatus } from "../shared/types";
 import { applyServerEvent, emptyControlState, type ControlState } from "./state";
 import "./style.css";
@@ -50,7 +50,7 @@ const overlayLabel = el("label", "field overlay-toggle", "オーバーレイを�
 overlayLabel.prepend(overlayCheckbox);
 overlayCheckbox.addEventListener("change", () => {
   const visible = overlayCheckbox.checked;
-  void window.nicoDou
+  void window.gaya
     .setOverlayVisible(visible)
     .then((result) => {
       overlayCheckbox.checked = result;
@@ -62,7 +62,7 @@ overlayCheckbox.addEventListener("change", () => {
 });
 
 settingsSection.append(
-  el("h1", undefined, "nico-dou"),
+  el("h1", undefined, "gaya"),
   settingsForm,
   statusText,
   settingsMessage,
@@ -120,7 +120,7 @@ const renderComments = (): void => {
       deleteButton.type = "button";
       deleteButton.addEventListener("click", () => {
         deleteButton.disabled = true;
-        void window.nicoDou
+        void window.gaya
           .deleteComment(comment.id)
           .catch((error: unknown) => {
             settingsMessage.textContent = `削除できませんでした: ${String(error)}`;
@@ -158,7 +158,7 @@ const render = (): void => {
 settingsForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const token = tokenInput.value.trim();
-  void window.nicoDou
+  void window.gaya
     .saveConnectionSettings({
       serverUrl: serverUrlInput.value,
       ...(token ? { hostToken: token } : {}),
@@ -178,21 +178,21 @@ settingsForm.addEventListener("submit", (event) => {
     });
 });
 
-window.nicoDou.onConnectionStatus((status) => {
+window.gaya.onConnectionStatus((status) => {
   statusText.textContent = STATUS_LABEL[status];
   statusText.dataset.status = status;
 });
 
-window.nicoDou.onServerEvent((event) => {
+window.gaya.onServerEvent((event) => {
   state = applyServerEvent(state, event);
   render();
 });
 
-void window.nicoDou.getOverlayVisible().then((visible) => {
+void window.gaya.getOverlayVisible().then((visible) => {
   overlayCheckbox.checked = visible;
 });
 
-void window.nicoDou.getConnectionSettings().then((view) => {
+void window.gaya.getConnectionSettings().then((view) => {
   serverUrlInput.value = view.serverUrl;
   tokenInput.placeholder = view.hasHostToken
     ? "保存済み（変更するときだけ入力）"

@@ -1,4 +1,4 @@
-import type { Comment, ServerEvent, User } from "@nico-dou/shared";
+import type { Comment, ServerEvent, User } from "@gaya/shared";
 import { describe, expect, it } from "vitest";
 import { applyServerEvent, emptyControlState, type ControlState } from "./state";
 

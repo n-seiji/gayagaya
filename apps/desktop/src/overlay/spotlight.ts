@@ -1,4 +1,4 @@
-import { HIGH_SUPERCHAT_DISPLAY_MS, SUPERCHATS, type Comment } from "@nico-dou/shared";
+import { HIGH_SUPERCHAT_DISPLAY_MS, SUPERCHATS, type Comment } from "@gaya/shared";
 import { prefersReducedMotion } from "./motion";
 
 const ENTER_MS = 520;

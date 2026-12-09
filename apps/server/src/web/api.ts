@@ -6,7 +6,7 @@ import {
   type FlowSpeed,
   type MeResponse,
   type SuperchatAmount,
-} from "@nico-dou/shared";
+} from "@gaya/shared";
 import * as v from "valibot";
 import type { ReactionCounts } from "./reactionBatch";
 

@@ -1,4 +1,4 @@
-import type { ReactionId } from "@nico-dou/shared";
+import type { ReactionId } from "@gaya/shared";
 import { playClapCrackers } from "./clap";
 import { playHeartEffect } from "./heart";
 import { playLaughEffect } from "./laugh";
