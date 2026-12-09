@@ -89,6 +89,15 @@ export const userSchema = v.object({
   superchatTotal: v.number(),
 });
 
+/** `/api/me` の応答。投稿ページが使う項目だけで、id は含まない。 */
+export const meResponseSchema = v.object({
+  user: v.object({
+    name: v.string(),
+    email: v.string(),
+    superchatTotal: v.number(),
+  }),
+});
+
 export const createCommentResponseSchema = v.object({
   comment: commentSchema,
   superchatTotal: v.number(),

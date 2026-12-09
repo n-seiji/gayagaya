@@ -11,8 +11,8 @@ import {
  * - `lastWallAtByKey`: 文面ごとの最後の弾幕の時刻。クールダウンの間だけ持つ。
  */
 export type BarrageState = Readonly<{
-  seenAtByKey: Readonly<Record<string, readonly number[]>>;
-  lastWallAtByKey: Readonly<Record<string, number>>;
+  seenAtByKey: ReadonlyMap<string, readonly number[]>;
+  lastWallAtByKey: ReadonlyMap<string, number>;
 }>;
 
 export type BarrageResult = Readonly<{
@@ -25,7 +25,10 @@ export type BarrageResult = Readonly<{
   wall: boolean;
 }>;
 
-export const createBarrageState = (): BarrageState => ({ seenAtByKey: {}, lastWallAtByKey: {} });
+export const createBarrageState = (): BarrageState => ({
+  seenAtByKey: new Map(),
+  lastWallAtByKey: new Map(),
+});
 
 /** 末尾に付けて語尾を伸ばす記号。「すごい！！」と「すごい」を同じ文面にする。 */
 const TRAILING_MARKS = /[!?.,~、。〜～ー…]+$/u;
@@ -54,15 +57,16 @@ export const advanceBarrage = (state: BarrageState, key: string, now: number): B
   const at = finiteOr(now, 0);
   const windowStart = at - BARRAGE_WINDOW_MS;
 
-  const seenAtByKey: Record<string, readonly number[]> = {};
-  for (const [seenKey, seenAt] of Object.entries(state.seenAtByKey)) {
+  // 文面はユーザーの入力なので、"constructor" などが Object.prototype に当たらないよう Map で持つ。
+  const seenAtByKey = new Map<string, readonly number[]>();
+  for (const [seenKey, seenAt] of state.seenAtByKey) {
     const withinWindow = seenAt.filter((time) => Number.isFinite(time) && time >= windowStart);
-    if (withinWindow.length > 0) seenAtByKey[seenKey] = withinWindow;
+    if (withinWindow.length > 0) seenAtByKey.set(seenKey, withinWindow);
   }
-  const lastWallAtByKey: Record<string, number> = {};
-  for (const [wallKey, wallAt] of Object.entries(state.lastWallAtByKey)) {
+  const lastWallAtByKey = new Map<string, number>();
+  for (const [wallKey, wallAt] of state.lastWallAtByKey) {
     if (Number.isFinite(wallAt) && at - wallAt < BARRAGE_WALL_COOLDOWN_MS) {
-      lastWallAtByKey[wallKey] = wallAt;
+      lastWallAtByKey.set(wallKey, wallAt);
     }
   }
 
@@ -70,11 +74,11 @@ export const advanceBarrage = (state: BarrageState, key: string, now: number): B
     return { state: { seenAtByKey, lastWallAtByKey }, level: 1, echoes: 0, wall: false };
   }
 
-  const seen = [...(seenAtByKey[key] ?? []), at];
-  seenAtByKey[key] = seen;
+  const seen = [...(seenAtByKey.get(key) ?? []), at];
+  seenAtByKey.set(key, seen);
   const level = seen.length;
-  const wall = level >= BARRAGE_WALL_TRIGGER_COUNT && lastWallAtByKey[key] === undefined;
-  if (wall) lastWallAtByKey[key] = at;
+  const wall = level >= BARRAGE_WALL_TRIGGER_COUNT && !lastWallAtByKey.has(key);
+  if (wall) lastWallAtByKey.set(key, at);
   const echoes = wall || level === 1 ? 0 : Math.min(level - 1, BARRAGE_MAX_ECHOES);
   return { state: { seenAtByKey, lastWallAtByKey }, level, echoes, wall };
 };

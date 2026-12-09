@@ -15,6 +15,7 @@ import type { FlowSettings } from "./settings";
 /** 残りがこの文字数以下になったら、数字の色を変えて知らせる。 */
 const LOW_REMAINING_CHARS = 20;
 const SENT_LABEL_MS = 1400;
+const FORM_TITLE = "コメントを送る";
 const SUBMIT_LABEL = "送信";
 const SENT_LABEL = "送信しました";
 
@@ -84,14 +85,42 @@ const createComposer = (onInput: () => void) => {
 const isSendable = (body: string, remaining: number): boolean =>
   body.trim().length > 0 && remaining >= 0;
 
-/** 投稿のカード (設計書 7)。本文、スパチャ、プレビュー、エラー、送信ボタンをまとめる。 */
+/** 送信ボタンと、送れたときに「送信しました」へ一瞬変える動き。 */
+const createSubmitButton = () => {
+  const button = element("button", "submit-button", SUBMIT_LABEL);
+  button.type = "submit";
+  let sentTimer: number | undefined;
+  const flashSent = (): void => {
+    window.clearTimeout(sentTimer);
+    button.classList.add("is-sent");
+    button.textContent = SENT_LABEL;
+    sentTimer = window.setTimeout(() => {
+      button.classList.remove("is-sent");
+      button.textContent = SUBMIT_LABEL;
+    }, SENT_LABEL_MS);
+  };
+  return { element: button, flashSent };
+};
+
+const createErrorLine = () => {
+  const line = element("p", "error");
+  line.setAttribute("role", "alert");
+  const show = (message: string): void => {
+    line.textContent = message;
+    if (message) reveal(line);
+  };
+  return { element: line, show };
+};
+
+/** 投稿のカード (設計書 7)。見出し、本文、スパチャ、プレビュー、エラー、送信ボタンをまとめる。 */
 export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
   let flow = initialFlow;
   let busy = false;
-  let sentTimer: number | undefined;
 
   const form = element("form", "card post-card");
-  form.setAttribute("aria-label", "コメントを送る");
+  const title = element("h2", "card-title", FORM_TITLE);
+  title.id = "post-card-title";
+  form.setAttribute("aria-labelledby", title.id);
   const preview = createFlowPreview(flow);
   const composer = createComposer(() => {
     preview.setText(composer.input.value);
@@ -103,30 +132,22 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
     preview.setColor(color);
   });
   const total = element("p", "total", totalText(me.superchatTotal));
-  const errorEl = element("p", "error");
-  errorEl.setAttribute("role", "alert");
-  const submitButton = element("button", "submit-button", SUBMIT_LABEL);
-  submitButton.type = "submit";
+  const error = createErrorLine();
+  const submitButton = createSubmitButton();
 
   const canSend = (): boolean => !busy && isSendable(composer.input.value, composer.remaining());
   function refreshSubmit(): void {
-    submitButton.disabled = !canSend();
+    submitButton.element.disabled = !canSend();
   }
   refreshSubmit();
 
-  const showError = (message: string): void => {
-    errorEl.textContent = message;
-    if (message) reveal(errorEl);
-  };
-
-  const flashSent = (): void => {
-    window.clearTimeout(sentTimer);
-    submitButton.classList.add("is-sent");
-    submitButton.textContent = SENT_LABEL;
-    sentTimer = window.setTimeout(() => {
-      submitButton.classList.remove("is-sent");
-      submitButton.textContent = SUBMIT_LABEL;
-    }, SENT_LABEL_MS);
+  const resetAfterSend = (newTotal: number): void => {
+    composer.clear();
+    preview.setText("");
+    superchat.set(undefined);
+    composer.setSuperchatColor(undefined);
+    preview.setColor(undefined);
+    total.textContent = totalText(newTotal);
   };
 
   const submit = async (): Promise<void> => {
@@ -140,7 +161,7 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
     };
     busy = true;
     refreshSubmit();
-    showError("");
+    error.show("");
     const result = await postComment({
       body: sent.text,
       direction: flow.direction,
@@ -150,19 +171,14 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
     busy = false;
     if (!result.ok) {
       refreshSubmit();
-      showError(result.error);
+      error.show(result.error);
       shake(form);
       return;
     }
     flyOff(sent);
-    composer.clear();
-    preview.setText("");
-    superchat.set(undefined);
-    composer.setSuperchatColor(undefined);
-    preview.setColor(undefined);
-    total.textContent = totalText(result.data);
+    resetAfterSend(result.data);
     refreshSubmit();
-    flashSent();
+    submitButton.flashSent();
   };
 
   form.addEventListener("submit", (event) => {
@@ -177,12 +193,13 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
 
   appendAll(
     form,
+    title,
     composer.element,
     preview.element,
     superchat.element,
     total,
-    errorEl,
-    submitButton,
+    error.element,
+    submitButton.element,
   );
 
   return {
@@ -191,6 +208,6 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
       flow = next;
       preview.setFlow(next);
     },
-    showError,
+    showError: error.show,
   };
 };

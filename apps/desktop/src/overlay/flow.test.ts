@@ -34,8 +34,10 @@ const routeFor = (
   screen: Size,
   text: Size,
   lane: number,
+  wobblePx = 0,
 ): ReturnType<typeof computeFlowRoute> =>
   computeFlowRoute({
+    wobblePx,
     direction,
     screenWidth: screen.width,
     screenHeight: screen.height,
@@ -152,6 +154,24 @@ describe("computeFlowRoute", () => {
   });
 });
 
+describe("縦の列の揺れ", () => {
+  it("揺れても、どの列でも全フレームの x が画面の左右の端に収まる", () => {
+    const screen = { width: 1000, height: 800 };
+    const text = { width: 200, height: 40 };
+    const wobblePx = 24;
+    for (const direction of ["ttb", "btt"] as const) {
+      const { count } = laneGridFor(direction, screen.width, screen.height);
+      for (let lane = 0; lane < count; lane += 1) {
+        const route = routeFor(direction, screen, text, lane, wobblePx);
+        for (const frame of flowFrames(direction, route, wobblePx)) {
+          expect(frame.x).toBeGreaterThanOrEqual(-1e-9);
+          expect(frame.x).toBeLessThanOrEqual(screen.width - text.width + 1e-9);
+        }
+      }
+    }
+  });
+});
+
 describe("レーンの位置", () => {
   it("最後のレーンに置いたコメントも、下端・右端が画面からはみ出さない", () => {
     const tall = { width: 400, height: 62 };
@@ -163,7 +183,6 @@ describe("レーンの位置", () => {
           screenHeight: screen.height,
           textWidth: tall.width,
           textHeight: tall.height,
-          now: 0,
           durationMs: 6000,
         });
         const lastLane = count - span;

@@ -45,20 +45,6 @@ body {
   color: #ffc933;
 }
 
-/* transform は移動に使っているので、出現の勢いは独立した scale で付ける。 */
-.comment--shout {
-  animation: comment-punch 280ms ease-out backwards;
-}
-
-@keyframes comment-punch {
-  from {
-    scale: 1.4;
-  }
-  to {
-    scale: 1;
-  }
-}
-
 .reaction-emoji {
   position: absolute;
   left: 0;

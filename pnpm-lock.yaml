@@ -227,6 +227,9 @@ importers:
       jose:
         specifier: 6.3.0
         version: 6.3.0
+      valibot:
+        specifier: 1.6.0
+        version: 1.6.0(typescript@5.9.3)
     devDependencies:
       '@cloudflare/vite-plugin':
         specifier: ^1.72.1

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  LANE_GAP_PX,
   MAX_ENTRY_WAIT_MS,
   laneGridFor,
   laneRequestFor,
@@ -58,7 +57,9 @@ describe("pickLane", () => {
 
   it("同じ速さなら、先のコメントが画面に入り切って間が空いたあとに同じレーンを使える", () => {
     const first = occupant();
-    const enteredAt = (200 + LANE_GAP_PX) / (1200 / 6000);
+    // 幅 200px が入り切るまで (200 / 0.2 = 1000ms) と、その後に空ける間 (24px = 120ms) は使えない。
+    const enteredAt = 1000 + 120;
+    expect(laneForEveryRoll([first, null], grid(2), request(), 1000)).toBe(1);
     expect(laneForEveryRoll([first, null], grid(2), request(), enteredAt - 1)).toBe(1);
     const state: LaneState = [first, null];
     expect(pickLane(state, grid(2), request(), enteredAt + 1, () => 0).lane).toBe(0);
@@ -153,7 +154,6 @@ describe("laneGridFor / laneRequestFor", () => {
     screenHeight: 700,
     textWidth: 300,
     textHeight: 62,
-    now: 5,
     durationMs: 6000,
   } as const;
 

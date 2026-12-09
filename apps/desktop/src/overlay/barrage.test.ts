@@ -91,9 +91,19 @@ describe("advanceBarrage", () => {
   it("窓の外の key と終わったクールダウンは状態から消える", () => {
     const walled = repeat(createBarrageState(), 4, 0);
     const later = advanceBarrage(walled.state, "べつ", 30_000);
-    expect(Object.keys(later.state.seenAtByKey)).toEqual(["べつ"]);
-    expect(later.state.lastWallAtByKey).toEqual({});
+    expect([...later.state.seenAtByKey.keys()]).toEqual(["べつ"]);
+    expect(later.state.lastWallAtByKey.size).toBe(0);
   });
+
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])(
+    "本文が %s でも普通の文面として数える",
+    (key) => {
+      const first = advanceBarrage(createBarrageState(), key, 0);
+      expect(first).toMatchObject({ level: 1, echoes: 0, wall: false });
+      const second = advanceBarrage(first.state, key, 100);
+      expect(second).toMatchObject({ level: 2, echoes: 1, wall: false });
+    },
+  );
 
   it("入力の状態を書き換えない", () => {
     const state = repeat(createBarrageState(), 4, 0).state;

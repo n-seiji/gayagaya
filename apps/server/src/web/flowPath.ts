@@ -1,20 +1,7 @@
-import type { Direction } from "@nico-dou/shared";
+import { shapeOffset, type Direction, type PathShape } from "@nico-dou/shared";
 
 export type Point = Readonly<{ x: number; y: number }>;
 export type Size = Readonly<{ width: number; height: number }>;
-export type PathShape = "straight" | "zigzag" | "curve";
-
-/** 向きごとの経路の形。アイコンと同じ分類で、オーバーレイの動きもこれに揃える。 */
-export const DIRECTION_SHAPES: Readonly<Record<Direction, PathShape>> = {
-  rtl: "straight",
-  ltr: "straight",
-  "br-tl": "straight",
-  ttb: "zigzag",
-  "tr-bl": "zigzag",
-  btt: "curve",
-  "tl-br": "curve",
-  "bl-tr": "curve",
-};
 
 /** 向きごとの進行方向 (x は右、y は下が正)。 */
 export const DIRECTION_VECTORS: Readonly<Record<Direction, Point>> = {
@@ -26,19 +13,6 @@ export const DIRECTION_VECTORS: Readonly<Record<Direction, Point>> = {
   "tr-bl": { x: -1, y: 1 },
   "bl-tr": { x: 1, y: -1 },
   "br-tl": { x: -1, y: -1 },
-};
-
-/** ジグザグが往復する回数。端で必ず中心線に戻るよう整数にする。 */
-const ZIGZAG_PERIODS = 2;
-
-/** 中心線からのずれの比率 (-1〜1)。始点と終点では 0 になる。 */
-const lateralOffset = (shape: PathShape, t: number): number => {
-  if (shape === "curve") return Math.sin(Math.PI * t);
-  if (shape === "zigzag") {
-    const phase = (t * ZIGZAG_PERIODS + 0.25) % 1;
-    return 1 - Math.abs(4 * phase - 2);
-  }
-  return 0;
 };
 
 /** from から to まで、形に沿った点列を返す (両端を含む)。 */
@@ -55,7 +29,7 @@ export const pathPoints = (
   const normal = { x: -dy / length, y: dx / length };
   return Array.from({ length: steps + 1 }, (_, index) => {
     const t = index / steps;
-    const shift = amplitude * lateralOffset(shape, t);
+    const shift = amplitude * shapeOffset(shape, t);
     return { x: from.x + dx * t + normal.x * shift, y: from.y + dy * t + normal.y * shift };
   });
 };

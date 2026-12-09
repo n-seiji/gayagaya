@@ -7,13 +7,12 @@ import {
   type Direction,
   type FlowSpeed,
 } from "@nico-dou/shared";
+import { canShow, type NodeKind } from "./capacity";
 import { advanceBarrage, barrageKey, createBarrageState } from "./barrage";
-import { computeFlowRoute, flowFrames } from "./flow";
+import { computeFlowRoute, flowFrames, wobbleFor, type FlowRoute } from "./flow";
 import { laneGridFor, laneRequestFor, pickLane, type LaneState } from "./lanes";
 import { commentAppearance } from "./textStyle";
 
-/** 同時に画面に置けるコメントの上限 (設計書 8.2)。超えた分は流さない。 */
-const MAX_COMMENTS_ON_SCREEN = 100;
 /** 同じ文面が重なるごとに、元のコメントを大きくする割合。 */
 const LEVEL_SCALE_STEP = 0.12;
 /** 重なりで大きくなる上限 (元の大きさに対する倍率)。 */
@@ -24,10 +23,10 @@ const ECHO_SCALE = 0.8;
 const ECHO_DELAY_RANGE_MS = [150, 700] as const;
 /** 弾幕の複製が出始める最も早い遅れ (ミリ秒)。元のコメントと同時には出さない。 */
 const WALL_MIN_DELAY_MS = 100;
-/** 道を曲げるときのずれの上限 (px)。隣のレーンを大きく越えないようにする。 */
-const MAX_WOBBLE_PX = 24;
-/** 文字の高さに対するずれの割合。 */
-const WOBBLE_RATIO = 0.6;
+/** 「！！」のコメントが出るときの、大きく出て元の大きさに戻る時間 (ミリ秒)。 */
+const PUNCH_MS = 280;
+/** 出現の勢いの初めの大きさ (元の大きさに対する倍率)。 */
+const PUNCH_SCALE = 1.4;
 
 // レーンは行 (横方向) と列 (縦方向) で共有する。斜めは入ってくる角ごとに別にする。
 const lanePoolFor = (direction: Direction): string =>
@@ -45,6 +44,10 @@ type FlowNodeSpec = Readonly<{
   color: string | null;
   fontSizePx: number;
   classNames: string;
+  /** 本物のコメントか、残像・弾幕の複製か。複製は先に枠を使い切らない。 */
+  kind: NodeKind;
+  /** 出現のときに大きく出る (「！！」のコメント)。 */
+  punch: boolean;
   /** 流し始めるまでの遅れ (ミリ秒)。レーンの空き待ちはこれとは別に足される。 */
   delayMs: number;
 }>;
@@ -60,6 +63,50 @@ const sortedDelays = (count: number, minMs: number, maxMs: number): readonly num
     (a, b) => a - b,
   );
 
+const createNode = (spec: FlowNodeSpec): HTMLElement => {
+  const node = document.createElement("div");
+  node.className = spec.classNames;
+  node.style.fontSize = `${spec.fontSizePx}px`;
+  if (spec.color) node.style.color = spec.color;
+  node.textContent = spec.body;
+  return node;
+};
+
+/**
+ * 道に沿って流す。終わったら onEnd を呼ぶ。
+ * 出現の勢い (scale) は移動 (transform) と別の property なので、同じ delay で並べて動かす。
+ */
+const startFlow = (
+  node: HTMLElement,
+  spec: FlowNodeSpec,
+  route: FlowRoute,
+  textHeight: number,
+  waitMs: number,
+  onEnd: () => void,
+): void => {
+  const durationMs = flowDurationMs(spec.flowSpeed);
+  // 空き待ちの間は最初のキーフレーム (画面の外) で隠す。
+  const delay = spec.delayMs + waitMs;
+  if (spec.punch) {
+    node.animate([{ scale: PUNCH_SCALE }, { scale: 1 }], {
+      duration: PUNCH_MS,
+      delay,
+      easing: "ease-out",
+      fill: "backwards",
+    });
+  }
+  const frames = flowFrames(spec.direction, route, wobbleFor(textHeight));
+  const animation = node.animate(
+    frames.map((frame) => ({
+      transform: `translate(${frame.x}px, ${frame.y}px)`,
+      offset: frame.offset,
+    })),
+    { duration: durationMs, delay, easing: "linear", fill: "backwards" },
+  );
+  animation.onfinish = onEnd;
+  animation.oncancel = onEnd;
+};
+
 export const createCommentLayer = (
   stage: HTMLElement,
   hooks: CommentLayerHooks,
@@ -70,15 +117,9 @@ export const createCommentLayer = (
   let barrageState = createBarrageState();
 
   const renderNode = (spec: FlowNodeSpec): void => {
-    if (commentsOnScreen >= MAX_COMMENTS_ON_SCREEN) return;
+    if (!canShow(spec.kind, commentsOnScreen)) return;
 
-    const node = document.createElement("div");
-    node.className = spec.classNames;
-    node.style.fontSize = `${spec.fontSizePx}px`;
-    if (spec.color) node.style.color = spec.color;
-    // 待っている間は見えないので、出現の勢い (CSS) も流れ始めに合わせる。
-    if (spec.delayMs > 0) node.style.animationDelay = `${spec.delayMs}ms`;
-    node.textContent = spec.body;
+    const node = createNode(spec);
     stage.append(node);
 
     // 要素を置いてから測る (設計書 8.2 の flow.ts への入力)。
@@ -86,20 +127,17 @@ export const createCommentLayer = (
     const textHeight = node.offsetHeight;
     const screenWidth = window.innerWidth;
     const screenHeight = window.innerHeight;
-    const durationMs = flowDurationMs(spec.flowSpeed);
     const startAt = Date.now() + spec.delayMs;
-    const grid = laneGridFor(spec.direction, screenWidth, screenHeight);
     const pool = lanePoolFor(spec.direction);
     const allocation = pickLane(
       lanesByPool.get(pool) ?? [],
-      grid,
+      laneGridFor(spec.direction, screenWidth, screenHeight),
       laneRequestFor(spec.direction, {
         screenWidth,
         screenHeight,
         textWidth,
         textHeight,
-        now: startAt,
-        durationMs,
+        durationMs: flowDurationMs(spec.flowSpeed),
       }),
       startAt,
       Math.random,
@@ -112,36 +150,18 @@ export const createCommentLayer = (
       textWidth,
       textHeight,
       lane: allocation.lane,
+      wobblePx: wobbleFor(textHeight),
     });
 
+    // 遅れて出るものも、置いた時点で数える。解放はアニメーションの終了で行うので別のタイマーは要らない。
     commentsOnScreen += 1;
-    // レーンの解放 (remove と commentsOnScreen の減少) はアニメーションの終了で行う。
-    // そのためコメントごとの時間にそのまま追随し、別のタイマーは要らない。
-    // 向きごとの道の形 (まっすぐ・カーブ・ジグザグ) に合わせて少しずらしながら動かす。
-    const amplitude = Math.min(textHeight * WOBBLE_RATIO, MAX_WOBBLE_PX);
-    const frames = flowFrames(spec.direction, route, amplitude);
-    const animation = node.animate(
-      frames.map((frame) => ({
-        transform: `translate(${frame.x}px, ${frame.y}px)`,
-        offset: frame.offset,
-      })),
-      // 空き待ちの間は最初のキーフレーム (画面の外) で隠す。
-      {
-        duration: durationMs,
-        delay: spec.delayMs + allocation.waitMs,
-        easing: "linear",
-        fill: "backwards",
-      },
-    );
     let removed = false;
-    const remove = (): void => {
+    startFlow(node, spec, route, textHeight, allocation.waitMs, () => {
       if (removed) return;
       removed = true;
       commentsOnScreen -= 1;
       node.remove();
-    };
-    animation.onfinish = remove;
-    animation.oncancel = remove;
+    });
   };
 
   const flow = (comment: Comment): void => {
@@ -156,6 +176,8 @@ export const createCommentLayer = (
       flowSpeed: comment.flowSpeed,
       color: superchat?.color ?? null,
       classNames: `comment ${appearance.mood.className}`,
+      kind: "original" as const,
+      punch: appearance.mood.id === "shout",
       delayMs: 0,
     };
     const baseSizePx = appearance.size.fontSizePx;
@@ -165,6 +187,8 @@ export const createCommentLayer = (
     for (const delayMs of sortedDelays(barrage.echoes, ...ECHO_DELAY_RANGE_MS)) {
       renderNode({
         ...base,
+        kind: "copy",
+        punch: false,
         classNames: `${base.classNames} comment--echo`,
         fontSizePx: baseSizePx * ECHO_SCALE,
         delayMs,
@@ -176,7 +200,7 @@ export const createCommentLayer = (
         WALL_MIN_DELAY_MS,
         BARRAGE_WALL_SPREAD_MS,
       )) {
-        renderNode({ ...base, fontSizePx: baseSizePx, delayMs });
+        renderNode({ ...base, kind: "copy", punch: false, fontSizePx: baseSizePx, delayMs });
       }
       hooks.onBarrageWall(comment.body);
     }

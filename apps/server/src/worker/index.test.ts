@@ -1,6 +1,12 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import type { Comment, ServerEvent } from "@nico-dou/shared";
+import {
+  meResponseSchema,
+  type Comment,
+  type MeResponse,
+  type ServerEvent,
+} from "@nico-dou/shared";
+import * as v from "valibot";
 import { issueWsTicket } from "./host-auth";
 import { createSessionCookie, createSessionToken, type AuthUser } from "./session";
 
@@ -9,7 +15,6 @@ const TEST_HOST_TOKEN = "test-host-token-for-worker-tests-only";
 const ORIGIN = "http://example.com";
 
 type CreateCommentResponse = { comment: Comment; superchatTotal: number };
-type MeResponse = { user: { name: string; email: string; superchatTotal: number } };
 
 const makeUser = (label: string): AuthUser => {
   const id = crypto.randomUUID();
@@ -58,7 +63,7 @@ const fetchMe = async (user: AuthUser): Promise<MeResponse> => {
     headers: { Cookie: await sessionCookie(user) },
   });
   expect(res.status).toBe(200);
-  return (await res.json()) as MeResponse;
+  return v.parse(meResponseSchema, await res.json());
 };
 
 const getTicket = async (): Promise<string> => {
@@ -120,7 +125,7 @@ describe("POST /api/comments", () => {
       headers: { Cookie: await sessionCookie(user) },
     });
     expect(meRes.status).toBe(200);
-    const me = (await meRes.json()) as MeResponse;
+    const me: MeResponse = v.parse(meResponseSchema, await meRes.json());
     expect(me.user).toEqual({ name: user.name, email: user.email, superchatTotal: 0 });
   });
 

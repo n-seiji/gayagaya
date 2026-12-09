@@ -346,6 +346,12 @@ a {
 }
 
 /* 投稿のカード */
+.card-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
 .composer {
   padding: var(--space-3) var(--space-4) var(--space-2);
   border: 1.5px solid var(--line);

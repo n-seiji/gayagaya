@@ -1,4 +1,4 @@
-import type { Direction } from "@nico-dou/shared";
+import { DIRECTION_SHAPES, shapeOffset, type Direction } from "@nico-dou/shared";
 import { laneGridFor } from "./lanes";
 
 /** 要素の左上座標。画面の左上を (0, 0) とする。 */
@@ -14,7 +14,18 @@ export type FlowInput = Readonly<{
   textWidth: number;
   textHeight: number;
   lane: number;
+  /** 道を曲げるときの最大のずれ (px)。縦の列はこの分だけ左右の端から離して、揺れても画面に収める。 */
+  wobblePx: number;
 }>;
+
+/** 道を曲げるときのずれの上限 (px)。隣のレーンを大きく越えないようにする。 */
+const MAX_WOBBLE_PX = 24;
+/** 文字の高さに対するずれの割合。 */
+const WOBBLE_RATIO = 0.6;
+
+/** 文字の高さに応じた、道を曲げるときのずれ (px)。 */
+export const wobbleFor = (textHeight: number): number =>
+  Math.min(positiveOr(textHeight, 0) * WOBBLE_RATIO, MAX_WOBBLE_PX);
 
 const positiveOr = (value: number, fallback: number): number =>
   Number.isFinite(value) && value > 0 ? value : fallback;
@@ -66,7 +77,9 @@ export const computeFlowRoute = (input: FlowInput): FlowRoute => {
     }
     case "ttb":
     case "btt": {
-      const x = clamp(lane * grid.pitch, 0, Math.max(0, screenW - textW));
+      const slack = Math.max(0, screenW - textW);
+      const inset = Math.min(positiveOr(input.wobblePx, 0), slack / 2);
+      const x = clamp(lane * grid.pitch, inset, slack - inset);
       return input.direction === "ttb"
         ? { start: { x, y: -textH }, end: { x, y: screenH } }
         : { start: { x, y: screenH }, end: { x, y: -textH } };
@@ -105,34 +118,11 @@ export const computeFlowRoute = (input: FlowInput): FlowRoute => {
   }
 };
 
-/** コメントの道の形。向きの矢印の形と対応させる。 */
-export type FlowPathStyle = "straight" | "curve" | "zigzag";
-
-/** 向きごとの道の形。まっすぐ・カーブ・ジグザグを混ぜて動きに変化を付ける。 */
-export const FLOW_PATH_STYLES: Readonly<Record<Direction, FlowPathStyle>> = {
-  rtl: "straight",
-  ltr: "straight",
-  ttb: "zigzag",
-  btt: "curve",
-  "tl-br": "curve",
-  "tr-bl": "zigzag",
-  "bl-tr": "curve",
-  "br-tl": "straight",
-};
-
 /** アニメーションの 1 フレーム。offset は 0〜1 の進み具合。 */
 export type FlowFrame = Readonly<{ offset: number; x: number; y: number }>;
 
 /** 曲がる道を何分割して描くか。折れ線に見えない細かさにする。 */
 const WAVE_SEGMENTS = 24;
-/** ジグザグの波の数。 */
-const ZIGZAG_PERIODS = 2;
-
-/** 進み具合 0〜1 に対する、進行方向と直角のずれ (-1〜1)。両端は 0。 */
-const WAVES: Readonly<Record<Exclude<FlowPathStyle, "straight">, (t: number) => number>> = {
-  curve: (t) => Math.sin(Math.PI * t),
-  zigzag: (t) => Math.sin(2 * Math.PI * ZIGZAG_PERIODS * t),
-};
 
 /**
  * start から end へ進む途中のフレーム。道の形に合わせて、
@@ -151,13 +141,13 @@ export const flowFrames = (
   const perpX = -dy / length;
   const perpY = dx / length;
   const amount = Number.isFinite(amplitude) && amplitude > 0 ? amplitude : 0;
-  const style = FLOW_PATH_STYLES[direction] ?? "straight";
+  const style = DIRECTION_SHAPES[direction];
   const offsets =
     style === "straight"
       ? [0, 1]
       : Array.from({ length: WAVE_SEGMENTS + 1 }, (_, i) => i / WAVE_SEGMENTS);
   return offsets.map((offset) => {
-    const wave = style === "straight" ? 0 : WAVES[style](offset);
+    const wave = style === "straight" ? 0 : shapeOffset(style, offset);
     return {
       offset,
       x: route.start.x + dx * offset + perpX * amount * wave,

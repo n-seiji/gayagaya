@@ -1,6 +1,6 @@
-import type { Direction } from "@nico-dou/shared";
+import { DIRECTION_SHAPES, type Direction } from "@nico-dou/shared";
 import { element, prefersReducedMotion } from "./dom";
-import { DIRECTION_SHAPES, DIRECTION_VECTORS, pathPoints } from "./flowPath";
+import { DIRECTION_VECTORS, pathPoints } from "./flowPath";
 
 const FLY_MS = 760;
 const FLY_STEPS = 24;

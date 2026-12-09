@@ -2,6 +2,7 @@ import {
   MAX_REQUEST_BODY_BYTES,
   createCommentRequestSchema,
   createReactionRequestSchema,
+  type MeResponse,
 } from "@nico-dou/shared";
 import * as v from "valibot";
 import {
@@ -109,9 +110,10 @@ export const createWorkerFetch =
         if (!user) return errorResponse(401, "ログインが必要です");
         const stub = env.ROOM.getByName(ROOM_INSTANCE_NAME);
         const me = await stub.getUser(user);
-        return jsonResponse({
+        const body: MeResponse = {
           user: { name: me.name, email: me.email, superchatTotal: me.superchatTotal },
-        });
+        };
+        return jsonResponse(body);
       }
 
       if (path === "/api/comments" && method === "POST") {

@@ -1,6 +1,6 @@
-import { flowDurationMs } from "@nico-dou/shared";
+import { DIRECTION_SHAPES, flowDurationMs } from "@nico-dou/shared";
 import { element, prefersReducedMotion } from "./dom";
-import { crossingEndpoints, DIRECTION_SHAPES, pathPoints } from "./flowPath";
+import { crossingEndpoints, pathPoints } from "./flowPath";
 import type { FlowSettings } from "./settings";
 
 const PLACEHOLDER_TEXT = "こんな風に流れます";

@@ -17,18 +17,25 @@ const addComments = (state: HeatState, count: number, startAt: number, step = 10
 };
 
 describe("advanceHeat", () => {
-  it("窓の中の重みの合計が得点になる", () => {
-    const comments = addComments(createHeatState(), 3, 0);
-    const result = advanceHeat(comments.state, { ...reaction, at: 300 }, 300);
-    expect(result.score).toBeCloseTo(3.2);
-    expect(result.state.phase).toBe("calm");
+  it("コメント 1 点とリアクション 0.2 点の合計が 15 に届くと FEVER になる", () => {
+    const comments = addComments(createHeatState(), 14, 0);
+    const reactions = (count: number) => {
+      let result = comments;
+      for (let i = 0; i < count; i += 1) {
+        result = advanceHeat(result.state, { ...reaction, at: 1400 + i }, 1400 + i);
+      }
+      return result;
+    };
+    // 14 + 0.2 × 4 = 14.8 は届かず、14 + 0.2 × 5 = 15 で入る。
+    expect(reactions(4).state.phase).toBe("calm");
+    expect(reactions(5).state.phase).toBe("fever");
   });
 
   it("得点が 15 に届いた時点で FEVER に入り、そのとき 1 回だけ entered になる", () => {
     const before = addComments(createHeatState(), 14, 0);
-    expect(before).toMatchObject({ entered: false, score: 14 });
+    expect(before).toMatchObject({ entered: false });
     const entering = advanceHeat(before.state, { ...comment, at: 1400 }, 1400);
-    expect(entering).toMatchObject({ entered: true, left: false, score: 15 });
+    expect(entering).toMatchObject({ entered: true, left: false });
     expect(entering.state.phase).toBe("fever");
     const staying = advanceHeat(entering.state, { ...comment, at: 1500 }, 1500);
     expect(staying.entered).toBe(false);
@@ -48,12 +55,12 @@ describe("advanceHeat", () => {
     // 15 点は 0〜1400 の 15 件。窓が進むにつれて古い順に落ちる。
     const held = advanceHeat(fever, null, 10_000 + 600);
     // 600 以降の 9 件 (600〜1400) が残る = 9 点。
-    expect(held).toMatchObject({ left: false, score: 9 });
+    expect(held).toMatchObject({ left: false });
     expect(held.state.phase).toBe("fever");
     // 8 点ちょうどは「下回った」ではないので続く。7 点で終わる。
-    expect(advanceHeat(held.state, null, 10_000 + 700)).toMatchObject({ left: false, score: 8 });
+    expect(advanceHeat(held.state, null, 10_000 + 700)).toMatchObject({ left: false });
     const left = advanceHeat(held.state, null, 10_000 + 800);
-    expect(left).toMatchObject({ left: true, entered: false, score: 7 });
+    expect(left).toMatchObject({ left: true, entered: false });
     expect(left.state.phase).toBe("calm");
     expect(advanceHeat(left.state, null, 20_000).left).toBe(false);
   });
@@ -64,7 +71,6 @@ describe("advanceHeat", () => {
     expect(calm.state.phase).toBe("calm");
     const fever = addComments(createHeatState(), 15, 0).state;
     const middle = advanceHeat(fever, null, 10_000 + 500);
-    expect(middle.score).toBe(10);
     expect(middle.state.phase).toBe("fever");
   });
 
@@ -72,7 +78,6 @@ describe("advanceHeat", () => {
     const state = addComments(createHeatState(), 5, 0).state;
     const result = advanceHeat(state, null, 60_000);
     expect(result.state.events).toEqual([]);
-    expect(result.score).toBe(0);
   });
 
   it("入力の状態を書き換えない", () => {
@@ -88,7 +93,6 @@ describe("advanceHeat", () => {
       { weight: Number.NaN, at: Number.NaN },
       Number.NaN,
     );
-    expect(result.score).toBe(0);
     expect(result.state.phase).toBe("calm");
   });
 });

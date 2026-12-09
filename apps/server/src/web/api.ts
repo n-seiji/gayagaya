@@ -1,16 +1,18 @@
 import {
   apiErrorResponseSchema,
   createCommentResponseSchema,
-  userSchema,
+  meResponseSchema,
   type Direction,
   type FlowSpeed,
+  type MeResponse,
   type SuperchatAmount,
 } from "@nico-dou/shared";
+import * as v from "valibot";
 import type { ReactionCounts } from "./reactionBatch";
 
 export const GENERIC_ERROR = "送信に失敗しました。もう一度お試しください";
 
-export type Me = Readonly<{ name: string; superchatTotal: number }>;
+export type Me = MeResponse["user"];
 
 export type ApiResult<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; error: string }>;
 
@@ -26,27 +28,16 @@ export type CommentPayload = Readonly<{
   superchatAmount: SuperchatAmount | undefined;
 }>;
 
-type ValidationResult<T> =
-  | Readonly<{ value: T; issues?: undefined }>
-  | Readonly<{ issues: readonly unknown[] }>;
-
-/** valibot を apps/server の依存に足さず、スキーマの Standard Schema 経由で境界を検証する。 */
-type BoundarySchema<T> = Readonly<{
-  "~standard": Readonly<{
-    validate: (value: unknown) => ValidationResult<T> | Promise<ValidationResult<T>>;
-  }>;
-}>;
-
-const parseBoundary = async <T>(
-  schema: BoundarySchema<T>,
+const parseBoundary = <T extends v.GenericSchema>(
+  schema: T,
   data: unknown,
-): Promise<T | undefined> => {
-  const result = await schema["~standard"].validate(data);
-  if (result.issues) {
+): v.InferOutput<T> | undefined => {
+  const result = v.safeParse(schema, data);
+  if (!result.success) {
     console.error("想定外の応答です", result.issues);
     return undefined;
   }
-  return result.value;
+  return result.output;
 };
 
 const readJson = async (response: Response): Promise<unknown> => {
@@ -60,7 +51,7 @@ const readJson = async (response: Response): Promise<unknown> => {
 
 /** サーバーが返した `{ error }` の文を取り出す。読めなければ汎用文を返す。 */
 const errorMessageFrom = async (response: Response): Promise<string> => {
-  const data = await parseBoundary(apiErrorResponseSchema, await readJson(response));
+  const data = parseBoundary(apiErrorResponseSchema, await readJson(response));
   return data && data.error.length > 0 ? data.error : GENERIC_ERROR;
 };
 
@@ -86,7 +77,7 @@ export const postComment = async (payload: CommentPayload): Promise<ApiResult<nu
       ...(superchatAmount === undefined ? {} : { superchatAmount }),
     });
     if (!response.ok) return { ok: false, error: await errorMessageFrom(response) };
-    const data = await parseBoundary(createCommentResponseSchema, await readJson(response));
+    const data = parseBoundary(createCommentResponseSchema, await readJson(response));
     return data ? { ok: true, data: data.superchatTotal } : failure("投稿の応答が不正です");
   } catch (error) {
     return failure(error);
@@ -115,22 +106,16 @@ export const logout = async (): Promise<ApiResult<undefined>> => {
   }
 };
 
-const userFrom = async (data: unknown): Promise<Me | undefined> => {
-  if (typeof data !== "object" || data === null || !("user" in data)) {
-    console.error("想定外の応答です", data);
-    return undefined;
-  }
-  return parseBoundary(userSchema, data.user);
-};
-
 /** ログイン中のユーザーを取る。401 は未ログイン、それ以外の失敗は文言付きで返す。 */
 export const fetchMe = async (): Promise<MeResult> => {
   try {
     const response = await fetch("/api/me");
     if (response.status === 401) return { status: "signed-out" };
     if (!response.ok) return { status: "error", message: await errorMessageFrom(response) };
-    const user = await userFrom(await readJson(response));
-    return user ? { status: "signed-in", user } : { status: "error", message: GENERIC_ERROR };
+    const data = parseBoundary(meResponseSchema, await readJson(response));
+    return data
+      ? { status: "signed-in", user: data.user }
+      : { status: "error", message: GENERIC_ERROR };
   } catch (error) {
     console.error(error);
     return { status: "error", message: GENERIC_ERROR };

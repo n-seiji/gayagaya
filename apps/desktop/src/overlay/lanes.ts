@@ -16,18 +16,23 @@ export type LaneOccupant = Readonly<{
   heading: 1 | -1;
 }>;
 
-export type LaneRequest = LaneOccupant & Readonly<{ span: number }>;
+/** レーンに入る時刻を除いた、コメントの動き。 */
+type LaneMotion = Omit<LaneOccupant, "enteredAt">;
+
+/** 置く前のコメント。入る時刻は pickLane が待ち時間を足して決める。 */
+export type LaneRequest = LaneMotion & Readonly<{ span: number }>;
 
 export type LaneState = readonly (LaneOccupant | null)[];
 
 /** 隣り合う前後のコメントの間に空ける距離 (px)。 */
-export const LANE_GAP_PX = 24;
+const LANE_GAP_PX = 24;
 /** 空きが無いとき、コメントを画面の外で待たせる時間の上限 (ミリ秒)。これ以上待たせると読む前に話題が過ぎる。 */
 export const MAX_ENTRY_WAIT_MS = 1500;
 // 横は最小のコメント (24px、行の高さ 1.4) の高さに合わせる。大きいコメントは複数の行をまたぐ。
 const HORIZONTAL_LANE_PITCH_PX = 34;
 const VERTICAL_LANE_PITCH_PX = 48;
-// 斜めは 45 度で進むので、隣の開始位置と並走しても最大の高さ (62px) が重ならない間隔にする。
+// 斜めは 45 度で進むので、開始位置を 120px ずらすと隣の道は同じ x で縦に 120px 離れる。文字の箱は横長なので、この縦の距離が箱の高さ以上なら並走しても重ならない。
+// 最も高いのは弾幕の拡大で 44 × 1.5 = 66px の文字 (行の高さ 1.4 で約 92px) なので 120px で足りる。
 const DIAGONAL_SLOT_PITCH_PX = 120;
 
 const finiteOr = (value: number, fallback: number): number =>
@@ -68,7 +73,6 @@ export type LaneRequestInput = Readonly<{
   screenHeight: number;
   textWidth: number;
   textHeight: number;
-  now: number;
   durationMs: number;
 }>;
 
@@ -78,7 +82,7 @@ export const laneRequestFor = (direction: Direction, input: LaneRequestInput): L
   const textH = positiveOr(input.textHeight, 1);
   const screenW = positiveOr(input.screenWidth, 1);
   const screenH = positiveOr(input.screenHeight, 1);
-  const base = { enteredAt: input.now, durationMs: input.durationMs };
+  const base = { durationMs: input.durationMs };
   if (isHorizontal(direction)) {
     return {
       ...base,
@@ -106,7 +110,7 @@ export const laneRequestFor = (direction: Direction, input: LaneRequestInput): L
   };
 };
 
-const speedOf = (occupant: LaneOccupant): number =>
+const speedOf = (occupant: LaneMotion): number =>
   positiveOr(occupant.travel, 1) / positiveOr(occupant.durationMs, 1);
 
 /**
@@ -114,7 +118,7 @@ const speedOf = (occupant: LaneOccupant): number =>
  * 同じ向きなら、先の最後尾が画面に入って間が空き、かつ新しい先頭が先の最後尾の退出に追いつかないこと。
  * 逆向きなら、先が画面を出てから。
  */
-const freeAt = (occupant: LaneOccupant, newcomer: LaneOccupant): number => {
+const freeAt = (occupant: LaneOccupant, newcomer: LaneMotion): number => {
   const enteredAt = finiteOr(occupant.enteredAt, Number.NEGATIVE_INFINITY);
   const leavesAt = enteredAt + positiveOr(occupant.durationMs, 1);
   if (occupant.heading !== newcomer.heading) return leavesAt;
