@@ -1,4 +1,5 @@
 import {
+  ROOM_CREATION_LIMIT_MESSAGE,
   createCommentRequestSchema,
   createReactionRequestSchema,
   joinRequestSchema,
@@ -9,6 +10,7 @@ import {
   type SessionUser,
 } from "@gayagaya/shared";
 import * as v from "valibot";
+import { clientIpKey } from "./clientIp";
 import {
   errorResponse,
   jsonResponse,
@@ -22,7 +24,13 @@ import { randomBase64Url, sha256Hex } from "./tokens";
 const ROOM_ID_BYTES = 16;
 const HOST_KEY_BYTES = 32;
 
+const COMMENT_RATE_LIMITED_MESSAGE = "投稿の間隔が短すぎます";
+const REACTION_RATE_LIMITED_MESSAGE = "リアクションの間隔が短すぎます";
+const IP_POST_LIMITED_MESSAGE = "この接続からの投稿が多すぎます。少し待ってください";
+const IP_JOIN_LIMITED_MESSAGE = "この接続からの参加が多すぎます。少し待ってください";
+
 type RoomStub = DurableObjectStub<import("./room").Room>;
+type LimiterStub = DurableObjectStub<import("./limiter").Limiter>;
 
 export const roomStub = (env: Env, roomId: string): RoomStub => env.ROOM.getByName(roomId);
 
@@ -48,7 +56,29 @@ const authenticate = async (
   return room instanceof Response ? room : errorResponse(401, "ルームへの参加が必要です");
 };
 
+/** 作成の枠を取ってから作る。作れなかったら枠を返し、IP の上限を使い切らせない。 */
 export const createRoom = async (request: Request, env: Env): Promise<Response> => {
+  const limiter = env.LIMITER.getByName(await clientIpKey(request, env.SESSION_SECRET));
+  const slot = await limiter.acquireRoomCreation();
+  if (!slot.ok) return errorResponse(429, ROOM_CREATION_LIMIT_MESSAGE);
+  try {
+    return await createRoomRecord(request, env);
+  } catch (error) {
+    await releaseCreationSlot(limiter, slot.at);
+    throw error;
+  }
+};
+
+const releaseCreationSlot = async (limiter: LimiterStub, at: number): Promise<void> => {
+  try {
+    await limiter.releaseRoomCreation(at);
+  } catch (releaseError) {
+    // 返せなくても、本来のエラーを返す。枠は窓が過ぎれば空く。
+    console.error("ルーム作成の枠を返せませんでした", releaseError);
+  }
+};
+
+const createRoomRecord = async (request: Request, env: Env): Promise<Response> => {
   const roomId = randomBase64Url(ROOM_ID_BYTES);
   const hostKey = randomBase64Url(HOST_KEY_BYTES);
   const expiresAt = await roomStub(env, roomId).create(await sha256Hex(hostKey));
@@ -74,14 +104,23 @@ export const getRoomInfo = async (env: Env, roomId: string): Promise<Response> =
 export const joinRoom = async (request: Request, env: Env, roomId: string): Promise<Response> => {
   const foreign = rejectForeignOrigin(request);
   if (foreign) return foreign;
-  const room = await requireRoom(env, roomId);
-  if (room instanceof Response) return room;
+  const ipKey = await clientIpKey(request, env.SESSION_SECRET);
+  const admitted = await roomStub(env, roomId).admitJoin(ipKey);
+  if (!admitted.ok) {
+    return admitted.reason === "not_found"
+      ? roomNotFound()
+      : errorResponse(429, IP_JOIN_LIMITED_MESSAGE);
+  }
   const parsed = await parseJsonBody(request, joinRequestSchema);
   if (!parsed.ok) return parsed.response;
 
   const user: SessionUser = { id: crypto.randomUUID(), name: parsed.value.nickname };
-  const cookie = await createSessionCookie({ roomId, user }, room.expiresAt, env.SESSION_SECRET);
-  const body: MeResponse = { user, expiresAt: room.expiresAt };
+  const cookie = await createSessionCookie(
+    { roomId, user },
+    admitted.expiresAt,
+    env.SESSION_SECRET,
+  );
+  const body: MeResponse = { user, expiresAt: admitted.expiresAt };
   const response = jsonResponse(body);
   response.headers.append("Set-Cookie", cookie);
   return response;
@@ -106,6 +145,15 @@ export const leaveRoom = async (request: Request, env: Env, roomId: string): Pro
   return response;
 };
 
+/** 404 か 429 の応答。ユーザーの間隔と IP の予算では、文を変える。 */
+const limitedResponse = (
+  reason: "not_found" | "rate_limited" | "ip_rate_limited",
+  userMessage: string,
+): Response => {
+  if (reason === "not_found") return roomNotFound();
+  return errorResponse(429, reason === "rate_limited" ? userMessage : IP_POST_LIMITED_MESSAGE);
+};
+
 export const postComment = async (
   request: Request,
   env: Env,
@@ -119,11 +167,10 @@ export const postComment = async (
   const parsed = await parseJsonBody(request, createCommentRequestSchema);
   if (!parsed.ok) return parsed.response;
 
-  const posted = await roomStub(env, roomId).postComment(session.user, parsed.value);
+  const ipKey = await clientIpKey(request, env.SESSION_SECRET);
+  const posted = await roomStub(env, roomId).postComment(session.user, parsed.value, ipKey);
   if (posted.ok) return jsonResponse({ comment: posted.comment }, 201);
-  return posted.reason === "not_found"
-    ? roomNotFound()
-    : errorResponse(429, "投稿の間隔が短すぎます");
+  return limitedResponse(posted.reason, COMMENT_RATE_LIMITED_MESSAGE);
 };
 
 export const postReactions = async (
@@ -138,9 +185,12 @@ export const postReactions = async (
   const parsed = await parseJsonBody(request, createReactionRequestSchema);
   if (!parsed.ok) return parsed.response;
 
-  const posted = await roomStub(env, roomId).postReactions(session.user, parsed.value.counts);
+  const ipKey = await clientIpKey(request, env.SESSION_SECRET);
+  const posted = await roomStub(env, roomId).postReactions(
+    session.user,
+    parsed.value.counts,
+    ipKey,
+  );
   if (posted.ok) return new Response(null, { status: 204 });
-  return posted.reason === "not_found"
-    ? roomNotFound()
-    : errorResponse(429, "リアクションの間隔が短すぎます");
+  return limitedResponse(posted.reason, REACTION_RATE_LIMITED_MESSAGE);
 };

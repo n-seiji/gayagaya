@@ -1,5 +1,6 @@
 import { connectHostSocket, issueHostTicket } from "./hostRoutes";
 import { errorResponse, isLimitError, roomNotFound } from "./http";
+import { Limiter } from "./limiter";
 import { Room } from "./room";
 import {
   createRoom,
@@ -12,7 +13,7 @@ import {
   postReactions,
 } from "./roomRoutes";
 
-export { Room };
+export { Limiter, Room };
 
 const ROOM_API_PATH = /^\/api\/rooms\/([^/]+)(\/.*)?$/;
 const ROOM_PAGE_PATH = /^\/r\/[^/]+\/?$/;

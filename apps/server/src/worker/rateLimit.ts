@@ -25,3 +25,31 @@ export class IntervalLimiter {
     }
   }
 }
+
+/**
+ * キーごとに「窓の中で N 回まで」の制限。通した時刻をすべて覚える正確な窓で、メモリだけに置く。
+ * 断ったリクエストは記録しない。送り続けられても閉め出しが延びず、別の人の枠も食わない。
+ */
+export class SlidingWindowLimiter {
+  private readonly hits = new Map<string, readonly number[]>();
+
+  constructor(
+    private readonly limit: number,
+    private readonly windowMs: number,
+  ) {}
+
+  /** 窓に空きがあれば今の時刻を記録して true、無ければ記録せず false。 */
+  tryAcquire(key: string, now: number): boolean {
+    const live = (this.hits.get(key) ?? []).filter((at) => now - at < this.windowMs);
+    if (live.length >= this.limit) return false;
+    this.hits.set(key, [...live, now]);
+    if (this.hits.size > PRUNE_THRESHOLD) this.prune(now);
+    return true;
+  }
+
+  private prune(now: number): void {
+    for (const [key, stamps] of this.hits) {
+      if (now - (stamps.at(-1) ?? 0) >= this.windowMs) this.hits.delete(key);
+    }
+  }
+}

@@ -9,9 +9,22 @@ export const randomBase64Url = (byteLength: number): string => {
     .replaceAll("=", "");
 };
 
-export const sha256Hex = async (value: string): Promise<string> => {
-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+const toHex = (buffer: ArrayBuffer): string =>
+  Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+export const sha256Hex = async (value: string): Promise<string> =>
+  toHex(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+
+/** HMAC-SHA-256 を hex にしたもの。秘密を知らない人は、値から元のメッセージを割り出せない。 */
+export const hmacSha256Hex = async (secret: string, message: string): Promise<string> => {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
 };
 
 /**

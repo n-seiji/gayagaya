@@ -242,6 +242,19 @@ describe("RoomController", () => {
     expect(controller.joinUrl()).toBe(`${ORIGIN}/r/${stored.room.roomId}`);
   });
 
+  it("ルームの作成が上限で断られたら、サーバーの文を操作窓に出す", async () => {
+    const message = "ルームを作れるのは 24 時間に 3 つまでです";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: message }, { status: 429 })),
+    );
+    const controller = newController(roomStore({ load: async () => null }));
+    await controller.start();
+    await controller.createRoom();
+
+    expect(lastState()).toEqual({ kind: "error", reason: "create", message, room: null });
+  });
+
   it("ルームを作ったとき、サーバーが返した joinUrl は使わず保存もしない", async () => {
     const roomId = "created-room-0123456789";
     vi.stubGlobal(

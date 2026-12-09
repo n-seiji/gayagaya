@@ -1,7 +1,12 @@
 import {
+  COMMENTS_PER_IP_PER_10S,
   COMMENT_POST_INTERVAL_MS,
+  IP_JOIN_WINDOW_MS,
+  IP_POST_WINDOW_MS,
+  JOINS_PER_IP_PER_MINUTE,
   MAX_QUEUED_COMMENTS,
   REACTION_POST_INTERVAL_MS,
+  REACTION_REQUESTS_PER_IP_PER_10S,
   hostMessageSchema,
   type Comment,
   type CreateCommentInput,
@@ -13,16 +18,24 @@ import { DurableObject } from "cloudflare:workers";
 import * as v from "valibot";
 import { CommentQueue } from "./commentQueue";
 import { ROOM_NOT_FOUND_MESSAGE, errorResponse } from "./http";
-import { IntervalLimiter } from "./rateLimit";
+import { IntervalLimiter, SlidingWindowLimiter } from "./rateLimit";
 import { CONFIG_KEY, expiresAtOf, isExpired, type RoomConfig } from "./roomConfig";
 import { timingSafeEqual } from "./tokens";
 
 /** 存在しない、または期限切れのルームに対する応答の理由。 */
 type NotFound = Readonly<{ ok: false; reason: "not_found" }>;
+/** 同じユーザーが短い間隔で送った。 */
 type RateLimited = Readonly<{ ok: false; reason: "rate_limited" }>;
+/** 同じ IP の予算 (同じ Wi-Fi の人もまとめて数える) を使い切った。 */
+type IpRateLimited = Readonly<{ ok: false; reason: "ip_rate_limited" }>;
 
-export type PostCommentResult = Readonly<{ ok: true; comment: Comment }> | NotFound | RateLimited;
-export type PostReactionsResult = Readonly<{ ok: true }> | NotFound | RateLimited;
+export type PostCommentResult =
+  | Readonly<{ ok: true; comment: Comment }>
+  | NotFound
+  | RateLimited
+  | IpRateLimited;
+export type PostReactionsResult = Readonly<{ ok: true }> | NotFound | RateLimited | IpRateLimited;
+export type AdmitJoinResult = Readonly<{ ok: true; expiresAt: number }> | NotFound | IpRateLimited;
 export type HostKeyResult = "ok" | "denied" | "not_found";
 
 const WS_CLOSE_GOING_AWAY = 1001;
@@ -31,11 +44,24 @@ const WS_CLOSE_POLICY_VIOLATION = 1008;
 /**
  * 1 ルーム = 1 インスタンスの Durable Object。保存するのは設定 (作成時刻とホストキーのハッシュ) と、
  * ホストアプリが受け取り確認していないコメントだけ。作成から ROOM_TTL_MS 後のアラームで全部消える。
+ * 投稿と参加の IP ごとの上限は、この中のメモリだけで数える (休止して忘れても、上限が緩むだけ)。
  */
 export class Room extends DurableObject<Env> {
   private readonly queue: CommentQueue;
   private readonly commentLimiter = new IntervalLimiter(COMMENT_POST_INTERVAL_MS);
   private readonly reactionLimiter = new IntervalLimiter(REACTION_POST_INTERVAL_MS);
+  private readonly commentIpLimiter = new SlidingWindowLimiter(
+    COMMENTS_PER_IP_PER_10S,
+    IP_POST_WINDOW_MS,
+  );
+  private readonly reactionIpLimiter = new SlidingWindowLimiter(
+    REACTION_REQUESTS_PER_IP_PER_10S,
+    IP_POST_WINDOW_MS,
+  );
+  private readonly joinIpLimiter = new SlidingWindowLimiter(
+    JOINS_PER_IP_PER_MINUTE,
+    IP_JOIN_WINDOW_MS,
+  );
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -61,6 +87,16 @@ export class Room extends DurableObject<Env> {
     return config ? { expiresAt: expiresAtOf(config) } : null;
   }
 
+  /** 参加してよいかを 1 回の呼び出しで答える。ルームの期限は cookie の期限に使う。 */
+  async admitJoin(ipKey: string): Promise<AdmitJoinResult> {
+    const config = this.activeConfig();
+    if (!config) return { ok: false, reason: "not_found" };
+    if (!this.joinIpLimiter.tryAcquire(ipKey, Date.now())) {
+      return { ok: false, reason: "ip_rate_limited" };
+    }
+    return { ok: true, expiresAt: expiresAtOf(config) };
+  }
+
   async verifyHostKey(hostKeyHash: string): Promise<HostKeyResult> {
     const config = this.activeConfig();
     if (!config) return "not_found";
@@ -71,14 +107,22 @@ export class Room extends DurableObject<Env> {
    * コメントを預かって接続中のホストへ送る。預かり中の clientId の再送は保存済みを返すだけで配信しない。
    * ack で消えた後の再送は新しいコメントになる (ホストが受け取り済みなので二重表示になりうるが、許容する)。
    */
-  async postComment(user: SessionUser, input: CreateCommentInput): Promise<PostCommentResult> {
+  async postComment(
+    user: SessionUser,
+    input: CreateCommentInput,
+    ipKey: string,
+  ): Promise<PostCommentResult> {
     if (!this.activeConfig()) return { ok: false, reason: "not_found" };
     const existing = this.queue.findByClientId(input.clientId);
     if (existing) return { ok: true, comment: existing };
 
     const now = Date.now();
+    // ユーザーを先に見る。断られた分が IP の予算を食うと、1 人の連投で同じ Wi-Fi の人が投稿できなくなる。
     if (!this.commentLimiter.tryAcquire(user.id, now)) {
       return { ok: false, reason: "rate_limited" };
+    }
+    if (!this.commentIpLimiter.tryAcquire(ipKey, now)) {
+      return { ok: false, reason: "ip_rate_limited" };
     }
     const comment = this.queue.enqueue(user, input, now);
     this.broadcast({ type: "comment", comment });
@@ -86,10 +130,18 @@ export class Room extends DurableObject<Env> {
   }
 
   /** リアクションは保存せず、接続中のホストへ転送するだけ。 */
-  async postReactions(user: SessionUser, counts: ReactionCounts): Promise<PostReactionsResult> {
+  async postReactions(
+    user: SessionUser,
+    counts: ReactionCounts,
+    ipKey: string,
+  ): Promise<PostReactionsResult> {
     if (!this.activeConfig()) return { ok: false, reason: "not_found" };
-    if (!this.reactionLimiter.tryAcquire(user.id, Date.now())) {
+    const now = Date.now();
+    if (!this.reactionLimiter.tryAcquire(user.id, now)) {
       return { ok: false, reason: "rate_limited" };
+    }
+    if (!this.reactionIpLimiter.tryAcquire(ipKey, now)) {
+      return { ok: false, reason: "ip_rate_limited" };
     }
     this.broadcast({ type: "reaction", counts });
     return { ok: true };

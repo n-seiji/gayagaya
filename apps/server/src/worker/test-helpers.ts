@@ -17,8 +17,21 @@ export const ORIGIN = "http://example.com";
 /** 形式は正しいが、作られていないルームの ID。 */
 export const UNKNOWN_ROOM_ID = "unknown-room-id-0000000";
 
-export const createRoom = async (): Promise<RoomCreated> => {
-  const res = await SELF.fetch(`${ORIGIN}/api/rooms`, { method: "POST" });
+export const IP_HEADER = "CF-Connecting-IP";
+const IP_RANDOM_BYTES = 3;
+
+/**
+ * テストごとに別の IP を作る (RFC 1918 の 10.x.y.z)。IP ごとの上限や記録は Durable Object に残るので、
+ * 固定の IP を使い回すと、テストどうしが互いの上限を消費する。
+ */
+export const randomIp = (): string =>
+  `10.${Array.from(crypto.getRandomValues(new Uint8Array(IP_RANDOM_BYTES))).join(".")}`;
+
+export const createRoom = async (ip: string = randomIp()): Promise<RoomCreated> => {
+  const res = await SELF.fetch(`${ORIGIN}/api/rooms`, {
+    method: "POST",
+    headers: { [IP_HEADER]: ip },
+  });
   expect(res.status).toBe(201);
   return v.parse(roomCreatedSchema, await res.json());
 };
@@ -30,16 +43,20 @@ export const cookieFrom = (res: Response): string => {
   return header.split(";")[0] ?? "";
 };
 
-export type Joined = Readonly<{ roomId: string; cookie: string; me: MeResponse }>;
+/** `ip` は、この参加者が以降の投稿で名乗る IP。別の IP から投稿させるには `{ ...session, ip }` にする。 */
+export type Joined = Readonly<{ roomId: string; cookie: string; me: MeResponse; ip: string }>;
 
-export const joinRoom = async (roomId: string, nickname = "たろう"): Promise<Joined> => {
-  const res = await SELF.fetch(`${ORIGIN}/api/rooms/${roomId}/join`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Origin: ORIGIN },
-    body: JSON.stringify({ nickname }),
-  });
+export const joinRequest = (roomId: string, nickname: string, ip: string): Promise<Response> =>
+  postJson(`/api/rooms/${roomId}/join`, { nickname }, { [IP_HEADER]: ip });
+
+export const joinRoom = async (
+  roomId: string,
+  nickname = "たろう",
+  ip: string = randomIp(),
+): Promise<Joined> => {
+  const res = await joinRequest(roomId, nickname, ip);
   expect(res.status).toBe(200);
-  return { roomId, cookie: cookieFrom(res), me: v.parse(meResponseSchema, await res.json()) };
+  return { roomId, cookie: cookieFrom(res), me: v.parse(meResponseSchema, await res.json()), ip };
 };
 
 export const postJson = (
@@ -60,7 +77,7 @@ export const postComment = (
   postJson(
     `/api/rooms/${session.roomId}/comments`,
     { body: "こんにちは", direction: "rtl", clientId: crypto.randomUUID(), ...overrides },
-    { Cookie: session.cookie },
+    { Cookie: session.cookie, [IP_HEADER]: session.ip },
   );
 
 export const postedComment = async (
@@ -73,7 +90,11 @@ export const postedComment = async (
 };
 
 export const postReaction = (session: Joined, counts: Record<string, unknown>): Promise<Response> =>
-  postJson(`/api/rooms/${session.roomId}/reactions`, { counts }, { Cookie: session.cookie });
+  postJson(
+    `/api/rooms/${session.roomId}/reactions`,
+    { counts },
+    { Cookie: session.cookie, [IP_HEADER]: session.ip },
+  );
 
 export const getTicket = async (roomId: string, hostKey: string): Promise<string> => {
   const res = await SELF.fetch(`${ORIGIN}/api/rooms/${roomId}/host/ws-ticket`, {

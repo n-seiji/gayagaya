@@ -15,9 +15,15 @@
     "binding": "ASSETS",
   },
   "durable_objects": {
-    "bindings": [{ "name": "ROOM", "class_name": "Room" }],
+    "bindings": [
+      { "name": "ROOM", "class_name": "Room" },
+      { "name": "LIMITER", "class_name": "Limiter" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["Limiter"] },
+  ],
   "observability": {
     "enabled": true,
   },
