@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   LANE_GAP_PX,
+  MAX_ENTRY_WAIT_MS,
   laneGridFor,
   laneRequestFor,
   pickLane,
@@ -76,8 +77,8 @@ describe("pickLane", () => {
     const state: LaneState = [busy, null, null, busy];
     const result = pickLane(state, grid(4), request({ span: 2 }), 100, () => 0.5);
     expect(result.lane).toBe(1);
-    expect(result.state[1]).toEqual(occupant());
-    expect(result.state[2]).toEqual(occupant());
+    expect(result.state[1]).toEqual(occupant({ enteredAt: 100 }));
+    expect(result.state[2]).toEqual(occupant({ enteredAt: 100 }));
     expect(result.state[0]).toBe(busy);
     expect(result.state[3]).toBe(busy);
   });
@@ -97,11 +98,40 @@ describe("pickLane", () => {
     expect(laneForEveryRoll(state, grid(3), request(), 3000)).toBe(1);
   });
 
+  it("空きレーンがあれば待たず、その時刻をコメントが入った時刻として覚える", () => {
+    const result = pickLane([occupant({ heading: -1 }), null], grid(2), request(), 700, () => 0.99);
+    expect(result.waitMs).toBe(0);
+    expect(result.state[1]?.enteredAt).toBe(700);
+  });
+
+  it("空きが無いときは、いちばん早く空くまでの時間だけ待たせ、入る時刻はその分遅れる", () => {
+    // 逆向きなので、先のコメントが画面を出る 0 + 6000 まで空かない。
+    const state: LaneState = [occupant({ heading: -1 })];
+    const result = pickLane(state, grid(1), request(), 5000, () => 0);
+    expect(result.waitMs).toBe(1000);
+    expect(result.state[0]?.enteredAt).toBe(6000);
+  });
+
+  it("待たせる時間には上限がある", () => {
+    const state: LaneState = [occupant({ heading: -1, durationMs: 60_000 })];
+    const result = pickLane(state, grid(1), request(), 0, () => 0);
+    expect(result.waitMs).toBe(MAX_ENTRY_WAIT_MS);
+    expect(result.state[0]?.enteredAt).toBe(MAX_ENTRY_WAIT_MS);
+  });
+
+  it("待たされたコメントの後ろへ続くコメントは、待った後の入る時刻を基準に空きを測る", () => {
+    const state: LaneState = [occupant({ heading: -1 })];
+    const first = pickLane(state, grid(1), request(), 5000, () => 0);
+    // 1 件目は 6000 に入る。同じ向きの 2 件目は 6000 より前には空かない。
+    const second = pickLane(first.state, grid(1), request(), 5000, () => 0);
+    expect(second.waitMs).toBeGreaterThan(first.waitMs);
+  });
+
   it("元の状態を書き換えず、選んだレーンだけを新しいコメントにする", () => {
     const state: LaneState = [null, null];
     const result = pickLane(state, grid(2), request(), 10, () => 0.99);
     expect(state).toEqual([null, null]);
-    expect(result.state).toEqual([null, occupant()]);
+    expect(result.state).toEqual([null, occupant({ enteredAt: 10 })]);
   });
 
   it("壊れた入力でも投げずに範囲内のレーンを返す", () => {

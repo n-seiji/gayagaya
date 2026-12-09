@@ -41,3 +41,29 @@ export const SUPERCHAT_CONFETTI_MIN_AMOUNT_YEN = 10000;
 export const SUPERCHAT_TOTAL_MILESTONE_STEP_YEN = 10000;
 /** 合計の節目の表示を出す時間 (ミリ秒、設計書 8.6)。 */
 export const SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS = 3000;
+
+// 弾幕と盛り上がり (設計書 8.7)。表示だけの演出で、サーバーは変えない。
+
+/** 同じ文面が重なったと数える時間の窓 (ミリ秒)。 */
+export const BARRAGE_WINDOW_MS = 10_000;
+/** 同じ文面に付く残像 (小さい複製) の最大数。 */
+export const BARRAGE_MAX_ECHOES = 4;
+/** 同じ文面が窓の中でこの件数に届いたら、画面を埋める弾幕にする。 */
+export const BARRAGE_WALL_TRIGGER_COUNT = 4;
+/** 同じ文面で次の弾幕を出せるまでの間隔 (ミリ秒)。 */
+export const BARRAGE_WALL_COOLDOWN_MS = 20_000;
+/** 弾幕で流す複製の数。 */
+export const BARRAGE_WALL_COPIES = 24;
+/** 弾幕の複製を散らして流し始める時間の幅 (ミリ秒)。 */
+export const BARRAGE_WALL_SPREAD_MS = 1800;
+
+/** 盛り上がりの得点を数える時間の窓 (ミリ秒)。 */
+export const HEAT_WINDOW_MS = 10_000;
+/** コメント 1 件の得点。 */
+export const HEAT_COMMENT_WEIGHT = 1;
+/** リアクション 1 回の得点。連打されやすいのでコメントより小さくする。 */
+export const HEAT_REACTION_WEIGHT = 0.2;
+/** この得点以上で FEVER に入る。 */
+export const FEVER_ON_SCORE = 15;
+/** この得点を下回ったら FEVER を終える。入る値より低くして、境目での点滅を防ぐ。 */
+export const FEVER_OFF_SCORE = 8;

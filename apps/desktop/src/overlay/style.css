@@ -33,6 +33,10 @@ body {
   pointer-events: none;
 }
 
+.comment--echo {
+  opacity: 0.7;
+}
+
 .comment--kusa {
   color: #8dff5c;
 }
@@ -43,7 +47,7 @@ body {
 
 /* transform は移動に使っているので、出現の勢いは独立した scale で付ける。 */
 .comment--shout {
-  animation: comment-punch 280ms ease-out;
+  animation: comment-punch 280ms ease-out backwards;
 }
 
 @keyframes comment-punch {
@@ -254,4 +258,53 @@ body {
   font-weight: 700;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* 弾幕 (設計書 8.7)。画面を埋める間、中央に半透明の大きな文字を短く出す。 */
+
+/* 半透明は文字ではなく層ごとにかける。文字の色を透けさせると、縁取りが字の下に透けて二重に見える。 */
+.effect-center:has(.effect-stamp-text) {
+  opacity: 0.8;
+}
+
+.effect-stamp-text {
+  font-size: 200px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: rgb(255, 90, 60);
+  rotate: -8deg;
+  -webkit-text-stroke: 0.06em #fff;
+  paint-order: stroke fill;
+  text-shadow: 0 0 0.2em rgba(0, 0, 0, 0.6);
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+/* FEVER (設計書 8.7)。縁を暖色に光らせ、左上にバッジを置く。どちらもクリックを通す。 */
+
+.fever-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* 明るい背景でも暗い背景でも見えるよう、濃い橙の内側の光に細い線を重ねる。 */
+  box-shadow:
+    inset 0 0 0 4px rgba(255, 110, 20, 0.9),
+    inset 0 0 70px 14px rgba(255, 90, 20, 0.75),
+    inset 0 0 160px 30px rgba(255, 170, 40, 0.5);
+}
+
+.fever-badge {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(30, 10, 0, 0.75);
+  border: 2px solid rgba(255, 140, 40, 0.95);
+  color: #ffd27a;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  pointer-events: none;
 }

@@ -1,10 +1,15 @@
-/** 中央表示 (設計書 8.5 の全部盛りと 8.6 の合計の節目で使う)。 */
-export const playCenterText = (stage: HTMLElement, text: string, durationMs: number): void => {
+/** 中央表示 (設計書 8.5 の全部盛りと 8.6 の合計の節目、8.7 の弾幕と FEVER で使う)。 */
+export const playCenterText = (
+  stage: HTMLElement,
+  text: string,
+  durationMs: number,
+  textClass = "effect-jumbo-text",
+): void => {
   const layer = document.createElement("div");
   layer.className = "effect-center";
   layer.setAttribute("aria-hidden", "true");
   const node = document.createElement("span");
-  node.className = "effect-jumbo-text";
+  node.className = textClass;
   node.textContent = text;
   layer.appendChild(node);
   stage.appendChild(layer);

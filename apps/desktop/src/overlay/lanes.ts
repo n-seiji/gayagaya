@@ -22,6 +22,8 @@ export type LaneState = readonly (LaneOccupant | null)[];
 
 /** 隣り合う前後のコメントの間に空ける距離 (px)。 */
 export const LANE_GAP_PX = 24;
+/** 空きが無いとき、コメントを画面の外で待たせる時間の上限 (ミリ秒)。これ以上待たせると読む前に話題が過ぎる。 */
+export const MAX_ENTRY_WAIT_MS = 1500;
 // 横は最小のコメント (24px、行の高さ 1.4) の高さに合わせる。大きいコメントは複数の行をまたぐ。
 const HORIZONTAL_LANE_PITCH_PX = 34;
 const VERTICAL_LANE_PITCH_PX = 48;
@@ -140,7 +142,8 @@ const pickIndex = (length: number, random: () => number): number => {
 
 /**
  * 置くレーンを選ぶ。空いているレーンからランダムに選ぶ (順に埋めると画面の上から流れてしまうため)。
- * 空きが無ければ、いちばん早く空く位置を選ぶ。元の state は変えない。
+ * 空きが無ければ、いちばん早く空く位置を選び、空くまで (上限 MAX_ENTRY_WAIT_MS) 画面の外で待たせる。
+ * 待った分だけ入る時刻を遅らせて覚えるので、次のコメントはその後ろに並ぶ。元の state は変えない。
  */
 export const pickLane = (
   state: LaneState,
@@ -148,7 +151,7 @@ export const pickLane = (
   newcomer: LaneRequest,
   now: number,
   random: () => number,
-): Readonly<{ lane: number; state: LaneState }> => {
+): Readonly<{ lane: number; waitMs: number; state: LaneState }> => {
   const count = Math.max(1, Math.floor(finiteOr(grid.count, 1)));
   const span = Math.min(count, Math.max(1, Math.ceil(finiteOr(newcomer.span, 1))));
   const at = finiteOr(now, 0);
@@ -156,14 +159,17 @@ export const pickLane = (
   const ready = starts.map((lane) => readyAt(state, lane, newcomer, span));
   const free = starts.filter((lane) => (ready[lane] as number) <= at);
   let candidates = free;
+  let waitMs = 0;
   if (free.length === 0) {
     const earliest = Math.min(...ready);
     candidates = starts.filter((lane) => ready[lane] === earliest);
+    waitMs = Math.min(earliest - at, MAX_ENTRY_WAIT_MS);
   }
   const lane = candidates[pickIndex(candidates.length, random)] as number;
 
-  const { span: _span, ...occupant } = newcomer;
+  const { span: _span, ...request } = newcomer;
+  const occupant = { ...request, enteredAt: at + waitMs };
   const next: (LaneOccupant | null)[] = Array.from({ length: count }, (_, i) => state[i] ?? null);
   for (let i = lane; i < lane + span; i += 1) next[i] = occupant;
-  return { lane, state: next };
+  return { lane, waitMs, state: next };
 };
