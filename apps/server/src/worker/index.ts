@@ -37,9 +37,6 @@ const isLimitError = (error: unknown): boolean => {
 
 const encoder = new TextEncoder();
 
-// GOOGLE_CLIENT_ID は wrangler.jsonc では空文字プレースホルダーのため生成型が "" になる。実行時は文字列として扱う。
-type WorkerEnv = Omit<Env, "GOOGLE_CLIENT_ID"> & Readonly<{ GOOGLE_CLIENT_ID: string }>;
-
 /**
  * Worker の fetch ハンドラを作る。本番は既定の Google 依存で配線し、
  * テストはローカル JWKS とモック交換を注入して HTTP 境界で観測するためにこの関数を使う。
@@ -47,7 +44,7 @@ type WorkerEnv = Omit<Env, "GOOGLE_CLIENT_ID"> & Readonly<{ GOOGLE_CLIENT_ID: st
 
 export const createWorkerFetch =
   (googleAuth: GoogleAuthDependencies = defaultGoogleAuthDependencies) =>
-  async (request: Request, env: WorkerEnv): Promise<Response> => {
+  async (request: Request, env: Env): Promise<Response> => {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
+    "deploy": "vite build && wrangler deploy --secrets-file .prod.vars",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt",

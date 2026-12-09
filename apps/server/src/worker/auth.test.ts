@@ -10,10 +10,7 @@ const TEST_CLIENT_SECRET = "test-google-client-secret";
 const TEST_HOST_TOKEN = "test-host-token-for-worker-tests-only";
 const TEST_KEY_ID = "test-google-key";
 
-// GOOGLE_CLIENT_ID は wrangler.jsonc では空文字プレースホルダーのため型が "" になる。テストでは文字列として扱う。
-type TestEnv = Omit<Env, "GOOGLE_CLIENT_ID"> & { GOOGLE_CLIENT_ID: string };
-
-const testEnv = (): TestEnv => ({
+const testEnv = (): Env => ({
   ...env,
   GOOGLE_CLIENT_ID: TEST_CLIENT_ID,
   GOOGLE_CLIENT_SECRET: TEST_CLIENT_SECRET,
@@ -75,7 +72,7 @@ type StartedLogin = Readonly<{
 
 const startLogin = async (
   fetchHandler: ReturnType<typeof createWorkerFetch>,
-  bindings: TestEnv,
+  bindings: Env,
 ): Promise<{ response: Response; started: StartedLogin }> => {
   const response = await fetchHandler(new Request(`${ORIGIN}/auth/google/start`), bindings);
   const location = new URL(response.headers.get("Location") ?? "");
@@ -96,7 +93,7 @@ const startLogin = async (
 
 const callCallback = async (
   fetchHandler: ReturnType<typeof createWorkerFetch>,
-  bindings: TestEnv,
+  bindings: Env,
   cookiePair: string,
   state: string,
 ): Promise<Response> =>

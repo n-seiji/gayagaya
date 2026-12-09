@@ -54,22 +54,68 @@ pnpm --filter @nico-dou/server run dev
 - リアクション: 画面の下の 7 つのボタン (👏 😂 🎉 ❤️ 😮 👍 🚀)。押したぶんは 1 秒ごとにまとめて送る。
   1 秒に送れるのは合計 10 回までで、超えると「連打しすぎです。少し待ってね」と出て、超えた分は送られない
 
-### 3. 本番用の secret を入れる
+## Cloudflare にデプロイする
 
-`GOOGLE_CLIENT_ID` は var として置くので、`apps/server/wrangler.jsonc` の `vars.GOOGLE_CLIENT_ID`
-にクライアント ID を入れる (空文字のプレースホルダーを置き換える)。残りは secret で入れる。
+デプロイは手元の端末から行う (CI からは行わない)。secret はリポジトリにも GitHub にも置かず、
+gitignore 済みの `apps/server/.prod.vars` から Cloudflare へ直接送る。
+`wrangler.jsonc` にデプロイ先ごとの値は無いので、そのまま誰でも自分のアカウントへ出せる。
+
+必要なもの: Cloudflare のアカウント (Workers Free プランで足りる) と、上の手順 1 で作った Google の OAuth クライアント。
+
+### 1. Cloudflare にログインする
 
 ```sh
 cd apps/server
-pnpm exec wrangler secret put GOOGLE_CLIENT_SECRET
-pnpm exec wrangler secret put SESSION_SECRET
-pnpm exec wrangler secret put HOST_TOKEN
+pnpm exec wrangler login
 ```
 
-各コマンドで値を聞かれるので、手順 1 と 2 で用意した値を貼る。
-`secrets.required` に並べてあるため、入れ忘れると Worker が起動しない。
+ブラウザが開くので許可する。`pnpm exec wrangler whoami` でログイン先のアカウントを確かめられる。
 
-本番デプロイ自体はこのフェーズでは行わない。デプロイの手順は後で追記する。
+### 2. 本番用の secret を用意する
+
+```sh
+cp .dev.vars.example .prod.vars
+```
+
+`.prod.vars` に 4 つの値を入れる。ローカル開発用の `.dev.vars` とは別の値にする。
+
+- `GOOGLE_CLIENT_ID`: OAuth クライアントのクライアント ID
+- `GOOGLE_CLIENT_SECRET`: OAuth クライアントのクライアント シークレット
+- `SESSION_SECRET`: `openssl rand -base64 32` で新しく生成した値
+- `HOST_TOKEN`: `openssl rand -hex 32` で新しく生成した値。デスクトップアプリの「ホストトークン」に入れる
+
+`.prod.vars` は gitignore 済み。`git status` に出ないことを確かめてから進む。
+
+### 3. デプロイする
+
+```sh
+pnpm run deploy
+```
+
+投稿ページをビルドし、Worker と secret をまとめて送る (`vite build && wrangler deploy --secrets-file .prod.vars`)。
+終わると `https://nico-dou.<サブドメイン>.workers.dev` の URL が表示される。これが本番ホスト。
+4 つの値は `secrets.required` に並べてあるので、入れ忘れると Worker が起動しない。
+
+### 4. Google にリダイレクト URI を登録する
+
+Google Cloud Console の OAuth クライアントを開き、「承認済みのリダイレクト URI」に
+`https://nico-dou.<サブドメイン>.workers.dev/auth/google/callback` を足す (手順 3 で表示された URL に合わせる)。
+登録が反映されるまで数分かかることがある。
+
+### 5. 動作を確かめる
+
+1. スマホかブラウザで本番ホストを開き、「Google でログイン」を押す。Google の画面を経て投稿ページに戻れば OK。
+   `redirect_uri_mismatch` と出たら手順 4 の URI を見直す。「The OAuth client was not found」と出たら `GOOGLE_CLIENT_ID` が違う
+2. デスクトップアプリの操作窓で、サーバーの URL に本番ホスト、ホストトークンに `HOST_TOKEN` の値を入れて「保存して接続」を押す。「接続済み」になれば OK
+3. 投稿ページからコメントを送り、ホストの画面に流れることを確かめる
+
+うまくいかないときは `pnpm exec wrangler tail` で Worker のログを見る。
+
+### 値を変える・消す
+
+- secret を 1 つだけ変える: `pnpm exec wrangler secret put HOST_TOKEN` (値を聞かれる)。`.prod.vars` を直して `pnpm run deploy` し直してもよい
+- コードを更新する: `git pull` して `pnpm run deploy`。secret はデプロイで消えない
+- 公開をやめる: `pnpm exec wrangler delete`。Worker と、コメントやスパチャ合計のデータが消える (元に戻せない)
 
 ## デスクトップアプリを使う (ホスト用)
 

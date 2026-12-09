@@ -30,7 +30,7 @@ export type TokenExchangeInput = Readonly<{
 /** JWKS 解決関数。本番は remote、テストは local を渡せるよう両方の union で受ける。 */
 export type JwksResolver = RemoteJWKSet | LocalJWKSet;
 
-/** Google ログインが必要な env の形。wrangler の生成型 (`GOOGLE_CLIENT_ID: ""`) に縛られない構造型で受ける。 */
+/** Google ログインが必要な env の形。 */
 export type GoogleAuthEnv = Readonly<{
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;

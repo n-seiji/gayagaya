@@ -628,14 +628,16 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 
 | 名前 | 種類 | 内容 |
 | --- | --- | --- |
-| `GOOGLE_CLIENT_ID` | var | OAuth クライアント ID |
+| `GOOGLE_CLIENT_ID` | secret | OAuth クライアント ID。秘密ではないが、デプロイ先ごとの値をリポジトリに書かないため secret に置く |
 | `GOOGLE_CLIENT_SECRET` | secret | OAuth クライアントシークレット |
 | `SESSION_SECRET` | secret | セッションとチケットの署名鍵 (32 バイト以上の乱数) |
 | `HOST_TOKEN` | secret | アプリ用の共有トークン (長い乱数) |
 
 - secret は `wrangler.jsonc` の `secrets.required` に並べ、無ければ起動しないようにする
 - ローカルは `.dev.vars` (`.dev.vars.example` をコミットし、`.dev.vars` は `.gitignore`)
-- デプロイは conf-board と同じく手動実行の GitHub Actions にする。頼まれるまで本番には出さない
+- 本番の値は gitignore 済みの `apps/server/.prod.vars` に置き、デプロイのときに `wrangler deploy --secrets-file` で Cloudflare へ直接送る。GitHub には置かない
+- デプロイは手元の端末から `pnpm run deploy` で行う (本人の指示)。CI からは行わない。手順は README の「Cloudflare にデプロイする」
+- 採らなかった案: 手動実行の GitHub Actions でデプロイする (conf-board と同じ形)。secret を GitHub に登録する必要があり、OSS として他の人が自分のアカウントへ出すときにも同じ設定を求めることになる
 - 公開先は `workers.dev`。有料の機能 (Rate Limiting、Logpush、独自ドメインなど) は使わない (→ 2.5)
 
 ## 10. 実装の順番
