@@ -1,9 +1,8 @@
+import { prefersReducedMotion } from "./motion";
+
 const FADE_IN_MS = 400;
 const FADE_OUT_MS = 700;
 const PULSE_MS = 900;
-
-const prefersReducedMotion = (): boolean =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** FEVER 中の見た目 (設計書 8.7)。縁の光とバッジを重ね、終わるときは薄めて消す。 */
 export const createFeverLayer = (
@@ -39,13 +38,11 @@ export const createFeverLayer = (
       });
     }
     shown = [frame, badge];
-    stage.classList.add("is-fever");
   };
 
   const leave = (): void => {
     const leaving = shown;
     shown = [];
-    stage.classList.remove("is-fever");
     for (const node of leaving) {
       const fade = node.animate([{ opacity: 1 }, { opacity: 0 }], {
         duration: FADE_OUT_MS,

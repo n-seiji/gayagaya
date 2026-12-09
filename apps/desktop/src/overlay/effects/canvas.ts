@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from "../motion";
+
 /**
  * canvas 演出の共通の再生処理。
  * canvas の生成と破棄、devicePixelRatio に合わせた大きさ、requestAnimationFrame のループを持つ。
@@ -23,7 +25,7 @@ export const runCanvasEffect = (
   durationMs: number,
   draw: CanvasEffectDraw,
 ): void => {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (prefersReducedMotion()) return;
   const canvas = document.createElement("canvas");
   canvas.className = "effect-canvas";
   canvas.setAttribute("aria-hidden", "true");
