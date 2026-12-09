@@ -171,14 +171,27 @@ const renderPosting = (me: Me): void => {
   topBar.appendChild(logoutButton);
 
   // 設定のカード。向きと速度は投稿ごとに保ち、前回の値を localStorage から読む (設計書 4.4、7)。
-  const settings = element("section", "card settings-card");
-  settings.appendChild(element("h2", "card-title", "流れの設定"));
-  settings.appendChild(element("p", "card-note", "向きと速度は次回も引き継がれます"));
+  // 折り畳めるようにし、閉じていても今の選択が分かるようにする。
+  const settings = element("details", "card settings-card");
+  const settingsSummary = element("summary", "settings-summary");
+  settingsSummary.appendChild(element("span", "settings-title", "流れの設定"));
+  const settingsValues = element("span", "settings-values");
+  settingsSummary.appendChild(settingsValues);
+  settings.appendChild(settingsSummary);
+  const settingsBody = element("div", "settings-body");
+
+  const updateSettingsValues = (): void => {
+    settingsValues.textContent = `${DIRECTION_LABELS[directionGroup.get()]}・${FLOW_SPEEDS[flowSpeedGroup.get()].label}`;
+  };
+
   const directionGroup = chipGroup<Direction>(
     "向き",
     DIRECTIONS.map((direction) => ({ value: direction, label: DIRECTION_LABELS[direction] })),
     loadDirection(),
-    (value) => saveSetting(DIRECTION_STORAGE_KEY, value),
+    (value) => {
+      saveSetting(DIRECTION_STORAGE_KEY, value);
+      updateSettingsValues();
+    },
   );
   const flowSpeedGroup = chipGroup<FlowSpeed>(
     "速度",
@@ -187,10 +200,17 @@ const renderPosting = (me: Me): void => {
       label: FLOW_SPEEDS[id].label,
     })),
     loadFlowSpeed(),
-    (value) => saveSetting(FLOW_SPEED_STORAGE_KEY, value),
+    (value) => {
+      saveSetting(FLOW_SPEED_STORAGE_KEY, value);
+      updateSettingsValues();
+    },
   );
-  settings.appendChild(directionGroup.element);
-  settings.appendChild(flowSpeedGroup.element);
+  updateSettingsValues();
+
+  settingsBody.appendChild(element("p", "card-note", "向きと速度は次回も引き継がれます"));
+  settingsBody.appendChild(directionGroup.element);
+  settingsBody.appendChild(flowSpeedGroup.element);
+  settings.appendChild(settingsBody);
 
   // 投稿のカード。本文、スパチャ、残り文字数、エラー、送信ボタンをまとめる。
   const form = element("form", "card post-card");

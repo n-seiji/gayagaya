@@ -62,6 +62,51 @@ body {
   font-size: 13px;
 }
 
+/* 設定は折り畳む。閉じていても今の向きと速度を出す。 */
+.settings-card {
+  padding: 0;
+}
+
+.settings-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.settings-summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-summary::after {
+  content: "▾";
+  margin-left: 4px;
+  color: #8a8a96;
+  transition: transform 0.15s ease;
+}
+
+.settings-card[open] .settings-summary::after {
+  transform: rotate(180deg);
+}
+
+.settings-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.settings-values {
+  margin-left: auto;
+  color: #8a8a96;
+  font-size: 13px;
+}
+
+.settings-body {
+  padding: 0 16px 16px;
+}
+
 .field {
   margin-bottom: 16px;
 }
