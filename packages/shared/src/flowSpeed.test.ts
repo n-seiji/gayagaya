@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_FLOW_SPEED, FLOW_SPEEDS, flowDurationMs, isFlowSpeed } from "./index";
+
+describe("コメントの流れる速度", () => {
+  it("標準は 6 秒で、遅いと速いはその前後の時間を返す", () => {
+    expect(DEFAULT_FLOW_SPEED).toBe("normal");
+    expect(flowDurationMs("slow")).toBe(9000);
+    expect(flowDurationMs("normal")).toBe(6000);
+    expect(flowDurationMs("fast")).toBe(4000);
+  });
+
+  it("選べるのは 3 つだけ", () => {
+    expect(Object.keys(FLOW_SPEEDS)).toEqual(["slow", "normal", "fast"]);
+    expect(FLOW_SPEEDS.slow.label).toBe("遅い");
+    expect(FLOW_SPEEDS.normal.label).toBe("標準");
+    expect(FLOW_SPEEDS.fast.label).toBe("速い");
+  });
+
+  it("一覧にない値は選択肢として受け付けない", () => {
+    expect(isFlowSpeed("very-fast")).toBe(false);
+    expect(isFlowSpeed("")).toBe(false);
+    expect(isFlowSpeed(null)).toBe(false);
+    expect(isFlowSpeed("fast")).toBe(true);
+  });
+});

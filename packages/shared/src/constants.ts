@@ -10,8 +10,30 @@ export const REACTION_POST_INTERVAL_MS = 1000;
 export const MAX_REACTIONS_PER_REQUEST = 10;
 /** WebSocket 接続時に snapshot へ入れるコメントの最大件数 (新しい順)。 */
 export const SNAPSHOT_COMMENT_LIMIT = 200;
-/** コメントが画面を流れる時間 (ミリ秒)。 */
-export const COMMENT_FLOW_DURATION_MS = 6000;
+/**
+ * 操作窓で選べるコメントの流れる速度。3 つだけ置き、自動では変えない (設計書 4.4)。
+ */
+export const FLOW_SPEEDS = {
+  slow: { label: "遅い", durationMs: 9000 },
+  normal: { label: "標準", durationMs: 6000 },
+  fast: { label: "速い", durationMs: 4000 },
+} as const;
+
+/** 操作窓で選ぶコメントの流れる速度。 */
+export type FlowSpeed = keyof typeof FLOW_SPEEDS;
+
+/** 初回起動時と不正な値を読み込んだときの速度。 */
+export const DEFAULT_FLOW_SPEED: FlowSpeed = "normal";
+
+/** 選んだ速度でコメントが画面を流れる時間 (ミリ秒)。 */
+export const flowDurationMs = (speed: FlowSpeed): number => FLOW_SPEEDS[speed].durationMs;
+
+/** 保存ファイルと IPC の境界で、速度が選択肢のどれかを確かめる。 */
+export const isFlowSpeed = (value: unknown): value is FlowSpeed =>
+  typeof value === "string" && Object.hasOwn(FLOW_SPEEDS, value);
+
+/** コメントが画面を流れる時間 (ミリ秒)。既定値の別名として残す。 */
+export const COMMENT_FLOW_DURATION_MS = flowDurationMs(DEFAULT_FLOW_SPEED);
 /** 高額スパチャとして画面上部に表示する最低金額 (円、設計書 8.6)。 */
 export const HIGH_SUPERCHAT_MIN_AMOUNT_YEN = 5000;
 /** 画面上部の高額スパチャ表示を出す時間 (ミリ秒、設計書 8.6)。 */

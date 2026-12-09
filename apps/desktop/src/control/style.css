@@ -23,7 +23,8 @@ body {
   font-size: 13px;
 }
 
-.field input {
+.field input,
+.field select {
   min-width: 240px;
 }
 
