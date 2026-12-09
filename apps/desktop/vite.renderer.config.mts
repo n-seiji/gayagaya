@@ -11,6 +11,9 @@ export default defineConfig((env) => {
   const name = (env as ForgeConfigEnv).forgeConfigSelf?.name;
   const input = name === "overlay_window" ? "src/overlay/index.html" : "src/control/index.html";
   return {
+    // 窓ごとに開発サーバーが立つ。依存の事前バンドルの置き場を共有すると、キャッシュが無い初回起動で
+    // 互いの結果を消し合い、両方の窓が "Outdated Optimize Dep" で空になる。
+    cacheDir: `node_modules/.vite/${name ?? "control_window"}`,
     build: {
       rollupOptions: { input },
     },
