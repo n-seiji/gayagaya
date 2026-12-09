@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { commentSchema, type Comment } from "@gaya/shared";
+import { commentSchema, type Comment } from "@gayagaya/shared";
 import * as v from "valibot";
 
 /**

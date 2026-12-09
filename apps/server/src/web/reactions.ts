@@ -1,4 +1,4 @@
-import { MAX_REACTIONS_PER_REQUEST, REACTIONS, type Reaction } from "@gaya/shared";
+import { MAX_REACTIONS_PER_REQUEST, REACTIONS, type Reaction } from "@gayagaya/shared";
 import { postReactions } from "./api";
 import { element, prefersReducedMotion } from "./dom";
 import { createReactionBatch } from "./reactionBatch";

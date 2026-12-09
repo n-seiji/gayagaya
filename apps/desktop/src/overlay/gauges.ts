@@ -1,4 +1,4 @@
-import { COMBO_TRIGGER_COUNT, REACTIONS, type ReactionId } from "@gaya/shared";
+import { COMBO_TRIGGER_COUNT, REACTIONS, type ReactionId } from "@gayagaya/shared";
 import type { ComboGauge } from "./combo";
 import { prefersReducedMotion } from "./motion";
 

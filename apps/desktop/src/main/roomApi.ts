@@ -1,4 +1,4 @@
-import { roomCreatedSchema } from "@gaya/shared";
+import { roomCreatedSchema } from "@gayagaya/shared";
 import * as v from "valibot";
 
 const HTTP_CREATED = 201;

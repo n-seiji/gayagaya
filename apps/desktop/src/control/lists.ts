@@ -1,5 +1,5 @@
-import { SUPERCHATS, type Comment, type SuperchatAmount } from "@gaya/shared";
-import { button, el, formatMoney, formatTime } from "./dom";
+import { SUPERCHATS, formatGaya, type Comment, type SuperchatAmount } from "@gayagaya/shared";
+import { button, el, formatTime } from "./dom";
 import type { UserTotal } from "./state";
 
 const superchatColor = (amount: SuperchatAmount | null): string | undefined =>
@@ -13,7 +13,7 @@ const commentMeta = (comment: Comment): HTMLElement => {
     el("span", undefined, formatTime(comment.createdAt)),
   );
   if (comment.superchatAmount !== null) {
-    const amount = el("span", "superchat", formatMoney(comment.superchatAmount));
+    const amount = el("span", "superchat", formatGaya(comment.superchatAmount));
     amount.style.color = superchatColor(comment.superchatAmount) ?? "";
     meta.append(amount);
   }
@@ -58,7 +58,7 @@ export const createLists = (
         const row = el("li", "user-row");
         row.append(
           el("span", "user-name", user.name),
-          el("span", "user-total", formatMoney(user.total)),
+          el("span", "user-total", formatGaya(user.total)),
         );
         return row;
       }),

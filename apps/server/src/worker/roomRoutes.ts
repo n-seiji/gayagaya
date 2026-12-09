@@ -7,7 +7,7 @@ import {
   type RoomCreated,
   type RoomInfo,
   type SessionUser,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 import * as v from "valibot";
 import {
   errorResponse,

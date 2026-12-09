@@ -1,4 +1,4 @@
-import { DIRECTIONS, type Direction } from "@gaya/shared";
+import { DIRECTIONS, type Direction } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import { computeFlowRoute, flowFrames, wobbleFor, type FlowPosition } from "./flow";
 import { laneGridFor, laneRequestFor } from "./lanes";

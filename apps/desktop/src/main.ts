@@ -16,11 +16,11 @@ const sendTo = (win: BrowserWindow | undefined, channel: string, payload: unknow
 };
 
 const controller = new RoomController({
-  server: resolveServerUrl({ packaged: app.isPackaged, configured: GAYA_SERVER_URL }),
+  server: resolveServerUrl({ packaged: app.isPackaged, configured: GAYAGAYA_SERVER_URL }),
   roomsDir: path.join(app.getPath("userData"), "rooms"),
   store: createRoomStore(path.join(app.getPath("userData"), "room.json")),
-  emitControl: (event) => sendTo(controlWindow, "gaya:control", event),
-  emitOverlay: (event) => sendTo(overlayWindow, "gaya:overlay", event),
+  emitControl: (event) => sendTo(controlWindow, "gayagaya:control", event),
+  emitOverlay: (event) => sendTo(overlayWindow, "gayagaya:overlay", event),
 });
 
 /** オーバーレイ窓の表示・非表示を切り替える。結果の表示状態を返す。 */
@@ -50,26 +50,30 @@ const exportComments = async (): Promise<ExportResult> => {
   return { status: "saved", path: picked.filePath };
 };
 
-ipcMain.handle("gaya:createRoom", () => controller.createRoom());
-ipcMain.handle("gaya:endRoom", () => controller.endRoom());
-ipcMain.handle("gaya:deleteComment", (_event, id: unknown) => controller.deleteComment(String(id)));
-ipcMain.handle("gaya:copyJoinUrl", () => {
+ipcMain.handle("gayagaya:createRoom", () => controller.createRoom());
+ipcMain.handle("gayagaya:endRoom", () => controller.endRoom());
+ipcMain.handle("gayagaya:deleteComment", (_event, id: unknown) =>
+  controller.deleteComment(String(id)),
+);
+ipcMain.handle("gayagaya:copyJoinUrl", () => {
   const url = controller.joinUrl();
   if (url) clipboard.writeText(url);
 });
-ipcMain.handle("gaya:exportComments", exportComments);
+ipcMain.handle("gayagaya:exportComments", exportComments);
 // 窓の読み込み完了を待つ push は renderer の購読開始より早いことがあるので、
 // renderer が購読してから「今の状態をください」と頼む形にする。
-ipcMain.handle("gaya:ready", (event) => {
+ipcMain.handle("gayagaya:ready", (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (win === controlWindow) {
-    for (const initial of controller.initialControlEvents()) sendTo(win, "gaya:control", initial);
+    for (const initial of controller.initialControlEvents())
+      sendTo(win, "gayagaya:control", initial);
   } else if (win === overlayWindow) {
-    for (const initial of controller.initialOverlayEvents()) sendTo(win, "gaya:overlay", initial);
+    for (const initial of controller.initialOverlayEvents())
+      sendTo(win, "gayagaya:overlay", initial);
   }
 });
-ipcMain.handle("gaya:getOverlayVisible", () => overlayVisible);
-ipcMain.handle("gaya:setOverlayVisible", (_event, visible: unknown) =>
+ipcMain.handle("gayagaya:getOverlayVisible", () => overlayVisible);
+ipcMain.handle("gayagaya:setOverlayVisible", (_event, visible: unknown) =>
   setOverlayVisible(Boolean(visible)),
 );
 

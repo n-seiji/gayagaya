@@ -5,12 +5,12 @@ import {
   isFlowSpeed,
   type Direction,
   type FlowSpeed,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 
 export type FlowSettings = Readonly<{ direction: Direction; flowSpeed: FlowSpeed }>;
 
-const DIRECTION_STORAGE_KEY = "gaya:direction";
-const FLOW_SPEED_STORAGE_KEY = "gaya:flowSpeed";
+const DIRECTION_STORAGE_KEY = "gayagaya:direction";
+const FLOW_SPEED_STORAGE_KEY = "gayagaya:flowSpeed";
 
 const readItem = (key: string): string | null => {
   try {
@@ -41,7 +41,7 @@ export const saveFlowSettings = (settings: FlowSettings): void => {
   }
 };
 
-const NICKNAME_STORAGE_KEY = "gaya:nickname";
+const NICKNAME_STORAGE_KEY = "gayagaya:nickname";
 
 /** 前に参加したときのニックネームを読む。無ければ空文字列。 */
 export const loadNickname = (): string => readItem(NICKNAME_STORAGE_KEY) ?? "";

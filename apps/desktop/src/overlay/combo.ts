@@ -8,7 +8,7 @@ import {
   JUMBO_WINDOW_MS,
   REACTION_IDS,
   type ReactionId,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 
 /** `advanceCombo` へ追加する 1 回ぶんのリアクション。`at` は出す時刻 (ミリ秒)。 */
 export type ComboAddition = Readonly<{ reaction: ReactionId; at: number }>;

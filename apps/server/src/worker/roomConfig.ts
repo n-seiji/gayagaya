@@ -1,4 +1,4 @@
-import { ROOM_TTL_MS } from "@gaya/shared";
+import { ROOM_TTL_MS } from "@gayagaya/shared";
 
 /** ルームの設定を置く Durable Object の KV のキー。 */
 export const CONFIG_KEY = "config";

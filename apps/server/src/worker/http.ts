@@ -1,4 +1,4 @@
-import { MAX_REQUEST_BODY_BYTES } from "@gaya/shared";
+import { MAX_REQUEST_BODY_BYTES } from "@gayagaya/shared";
 import * as v from "valibot";
 
 const encoder = new TextEncoder();

@@ -2,8 +2,9 @@ import {
   MAX_COMMENT_BODY_CHARS,
   SUPERCHATS,
   codePointLength,
+  formatGaya,
   type SuperchatAmount,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 import { postComment } from "./api";
 import { chipGroup } from "./chips";
 import { appendAll, element } from "./dom";
@@ -35,7 +36,7 @@ const createSuperchatGroup = (onChange: (amount: SuperchatAmount | undefined) =>
       { value: undefined, label: "なし" },
       ...SUPERCHATS.map((superchat) => ({
         value: superchat.amount,
-        label: `${superchat.amount}円`,
+        label: formatGaya(superchat.amount),
         color: superchat.color,
       })),
     ],

@@ -1,4 +1,4 @@
-import type { SessionUser } from "@gaya/shared";
+import type { SessionUser } from "@gayagaya/shared";
 import { leave } from "./api";
 import { appendAll, element } from "./dom";
 import { createPostForm } from "./postForm";

@@ -1,5 +1,5 @@
 import { SELF, env } from "cloudflare:test";
-import type { Comment } from "@gaya/shared";
+import type { Comment } from "@gayagaya/shared";
 import { describe, expect, it, vi } from "vitest";
 import { SignJWT } from "jose";
 import {

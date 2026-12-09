@@ -1,4 +1,4 @@
-import { DIRECTION_SHAPES, type Direction } from "@gaya/shared";
+import { DIRECTION_SHAPES, type Direction } from "@gayagaya/shared";
 import { element, prefersReducedMotion } from "./dom";
 import { DIRECTION_VECTORS, pathPoints } from "./flowPath";
 

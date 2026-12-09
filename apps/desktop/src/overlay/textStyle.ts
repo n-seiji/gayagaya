@@ -1,4 +1,4 @@
-import { codePointLength, type SuperchatAmount } from "@gaya/shared";
+import { codePointLength, type SuperchatAmount } from "@gayagaya/shared";
 
 export type CommentSize = Readonly<{ fontSizePx: number }>;
 

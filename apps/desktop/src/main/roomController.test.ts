@@ -2,7 +2,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Comment } from "@gaya/shared";
+import type { Comment } from "@gayagaya/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlEvent, OverlayEvent, RoomState } from "../shared/types";
 import { RoomController } from "./roomController";
@@ -119,7 +119,7 @@ const deliver = async (socket: FakeSocket, event: object): Promise<void> => {
 };
 
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), "gaya-controller-"));
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), "gayagaya-controller-"));
   FakeSocket.current = undefined;
   FakeSocket.logFile = path.join(dir, "rooms", `${stored.room.roomId}.ndjson`);
   control = [];

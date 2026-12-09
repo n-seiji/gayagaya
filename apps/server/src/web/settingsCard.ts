@@ -1,4 +1,4 @@
-import { DIRECTIONS, FLOW_SPEEDS, type Direction, type FlowSpeed } from "@gaya/shared";
+import { DIRECTIONS, FLOW_SPEEDS, type Direction, type FlowSpeed } from "@gayagaya/shared";
 import { chipGroup } from "./chips";
 import { arrowIcon, DIRECTION_ARIA } from "./directions";
 import { appendAll, element } from "./dom";

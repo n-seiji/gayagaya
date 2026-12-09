@@ -1,5 +1,5 @@
 import "./style.css";
-import { roomIdSchema } from "@gaya/shared";
+import { roomIdSchema } from "@gayagaya/shared";
 import * as v from "valibot";
 import { renderLanding } from "./landing";
 import { renderMessage } from "./message";

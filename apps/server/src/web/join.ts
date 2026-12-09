@@ -1,4 +1,4 @@
-import { NICKNAME_MAX_CHARS, type MeResponse } from "@gaya/shared";
+import { NICKNAME_MAX_CHARS, type MeResponse } from "@gayagaya/shared";
 import { join } from "./api";
 import { appendAll, element } from "./dom";
 import { loadNickname, saveNickname } from "./settings";

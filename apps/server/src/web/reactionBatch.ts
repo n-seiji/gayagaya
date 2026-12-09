@@ -1,4 +1,4 @@
-import type { ReactionId } from "@gaya/shared";
+import type { ReactionId } from "@gayagaya/shared";
 
 export type ReactionCounts = Partial<Record<ReactionId, number>>;
 

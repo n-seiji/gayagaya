@@ -3,7 +3,7 @@ import {
   wsTicketResponseSchema,
   type HostMessage,
   type ServerEvent,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 import * as v from "valibot";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";

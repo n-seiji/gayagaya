@@ -1,5 +1,5 @@
 {
-  "name": "@gaya/desktop",
+  "name": "@gayagaya/desktop",
   "version": "0.1.0",
   "private": true,
   "description": "ホストの Mac でコメントを流す・管理する Electron アプリ",
@@ -18,7 +18,7 @@
     "check": "oxlint && oxfmt --check && tsc --noEmit && vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@gaya/shared": "workspace:*",
+    "@gayagaya/shared": "workspace:*",
     "qrcode-generator": "2.0.4",
     "valibot": "1.6.0"
   },
@@ -34,5 +34,5 @@
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
-  "productName": "gaya"
+  "productName": "gayagaya"
 }

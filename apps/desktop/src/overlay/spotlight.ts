@@ -1,4 +1,4 @@
-import { HIGH_SUPERCHAT_DISPLAY_MS, SUPERCHATS, type Comment } from "@gaya/shared";
+import { HIGH_SUPERCHAT_DISPLAY_MS, SUPERCHATS, formatGaya, type Comment } from "@gayagaya/shared";
 import { prefersReducedMotion } from "./motion";
 
 const ENTER_MS = 520;
@@ -11,8 +11,6 @@ const EXIT_RISE_PX = 28;
 const ENTER_OFFSET = "-130%";
 /** 一覧にない金額のときの縁の色。 */
 const FALLBACK_ACCENT = "#ffffff";
-
-const formatMoney = (amount: number): string => `¥${amount.toLocaleString("ja-JP")}`;
 
 const accentFor = (amount: number): string =>
   SUPERCHATS.find((superchat) => superchat.amount === amount)?.color ?? FALLBACK_ACCENT;
@@ -28,7 +26,7 @@ const buildCard = (comment: Comment, amount: number): HTMLElement => {
   head.className = "superchat-spotlight-head";
   const money = document.createElement("span");
   money.className = "superchat-spotlight-amount";
-  money.textContent = formatMoney(amount);
+  money.textContent = formatGaya(amount);
   const name = document.createElement("span");
   name.className = "superchat-spotlight-name";
   name.textContent = comment.user.name;

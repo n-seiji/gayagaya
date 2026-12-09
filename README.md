@@ -1,6 +1,6 @@
-# gaya
+# gayagaya
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/gaya-dark.gif"><img src="docs/assets/gaya-light.gif" alt="gaya" width="120"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/gaya-dark.gif"><img src="docs/assets/gaya-light.gif" alt="gayagaya" width="120"></picture>
 
 画面の上をコメントが流れるアプリ。ホストが Mac のデスクトップアプリで 24 時間のルームを作り、
 参加者はそのルームの URL からニックネームだけで入って投稿する。コメントはホストの Mac の透明なウィンドウに流れる。
@@ -27,13 +27,13 @@ cp apps/server/.dev.vars.example apps/server/.dev.vars
 サーバーを起動する。<http://localhost:5180> で待ち受ける。
 
 ```sh
-pnpm --filter @gaya/server run dev
+pnpm --filter @gayagaya/server run dev
 ```
 
 別のターミナルでアプリを起動する。パッケージしていない起動では、接続先は `http://localhost:5180` になる。
 
 ```sh
-pnpm --filter @gaya/desktop run start
+pnpm --filter @gayagaya/desktop run start
 ```
 
 操作窓の「ルームを作る」を押すと、参加用の URL と QR コードが出る。この URL をブラウザで開くと参加できる。
@@ -56,7 +56,7 @@ pnpm --filter @gaya/desktop run start
 - 「ルームを終了」: アプリがこのルームを手放す。サーバーに残ったコピーは期限で消える。この Mac の記録は残る。
   サーバーのルームは期限まで開いたままなので、参加者は投稿できるが、受け取る側がいないので誰にも届かない
 
-コメントのデータは、アプリのデータフォルダ (macOS では通常 `~/Library/Application Support/gaya`) に置く。
+コメントのデータは、アプリのデータフォルダ (macOS では通常 `~/Library/Application Support/gayagaya`) に置く。
 
 - `rooms/<ルーム ID>.ndjson`: コメントの記録。1 行が 1 コメント。コメントが届くと、ここに書いてからサーバーへ「受け取った」と返し、サーバーはその分を消す
 - `rooms/<ルーム ID>.ndjson.deleted`: この Mac で削除したコメントの ID。削除したコメントが、再接続のときにサーバーから戻ってこないように覚えておく
@@ -94,7 +94,7 @@ pnpm --filter @gaya/desktop run start
 - 「草」「w」だけは緑、「888」(8 が 3 つ以上) だけは黄色になる。スパチャは金額の色が優先する
 - 同じ文面が 10 秒の間に 4 回重なると「弾幕！」になり、その文面で画面が埋まる
 - コメントとリアクションが勢いづくと FEVER になる。画面の縁が細く光り、左上に「🔥 FEVER」が出る。勢いが落ちると戻る
-- 5,000 円以上のスパチャは画面の上に 5 秒、金額を大きく出す
+- 5,000ｶﾞﾔ以上のスパチャは画面の上に 5 秒、金額を大きく出す
 
 ## Cloudflare にデプロイする
 
@@ -132,32 +132,32 @@ pnpm run deploy
 ```
 
 投稿ページをビルドし、Worker と secret をまとめて送る (`vite build && wrangler deploy --secrets-file .prod.vars`)。
-終わると `https://gaya.<サブドメイン>.workers.dev` の URL が表示される。これが本番ホスト。
+終わると `https://gayagaya.<サブドメイン>.workers.dev` の URL が表示される。これが本番ホスト。
 
 ### 4. デプロイ先に繋ぐアプリをビルドする
 
-アプリの接続先は、ビルドのときに環境変数 `GAYA_SERVER_URL` で埋め込む。画面に入力欄は無い。
+アプリの接続先は、ビルドのときに環境変数 `GAYAGAYA_SERVER_URL` で埋め込む。画面に入力欄は無い。
 リポジトリ直下で、手順 3 で表示された URL を付けてビルドする。
 
 ```sh
-GAYA_SERVER_URL=https://gaya.<サブドメイン>.workers.dev pnpm --filter @gaya/desktop run make
+GAYAGAYA_SERVER_URL=https://gayagaya.<サブドメイン>.workers.dev pnpm --filter @gayagaya/desktop run make
 ```
 
-`apps/desktop/out/make/zip/darwin/arm64/` に zip ができる。これを使う Mac に移して展開すると `gaya.app` が得られる。
+`apps/desktop/out/make/zip/darwin/arm64/` に zip ができる。これを使う Mac に移して展開すると `gayagaya.app` が得られる。
 署名・公証はしていないので、初回起動時に macOS の警告が出る場合がある。
 
-- `GAYA_SERVER_URL` は、パスもクエリも付かない `https://` の URL にする。パッケージしたアプリは `http://` を受け付けない
-  (ホスト用の鍵が暗号化されずに流れるため)。違うと、アプリは起動時にエラー (形が正しくないとき「GAYA_SERVER_URL が正しくありません」、
+- `GAYAGAYA_SERVER_URL` は、パスもクエリも付かない `https://` の URL にする。パッケージしたアプリは `http://` を受け付けない
+  (ホスト用の鍵が暗号化されずに流れるため)。違うと、アプリは起動時にエラー (形が正しくないとき「GAYAGAYA_SERVER_URL が正しくありません」、
   http のとき「https:// で始まる URL にしてください」) を出し、ルームを作れない
 - 指定せずにビルドしたアプリ (パッケージ済み) は、起動時に「接続先が設定されていません」と出し、ルームを作れない。
   別のサーバーに黙って繋がないための挙動で、`localhost` には落ちない
 - `localhost:5180` が既定になるのは、パッケージしていない `start` のときだけ。`start` では `http://localhost` (`127.0.0.1`、`[::1]` も) を指定してもよい
 
-接続先を変えるときは、`GAYA_SERVER_URL` を変えて作り直す。
+接続先を変えるときは、`GAYAGAYA_SERVER_URL` を変えて作り直す。
 
 ### 5. 動作を確かめる
 
-1. ブラウザで本番ホストを開く。「ルームは gaya のデスクトップアプリから作ります」という案内が出れば、静的ページは届いている
+1. ブラウザで本番ホストを開く。「ルームは gayagaya のデスクトップアプリから作ります」という案内が出れば、静的ページは届いている
 2. 手順 4 で作ったアプリを開き、「ルームを作る」を押す。参加用 URL と QR コードが出て、「接続済み」になれば OK
 3. スマホかブラウザで参加用 URL を開き、ニックネームを入れて投稿する。ホストの画面に流れれば OK
 
@@ -174,4 +174,4 @@ GAYA_SERVER_URL=https://gaya.<サブドメイン>.workers.dev pnpm --filter @gay
 
 - Cloudflare への実際のデプロイと、デプロイ先でのこの手順の通し (手順 3 から 5)
 - QR コードをスマホで読み取って参加すること
-- `GAYA_SERVER_URL` を付けた `make` で作ったアプリが `gaya.app` として動くこと (コードの読み取りだけで書いている)
+- `GAYAGAYA_SERVER_URL` を付けた `make` で作ったアプリが `gayagaya.app` として動くこと (コードの読み取りだけで書いている)

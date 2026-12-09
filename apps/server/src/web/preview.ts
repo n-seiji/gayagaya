@@ -1,4 +1,4 @@
-import { DIRECTION_SHAPES, flowDurationMs } from "@gaya/shared";
+import { DIRECTION_SHAPES, flowDurationMs } from "@gayagaya/shared";
 import { element, prefersReducedMotion } from "./dom";
 import { crossingEndpoints, pathPoints } from "./flowPath";
 import type { FlowSettings } from "./settings";

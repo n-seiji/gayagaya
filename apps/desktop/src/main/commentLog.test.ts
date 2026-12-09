@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Comment } from "@gaya/shared";
+import type { Comment } from "@gayagaya/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ackSeq, openCommentLog } from "./commentLog";
 
@@ -19,7 +19,7 @@ const comment = (seq: number, overrides: Partial<Comment> = {}): Comment => ({
 
 let dir: string;
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), "gaya-log-"));
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), "gayagaya-log-"));
 });
 afterEach(async () => {
   vi.restoreAllMocks();

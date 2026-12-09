@@ -1,5 +1,5 @@
 import { SELF, env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { ROOM_TTL_MS, meResponseSchema, roomInfoSchema } from "@gaya/shared";
+import { ROOM_TTL_MS, meResponseSchema, roomInfoSchema } from "@gayagaya/shared";
 import * as v from "valibot";
 import { describe, expect, it, vi } from "vitest";
 import { CONFIG_KEY } from "./roomConfig";
@@ -64,7 +64,7 @@ describe("参加", () => {
     const room = await createRoom();
     const res = await postJson(`/api/rooms/${room.roomId}/join`, { nickname: "a" });
     const header = res.headers.get("Set-Cookie") ?? "";
-    expect(header.startsWith(`__Host-gaya-${room.roomId}=`)).toBe(true);
+    expect(header.startsWith(`__Host-gayagaya-${room.roomId}=`)).toBe(true);
     for (const attribute of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"]) {
       expect(header).toContain(attribute);
     }
@@ -120,7 +120,7 @@ describe("セッションはルームごと", () => {
     const [a, b] = [await createRoom(), await createRoom()];
     const token = (await joinRoom(a.roomId)).cookie.split("=")[1];
     const res = await SELF.fetch(`${ORIGIN}/api/rooms/${b.roomId}/me`, {
-      headers: { Cookie: `__Host-gaya-${b.roomId}=${token}` },
+      headers: { Cookie: `__Host-gayagaya-${b.roomId}=${token}` },
     });
     expect(res.status).toBe(401);
   });
@@ -131,7 +131,7 @@ describe("セッションはルームごと", () => {
     const res = await postJson(`/api/rooms/${room.roomId}/leave`, {}, { Cookie: joined.cookie });
     expect(res.status).toBe(204);
     expect(res.headers.get("Set-Cookie")).toContain("Max-Age=0");
-    expect(cookieFrom(res)).toBe(`__Host-gaya-${room.roomId}=`);
+    expect(cookieFrom(res)).toBe(`__Host-gayagaya-${room.roomId}=`);
   });
 });
 

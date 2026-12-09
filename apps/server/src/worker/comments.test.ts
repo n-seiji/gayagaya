@@ -1,4 +1,4 @@
-import { MAX_REQUEST_BODY_BYTES } from "@gaya/shared";
+import { MAX_REQUEST_BODY_BYTES } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import {
   connectHostWs,

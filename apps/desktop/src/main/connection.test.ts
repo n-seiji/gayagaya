@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@gaya/shared";
+import type { ServerEvent } from "@gayagaya/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   HostConnection,
@@ -29,8 +29,8 @@ const validComment = {
 
 describe("ホスト用エンドポイントの URL", () => {
   it("ticket の取得先は接続先のスキームのまま、ルームのパスに作る", () => {
-    expect(ticketUrl("https://gaya.example.com", "room-1")).toBe(
-      "https://gaya.example.com/api/rooms/room-1/host/ws-ticket",
+    expect(ticketUrl("https://gayagaya.example.com", "room-1")).toBe(
+      "https://gayagaya.example.com/api/rooms/room-1/host/ws-ticket",
     );
   });
 
@@ -38,8 +38,8 @@ describe("ホスト用エンドポイントの URL", () => {
     expect(socketUrl("http://localhost:5180", "room-1", "t-1")).toBe(
       "ws://localhost:5180/api/rooms/room-1/host/ws?ticket=t-1",
     );
-    expect(socketUrl("https://gaya.example.com", "room-1", "a/b+c=")).toBe(
-      "wss://gaya.example.com/api/rooms/room-1/host/ws?ticket=a%2Fb%2Bc%3D",
+    expect(socketUrl("https://gayagaya.example.com", "room-1", "a/b+c=")).toBe(
+      "wss://gayagaya.example.com/api/rooms/room-1/host/ws?ticket=a%2Fb%2Bc%3D",
     );
   });
 });

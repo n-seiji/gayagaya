@@ -21,7 +21,5 @@ export const button = (
   return node;
 };
 
-export const formatMoney = (amount: number): string => `¥${amount.toLocaleString("ja-JP")}`;
-
 export const formatTime = (epochMs: number): string =>
   new Date(epochMs).toLocaleString("ja-JP", { hour12: false });

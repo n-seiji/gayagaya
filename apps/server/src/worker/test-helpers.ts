@@ -9,7 +9,7 @@ import {
   type MeResponse,
   type RoomCreated,
   type ServerEvent,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 import * as v from "valibot";
 import { expect } from "vitest";
 

@@ -1,5 +1,5 @@
 {
-  "name": "@gaya/server",
+  "name": "@gayagaya/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -17,7 +17,7 @@
     "check": "oxlint && oxfmt --check && tsc --noEmit && vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@gaya/shared": "workspace:*",
+    "@gayagaya/shared": "workspace:*",
     "jose": "6.3.0",
     "valibot": "1.6.0"
   },

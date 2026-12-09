@@ -8,7 +8,7 @@ import {
   type ReactionCounts,
   type ServerEvent,
   type SessionUser,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 import { DurableObject } from "cloudflare:workers";
 import * as v from "valibot";
 import { CommentQueue } from "./commentQueue";

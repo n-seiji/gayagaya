@@ -6,7 +6,7 @@ import {
   type Comment,
   type Direction,
   type FlowSpeed,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 import { canShow, type NodeKind } from "./capacity";
 import { advanceBarrage, barrageKey, createBarrageState } from "./barrage";
 import { computeFlowRoute, flowFrames, wobbleFor, type FlowRoute } from "./flow";

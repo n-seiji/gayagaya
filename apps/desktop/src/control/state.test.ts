@@ -1,4 +1,4 @@
-import type { Comment } from "@gaya/shared";
+import type { Comment } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import type { RoomState } from "../shared/types";
 import { applyControlEvent, initialControlState, userTotals, type ControlState } from "./state";

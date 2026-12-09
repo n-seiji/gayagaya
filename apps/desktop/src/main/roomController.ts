@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { Comment, ServerEvent } from "@gaya/shared";
+import type { Comment, ServerEvent } from "@gayagaya/shared";
 import type { ControlEvent, OverlayEvent, RoomSession, RoomState } from "../shared/types";
 import { ackSeq, openCommentLog, type CommentLog } from "./commentLog";
 import { HostConnection } from "./connection";

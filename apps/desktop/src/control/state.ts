@@ -1,4 +1,4 @@
-import type { Comment } from "@gaya/shared";
+import type { Comment } from "@gayagaya/shared";
 import type { ControlEvent, RoomState } from "../shared/types";
 
 /**

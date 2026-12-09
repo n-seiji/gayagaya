@@ -13,7 +13,7 @@ export const createControlWindow = (): BrowserWindow => {
   const win = new BrowserWindow({
     width: 1100,
     height: 800,
-    title: "gaya",
+    title: "gayagaya",
     webPreferences,
   });
 

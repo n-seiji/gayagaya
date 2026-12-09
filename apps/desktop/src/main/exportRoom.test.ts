@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Comment } from "@gaya/shared";
+import type { Comment } from "@gayagaya/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RoomSession } from "../shared/types";
 import { buildExportPayload, exportFileName, writeExport } from "./exportRoom";
@@ -25,7 +25,7 @@ const comment = (seq: number): Comment => ({
 describe("exportFileName", () => {
   it("ルーム ID と、手元の時刻の年月日-時分から作る", () => {
     expect(exportFileName("room-abc", new Date(2026, 11, 9, 7, 5))).toBe(
-      "gaya-room-abc-20261209-0705.json",
+      "gayagaya-room-abc-20261209-0705.json",
     );
   });
 });
@@ -48,7 +48,7 @@ describe("writeExport", () => {
   });
 
   it("整形した JSON をファイルに書く", async () => {
-    dir = await fs.mkdtemp(path.join(os.tmpdir(), "gaya-export-"));
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "gayagaya-export-"));
     const target = path.join(dir, "out.json");
     const payload = buildExportPayload(room, [comment(1)], new Date(0));
     await writeExport(target, payload);

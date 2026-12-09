@@ -1,4 +1,4 @@
-import type { SessionUser } from "@gaya/shared";
+import type { SessionUser } from "@gayagaya/shared";
 import { SignJWT, jwtVerify } from "jose";
 
 /** 検証済みのセッション。ルーム ID は cookie の名前と署名の両方で縛る。 */
@@ -7,7 +7,7 @@ export type Session = Readonly<{ roomId: string; user: SessionUser }>;
 const COOKIE_ATTRIBUTES = "HttpOnly; Secure; SameSite=Lax; Path=/";
 
 /** ルームごとに別の cookie にして、別ルームの参加が混ざらないようにする。 */
-const sessionCookieName = (roomId: string): string => `__Host-gaya-${roomId}`;
+const sessionCookieName = (roomId: string): string => `__Host-gayagaya-${roomId}`;
 
 const signingKey = (secret: string): Uint8Array => new TextEncoder().encode(secret);
 

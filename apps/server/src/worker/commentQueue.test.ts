@@ -1,5 +1,5 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import type { CreateCommentInput } from "@gaya/shared";
+import type { CreateCommentInput } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import { CommentQueue } from "./commentQueue";
 

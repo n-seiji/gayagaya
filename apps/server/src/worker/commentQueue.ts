@@ -7,7 +7,7 @@ import {
   type Comment,
   type CreateCommentInput,
   type SessionUser,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 
 type CommentRow = Readonly<{
   seq: number;

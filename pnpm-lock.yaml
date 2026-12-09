@@ -181,7 +181,7 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@gaya/shared':
+      '@gayagaya/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       qrcode-generator:
@@ -224,7 +224,7 @@ importers:
 
   apps/server:
     dependencies:
-      '@gaya/shared':
+      '@gayagaya/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       jose:

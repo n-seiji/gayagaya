@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { roomIdSchema } from "@gaya/shared";
+import { roomIdSchema } from "@gayagaya/shared";
 import { safeStorage } from "electron";
 import * as v from "valibot";
 import type { RoomSession } from "../shared/types";

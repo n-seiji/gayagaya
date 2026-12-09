@@ -1,8 +1,8 @@
-import type { Comment } from "@gaya/shared";
+import type { Comment } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import { applyMilestoneComment, baselineMilestoneState, crossedMilestone } from "./milestones";
 
-// 受け入れ条件は設計書 8.6 の値 (10,000 円ごと、厳密に超えたとき) をそのまま使う。
+// 受け入れ条件は設計書 8.6 の値 (10,000ｶﾞﾔごと、厳密に超えたとき) をそのまま使う。
 // 定数を import して期待値を組み立てない。
 
 const comment = (id: string, superchatAmount: Comment["superchatAmount"]): Comment => ({
@@ -58,7 +58,7 @@ describe("合計の追跡", () => {
     expect(state.total).toBe(10500);
   });
 
-  it("基準を超えて 10,000 円の節目をまたいだコメントで 1 回だけ祝う", () => {
+  it("基準を超えて 10,000ｶﾞﾔの節目をまたいだコメントで 1 回だけ祝う", () => {
     const base = baselineMilestoneState([comment("a", 5000), comment("b", 1000)]);
     const crossed = applyMilestoneComment(base, comment("c", 5000));
     expect(crossed.state.total).toBe(11000);

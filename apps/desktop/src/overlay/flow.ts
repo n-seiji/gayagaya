@@ -1,4 +1,4 @@
-import { DIRECTION_SHAPES, shapeOffset, type Direction } from "@gaya/shared";
+import { DIRECTION_SHAPES, shapeOffset, type Direction } from "@gayagaya/shared";
 import { MAX_WOBBLE_PX, laneGridFor } from "./lanes";
 
 /** 要素の左上座標。画面の左上を (0, 0) とする。 */

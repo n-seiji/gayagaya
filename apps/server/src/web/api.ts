@@ -7,7 +7,7 @@ import {
   type MeResponse,
   type RoomInfo,
   type SuperchatAmount,
-} from "@gaya/shared";
+} from "@gayagaya/shared";
 import * as v from "valibot";
 import type { ReactionCounts } from "./reactionBatch";
 

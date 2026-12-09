@@ -17,25 +17,25 @@ describe("resolveServerUrl", () => {
     const result = resolveServerUrl({ packaged: true, configured: "  " });
     expect(result).toEqual({
       ok: false,
-      message: "接続先が設定されていません。GAYA_SERVER_URL を指定してビルドしてください",
+      message: "接続先が設定されていません。GAYAGAYA_SERVER_URL を指定してビルドしてください",
     });
   });
 
   it("指定があれば、パッケージの有無によらずそれを使う", () => {
     for (const packaged of [true, false]) {
       expect(
-        resolveServerUrl({ packaged, configured: "https://gaya.example.workers.dev" }),
-      ).toEqual({ ok: true, origin: "https://gaya.example.workers.dev" });
+        resolveServerUrl({ packaged, configured: "https://gayagaya.example.workers.dev" }),
+      ).toEqual({ ok: true, origin: "https://gayagaya.example.workers.dev" });
     }
   });
 
   it("末尾のスラッシュや空白は取り除き、origin だけにする", () => {
-    expect(resolveServerUrl({ packaged: true, configured: " https://gaya.example.com/ " })).toEqual(
-      {
-        ok: true,
-        origin: "https://gaya.example.com",
-      },
-    );
+    expect(
+      resolveServerUrl({ packaged: true, configured: " https://gayagaya.example.com/ " }),
+    ).toEqual({
+      ok: true,
+      origin: "https://gayagaya.example.com",
+    });
   });
 
   it("http(s) の origin でないものはエラーにする", () => {
@@ -54,10 +54,10 @@ describe("resolveServerUrl", () => {
 
   describe("http と https", () => {
     it("パッケージ後は https だけを受け付け、http は鍵が平文で流れるので理由つきで断る", () => {
-      expect(resolveServerUrl({ packaged: true, configured: "https://gaya.example.com" }).ok).toBe(
-        true,
-      );
-      for (const configured of ["http://gaya.example.com", "http://localhost:5180"]) {
+      expect(
+        resolveServerUrl({ packaged: true, configured: "https://gayagaya.example.com" }).ok,
+      ).toBe(true);
+      for (const configured of ["http://gayagaya.example.com", "http://localhost:5180"]) {
         const result = resolveServerUrl({ packaged: true, configured });
         expect(result).toEqual({
           ok: false,
@@ -70,11 +70,11 @@ describe("resolveServerUrl", () => {
       for (const configured of [
         "http://localhost:5180",
         "http://127.0.0.1:8787",
-        "https://gaya.example.com",
+        "https://gayagaya.example.com",
       ]) {
         expect(resolveServerUrl({ packaged: false, configured }).ok).toBe(true);
       }
-      for (const configured of ["http://gaya.example.com", "http://192.168.0.5:5180"]) {
+      for (const configured of ["http://gayagaya.example.com", "http://192.168.0.5:5180"]) {
         expect(resolveServerUrl({ packaged: false, configured }).ok).toBe(false);
       }
     });

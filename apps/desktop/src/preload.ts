@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { ControlEvent, GayaApi, OverlayEvent } from "./shared/types";
+import type { ControlEvent, GayagayaApi, OverlayEvent } from "./shared/types";
 
 const subscribe =
   <E>(channel: string) =>
@@ -10,17 +10,17 @@ const subscribe =
   };
 
 // renderer に公開するのはこの API だけ。ホストの鍵は renderer に戻さない。
-const api: GayaApi = {
-  ready: () => ipcRenderer.invoke("gaya:ready"),
-  createRoom: () => ipcRenderer.invoke("gaya:createRoom"),
-  endRoom: () => ipcRenderer.invoke("gaya:endRoom"),
-  deleteComment: (id) => ipcRenderer.invoke("gaya:deleteComment", id),
-  copyJoinUrl: () => ipcRenderer.invoke("gaya:copyJoinUrl"),
-  exportComments: () => ipcRenderer.invoke("gaya:exportComments"),
-  getOverlayVisible: () => ipcRenderer.invoke("gaya:getOverlayVisible"),
-  setOverlayVisible: (visible) => ipcRenderer.invoke("gaya:setOverlayVisible", visible),
-  onControlEvent: subscribe<ControlEvent>("gaya:control"),
-  onOverlayEvent: subscribe<OverlayEvent>("gaya:overlay"),
+const api: GayagayaApi = {
+  ready: () => ipcRenderer.invoke("gayagaya:ready"),
+  createRoom: () => ipcRenderer.invoke("gayagaya:createRoom"),
+  endRoom: () => ipcRenderer.invoke("gayagaya:endRoom"),
+  deleteComment: (id) => ipcRenderer.invoke("gayagaya:deleteComment", id),
+  copyJoinUrl: () => ipcRenderer.invoke("gayagaya:copyJoinUrl"),
+  exportComments: () => ipcRenderer.invoke("gayagaya:exportComments"),
+  getOverlayVisible: () => ipcRenderer.invoke("gayagaya:getOverlayVisible"),
+  setOverlayVisible: (visible) => ipcRenderer.invoke("gayagaya:setOverlayVisible", visible),
+  onControlEvent: subscribe<ControlEvent>("gayagaya:control"),
+  onOverlayEvent: subscribe<OverlayEvent>("gayagaya:overlay"),
 };
 
-contextBridge.exposeInMainWorld("gaya", api);
+contextBridge.exposeInMainWorld("gayagaya", api);

@@ -1,4 +1,4 @@
-import type { MeResponse } from "@gaya/shared";
+import type { MeResponse } from "@gayagaya/shared";
 import { fetchMe, fetchRoomInfo } from "./api";
 import { renderJoin } from "./join";
 import { renderMessage } from "./message";

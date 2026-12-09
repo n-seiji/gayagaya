@@ -1,4 +1,4 @@
-import type { Comment, ReactionCounts } from "@gaya/shared";
+import type { Comment, ReactionCounts } from "@gayagaya/shared";
 
 /** renderer に見せてよいルームの情報。ホストの鍵は含めない。 */
 export type RoomSession = Readonly<{
@@ -41,7 +41,7 @@ export type ExportResult = Readonly<{ status: "saved"; path: string } | { status
 export type Unsubscribe = () => void;
 
 /** preload が renderer に公開する API (状態と通信は main が持つ)。 */
-export type GayaApi = Readonly<{
+export type GayagayaApi = Readonly<{
   /** 購読を始めたあとに呼ぶ。main が今の状態を、購読したイベントとして送り返す。 */
   ready: () => Promise<void>;
   createRoom: () => Promise<void>;
