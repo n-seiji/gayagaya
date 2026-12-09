@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@gaya/shared": "workspace:*",
+    "qrcode-generator": "2.0.4",
     "valibot": "1.6.0"
   },
   "devDependencies": {

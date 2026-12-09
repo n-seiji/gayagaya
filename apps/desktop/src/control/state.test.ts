@@ -1,88 +1,86 @@
-import type { Comment, ServerEvent, User } from "@gaya/shared";
+import type { Comment } from "@gaya/shared";
 import { describe, expect, it } from "vitest";
-import { applyServerEvent, emptyControlState, type ControlState } from "./state";
+import type { RoomState } from "../shared/types";
+import { applyControlEvent, initialControlState, userTotals, type ControlState } from "./state";
 
-const userA: User = { id: "a", name: "Aさん", email: "a@example.com", superchatTotal: 500 };
-const userB: User = { id: "b", name: "Bさん", email: "b@example.com", superchatTotal: 0 };
-
-const comment = (seq: number, body: string, user: User): Comment => ({
+const comment = (seq: number, overrides: Partial<Comment> = {}): Comment => ({
   id: `c-${seq}`,
-  body,
+  body: `コメント ${seq}`,
   direction: "rtl",
   superchatAmount: null,
   flowSpeed: "normal",
   seq,
   createdAt: seq * 1000,
-  user: { id: user.id, name: user.name, email: user.email },
+  user: { id: "a", name: "Aさん" },
+  ...overrides,
 });
 
-describe("applyServerEvent", () => {
-  it("snapshot は一覧を置き換え、コメントは新しい順・ユーザーは合計の多い順にする", () => {
-    const state: ControlState = {
-      comments: [comment(1, "古い", userA)],
-      users: [{ ...userB, superchatTotal: 9999 }],
-    };
-    const next = applyServerEvent(state, {
-      type: "snapshot",
-      comments: [comment(2, "前の", userB), comment(3, "最新", userA)],
-      users: [userB, userA],
-    });
-    expect(next.comments.map((c) => c.body)).toEqual(["最新", "前の"]);
-    expect(next.users.map((u) => u.id)).toEqual(["a", "b"]);
+describe("applyControlEvent", () => {
+  it("state は部屋の状態だけを置き換える", () => {
+    const state: RoomState = { kind: "creating" };
+    const next = applyControlEvent(
+      { ...initialControlState, comments: [comment(1)] },
+      { type: "state", state },
+    );
+    expect(next.room).toEqual(state);
+    expect(next.comments).toHaveLength(1);
   });
 
-  it("comment は新しい順に追加し、同じ id の再送で重複しない", () => {
-    const first = applyServerEvent(emptyControlState, {
-      type: "comment",
-      comment: comment(1, "1つ目", userA),
-    });
-    const second = applyServerEvent(first, {
-      type: "comment",
-      comment: comment(2, "2つ目", userB),
-    });
-    expect(second.comments.map((c) => c.body)).toEqual(["2つ目", "1つ目"]);
-
-    const duplicated = applyServerEvent(second, {
-      type: "comment",
-      comment: comment(2, "2つ目（再送）", userB),
-    });
-    expect(duplicated.comments).toHaveLength(2);
-    expect(duplicated.comments[0]?.body).toBe("2つ目（再送）");
+  it("history は一覧を置き換え、新しい順 (seq の降順) に並べる", () => {
+    const next = applyControlEvent(
+      { ...initialControlState, comments: [comment(9)] },
+      { type: "history", comments: [comment(1), comment(3), comment(2)] },
+    );
+    expect(next.comments.map((c) => c.seq)).toEqual([3, 2, 1]);
   });
 
-  it("delete はそのコメントだけを除き、無い id では一覧が変わらない", () => {
-    const state: ControlState = {
-      comments: [comment(2, "残る", userA), comment(1, "消える", userB)],
-      users: [],
-    };
-    const next = applyServerEvent(state, { type: "delete", id: "c-1" });
-    expect(next.comments.map((c) => c.body)).toEqual(["残る"]);
-
-    const unchanged = applyServerEvent(next, { type: "delete", id: "c-404" });
-    expect(unchanged.comments.map((c) => c.body)).toEqual(["残る"]);
+  it("history が空なら一覧も空になる (削除や終了の後)", () => {
+    const next = applyControlEvent(
+      { ...initialControlState, comments: [comment(1)] },
+      { type: "history", comments: [] },
+    );
+    expect(next.comments).toEqual([]);
   });
 
-  it("user は upsert され、合計が増えると順位が上がる", () => {
-    const state: ControlState = { comments: [], users: [userA, userB] };
-    const paid: User = { ...userB, superchatTotal: 1000 };
-    const next = applyServerEvent(state, { type: "user", user: paid });
-    expect(next.users).toHaveLength(2);
-    expect(next.users[0]).toEqual(paid);
-
-    const newcomer: User = {
-      id: "c",
-      name: "Cさん",
-      email: "c@example.com",
-      superchatTotal: 0,
-    };
-    const withNewcomer = applyServerEvent(next, { type: "user", user: newcomer });
-    expect(withNewcomer.users.map((u) => u.id)).toContain("c");
-    expect(withNewcomer.users).toHaveLength(3);
+  it("comment は新しい順に足し、同じ id の再送で重複しない", () => {
+    const first = applyControlEvent(initialControlState, { type: "comment", comment: comment(1) });
+    const second = applyControlEvent(first, { type: "comment", comment: comment(2) });
+    expect(second.comments.map((c) => c.body)).toEqual(["コメント 2", "コメント 1"]);
+    const again = applyControlEvent(second, { type: "comment", comment: comment(2) });
+    expect(again.comments).toHaveLength(2);
   });
 
-  it("一覧に無い種類のイベントは状態を変えない", () => {
-    const state: ControlState = { comments: [comment(1, "そのまま", userA)], users: [userA] };
-    const reaction: ServerEvent = { type: "reaction", counts: { clap: 1 } };
-    expect(applyServerEvent(state, reaction)).toEqual(state);
+  it("入力の状態を変えない", () => {
+    const state: ControlState = { ...initialControlState, comments: [comment(1)] };
+    applyControlEvent(state, { type: "comment", comment: comment(2) });
+    expect(state.comments).toHaveLength(1);
+  });
+});
+
+describe("userTotals", () => {
+  it("ニックネームごとに、スパチャの金額を合計して多い順に並べる", () => {
+    const totals = userTotals([
+      comment(1, { user: { id: "a", name: "Aさん" }, superchatAmount: 500 }),
+      comment(2, { user: { id: "b", name: "Bさん" }, superchatAmount: 10000 }),
+      comment(3, { user: { id: "a", name: "Aさん" }, superchatAmount: 1000 }),
+      comment(4, { user: { id: "c", name: "Cさん" } }),
+    ]);
+    expect(totals).toEqual([
+      { id: "b", name: "Bさん", total: 10000 },
+      { id: "a", name: "Aさん", total: 1500 },
+      { id: "c", name: "Cさん", total: 0 },
+    ]);
+  });
+
+  it("同じユーザー ID なら、一番新しいコメントのニックネームを使う", () => {
+    const totals = userTotals([
+      comment(1, { user: { id: "a", name: "旧名" } }),
+      comment(2, { user: { id: "a", name: "新名" } }),
+    ]);
+    expect(totals).toEqual([{ id: "a", name: "新名", total: 0 }]);
+  });
+
+  it("コメントが無ければ空", () => {
+    expect(userTotals([])).toEqual([]);
   });
 });

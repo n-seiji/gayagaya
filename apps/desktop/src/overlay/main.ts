@@ -12,17 +12,13 @@ import { playPartyConfetti } from "./effects/party";
 import { createFeverLayer } from "./fever";
 import { createGaugeLayer } from "./gauges";
 import { advanceHeat, createHeatState, type HeatEvent } from "./heat";
-import {
-  applyMilestoneSnapshot,
-  applyMilestoneUser,
-  createMilestoneTrackingState,
-} from "./milestones";
+import { applyMilestoneComment, baselineMilestoneState } from "./milestones";
 import { createReactionLayer } from "./reactions";
 import { createSpotlightLayer } from "./spotlight";
 import "./style.css";
 import { visibleHeightPx } from "./viewport";
 
-// オーバーレイ窓の renderer。新しい comment だけを流す (snapshot は合計の基準だけに使い、流さない。設計書 6.3、8.6)。
+// オーバーレイ窓の renderer。今届いた comment だけを流す。読み込んだ履歴は合計の基準だけに使い、流さない (設計書 6.3、8.6)。
 // 投稿された文字列は必ず textContent で描く。
 
 const stage = document.getElementById("stage") as HTMLDivElement;
@@ -69,11 +65,22 @@ const applyHeat = (addition: HeatEvent | null): void => {
 };
 setInterval(() => applyHeat(null), HEAT_TICK_MS);
 
-// 合計金額の追跡 (設計書 8.6)。snapshot は基準だけにし、祝わない。
-let milestoneTrackingState = createMilestoneTrackingState();
+// 合計金額の追跡 (設計書 8.6)。履歴は基準だけにし、祝わない。
+let milestoneTrackingState = baselineMilestoneState([]);
 
-window.gaya.onServerEvent((event) => {
-  if (event.type === "comment") {
+const celebrateMilestone = (milestone: number): void => {
+  playClapCrackers(stage);
+  playCenterText(
+    stage,
+    `合計 ${milestone.toLocaleString("ja-JP")} 円 突破`,
+    SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS,
+  );
+};
+
+window.gaya.onOverlayEvent((event) => {
+  if (event.type === "history") {
+    milestoneTrackingState = baselineMilestoneState(event.comments);
+  } else if (event.type === "comment") {
     comments.flow(event.comment);
     applyHeat({ at: Date.now(), weight: HEAT_COMMENT_WEIGHT });
     const amount = event.comment.superchatAmount;
@@ -83,23 +90,14 @@ window.gaya.onServerEvent((event) => {
     if (amount !== null && amount >= SUPERCHAT_CONFETTI_MIN_AMOUNT_YEN) {
       playPartyConfetti(stage);
     }
-  } else if (event.type === "reaction") {
+    const result = applyMilestoneComment(milestoneTrackingState, event.comment);
+    milestoneTrackingState = result.state;
+    if (result.milestone !== null) celebrateMilestone(result.milestone);
+  } else {
     reactions.flow(event.counts);
     const total = Object.values(event.counts).reduce((sum, count) => sum + (count ?? 0), 0);
     applyHeat({ at: Date.now(), weight: total * HEAT_REACTION_WEIGHT });
-  } else if (event.type === "snapshot") {
-    // 合計の基準だけにする。snapshot のコメントは流さない (設計書 6.3、8.6)。
-    milestoneTrackingState = applyMilestoneSnapshot(milestoneTrackingState, event.users);
-  } else if (event.type === "user") {
-    const result = applyMilestoneUser(milestoneTrackingState, event.user);
-    milestoneTrackingState = result.state;
-    if (result.milestone !== null) {
-      playClapCrackers(stage);
-      playCenterText(
-        stage,
-        `合計 ${result.milestone.toLocaleString("ja-JP")} 円 突破`,
-        SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS,
-      );
-    }
   }
 });
+
+void window.gaya.ready().catch((error: unknown) => console.error(error));

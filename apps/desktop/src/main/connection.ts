@@ -1,70 +1,75 @@
-import { serverEventSchema, type ServerEvent } from "@gaya/shared";
+import {
+  serverEventSchema,
+  wsTicketResponseSchema,
+  type HostMessage,
+  type ServerEvent,
+} from "@gaya/shared";
 import * as v from "valibot";
-import type { ConnectionStatus } from "../shared/types";
 
-export type { ConnectionStatus };
+export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30000;
+/** サーバーがルームの期限切れで接続を閉じるときの close コード。 */
+const WS_CLOSE_GOING_AWAY = 1001;
+const WS_OPEN = 1;
 
 /** 次回の再接続までの間隔 (ミリ秒)。1 秒から倍にし、最大 30 秒で止まる (設計書 8.4)。 */
 export const nextBackoffMs = (currentMs: number): number =>
   currentMs <= 0 ? INITIAL_BACKOFF_MS : Math.min(currentMs * 2, MAX_BACKOFF_MS);
 
-/** サーバー URL の末尾の空白とスラッシュを取り除く。 */
-const normalizeServerUrl = (serverUrl: string): string => serverUrl.trim().replace(/\/+$/, "");
+const hostPath = (roomId: string, leaf: string): string =>
+  `/api/rooms/${encodeURIComponent(roomId)}/host/${leaf}`;
 
-/** サーバー URL とチケットから WebSocket の接続先を作る (http→ws、https→wss)。 */
-export const buildWsUrl = (serverUrl: string, ticket: string): string => {
-  const url = new URL(normalizeServerUrl(serverUrl));
-  if (url.protocol === "http:") url.protocol = "ws:";
-  else if (url.protocol === "https:") url.protocol = "wss:";
-  else if (url.protocol !== "ws:" && url.protocol !== "wss:") {
-    throw new Error(`サーバー URL のスキームが不正です: ${url.protocol}`);
-  }
-  url.pathname = "/api/host/ws";
-  url.search = "";
-  url.hash = "";
+/** ticket を取る URL。 */
+export const ticketUrl = (serverUrl: string, roomId: string): string =>
+  new URL(hostPath(roomId, "ws-ticket"), serverUrl).href;
+
+/** WebSocket の接続先 (http→ws、https→wss)。 */
+export const socketUrl = (serverUrl: string, roomId: string, ticket: string): string => {
+  const url = new URL(hostPath(roomId, "ws"), serverUrl);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("ticket", ticket);
-  return url.toString();
+  return url.href;
 };
 
-/** 受信した生データ (WebSocket の境界) を検証する。落ちたものは null にして捨てる (設計書 6.3)。 */
+/** 受信した生データ (WebSocket の境界) を検証する。通らないものは記録して null にする。 */
 export const parseServerEvent = (raw: string): ServerEvent | null => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
+    console.error("JSON として読めないメッセージを捨てました");
     return null;
   }
   const result = v.safeParse(serverEventSchema, parsed);
-  return result.success ? result.output : null;
-};
-
-const wsTicketResponseSchema = v.object({ ticket: v.string() });
-
-/** `POST /api/host/ws-ticket` の応答から ticket を取り出す (境界の検証)。 */
-export const parseWsTicket = (value: unknown): string | null => {
-  const result = v.safeParse(wsTicketResponseSchema, value);
-  return result.success && result.output.ticket ? result.output.ticket : null;
+  if (!result.success) {
+    console.error("検証に落ちたメッセージを捨てました", result.issues[0]?.message);
+    return null;
+  }
+  return result.output;
 };
 
 export type ConnectionConfig = Readonly<{
   serverUrl: string;
-  hostToken: string;
+  roomId: string;
+  hostKey: string;
 }>;
 
 export type HostConnectionHandlers = Readonly<{
   onEvent: (event: ServerEvent) => void;
   onStatus: (status: ConnectionStatus) => void;
+  /** 鍵が合わない (ticket が 401)。再接続しない。 */
+  onUnauthorized: () => void;
+  /** ルームが無い (ticket が 404、または 1001 で閉じられた)。再接続しない。 */
+  onGone: () => void;
 }>;
 
 /**
  * ホスト用 WebSocket の接続と再接続を main プロセスで持つ (設計書 8.1、8.4)。
- * 再接続のたびにチケットを取り直す。401 が返ったら再接続をやめ `auth-error` にする。
+ * 再接続のたびに ticket を取り直す。鍵はこのクラスの外へ出さない。
  */
 export class HostConnection {
-  private status: ConnectionStatus = "disconnected";
   private socket: WebSocket | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private backoffMs = 0;
@@ -73,135 +78,101 @@ export class HostConnection {
 
   constructor(private readonly handlers: HostConnectionHandlers) {}
 
-  /** 現在の接続状態 (窓を作り直したときに送り直すため)。 */
-  currentStatus(): ConnectionStatus {
-    return this.status;
-  }
-
   /** 設定で接続し直す。古い接続と再接続の予約は捨てる。 */
   start(config: ConnectionConfig): void {
-    this.generation += 1;
-    this.clearRetry();
-    this.closeSocket();
+    this.reset();
     this.config = config;
-    this.backoffMs = 0;
     void this.connect(this.generation);
   }
 
   /** 接続と再接続を止める。 */
   stop(): void {
-    this.generation += 1;
-    this.clearRetry();
-    this.closeSocket();
+    this.reset();
     this.config = undefined;
-    this.setStatus("disconnected");
   }
 
-  /** ホスト API の呼び出しで 401 が返ったときに呼ぶ。再接続をやめて認証エラーにする。 */
-  stopForAuthError(): void {
+  /** メッセージを送る。つながっていなければ false。 */
+  send(message: HostMessage): boolean {
+    if (this.socket?.readyState !== WS_OPEN) return false;
+    this.socket.send(JSON.stringify(message));
+    return true;
+  }
+
+  private reset(): void {
     this.generation += 1;
-    this.clearRetry();
-    this.closeSocket();
-    this.setStatus("auth-error");
-  }
-
-  private setStatus(status: ConnectionStatus): void {
-    if (this.status === status) return;
-    this.status = status;
-    this.handlers.onStatus(status);
-  }
-
-  private clearRetry(): void {
-    if (this.retryTimer !== undefined) {
-      clearTimeout(this.retryTimer);
-      this.retryTimer = undefined;
-    }
-  }
-
-  private closeSocket(): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.backoffMs = 0;
     this.socket?.close();
     this.socket = undefined;
   }
 
   private scheduleRetry(generation: number): void {
     this.backoffMs = nextBackoffMs(this.backoffMs);
-    this.setStatus("disconnected");
+    this.handlers.onStatus("disconnected");
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       if (generation === this.generation) void this.connect(generation);
     }, this.backoffMs);
   }
 
+  /** ticket を取る。取れなければ null (理由に応じた通知か再接続の予約は済ませてある)。 */
+  private async fetchTicket(config: ConnectionConfig, generation: number): Promise<string | null> {
+    try {
+      const response = await fetch(ticketUrl(config.serverUrl, config.roomId), {
+        method: "POST",
+        headers: { Authorization: `Bearer ${config.hostKey}` },
+      });
+      if (generation !== this.generation) return null;
+      if (response.status === 401) {
+        this.handlers.onUnauthorized();
+        return null;
+      }
+      if (response.status === 404) {
+        this.handlers.onGone();
+        return null;
+      }
+      if (!response.ok) throw new Error(`ws-ticket の取得に失敗しました: HTTP ${response.status}`);
+      return v.parse(wsTicketResponseSchema, await response.json()).ticket;
+    } catch (error) {
+      if (generation !== this.generation) return null;
+      console.error(error);
+      this.scheduleRetry(generation);
+      return null;
+    }
+  }
+
   private async connect(generation: number): Promise<void> {
     const config = this.config;
     if (!config) return;
-    this.setStatus("connecting");
+    this.handlers.onStatus("connecting");
+    const ticket = await this.fetchTicket(config, generation);
+    if (ticket === null || generation !== this.generation) return;
+    this.openSocket(socketUrl(config.serverUrl, config.roomId, ticket), generation);
+  }
 
-    let ticket: string;
-    try {
-      const response = await fetch(`${normalizeServerUrl(config.serverUrl)}/api/host/ws-ticket`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${config.hostToken}` },
-      });
-      if (generation !== this.generation) return;
-      if (response.status === 401) {
-        this.setStatus("auth-error");
-        return;
-      }
-      if (!response.ok) throw new Error(`ws-ticket の取得に失敗しました: HTTP ${response.status}`);
-      const parsed = parseWsTicket(await response.json());
-      if (!parsed) throw new Error("ws-ticket の応答に ticket が含まれていません");
-      ticket = parsed;
-    } catch (error) {
-      if (generation !== this.generation) return;
-      console.error(error);
-      this.scheduleRetry(generation);
-      return;
-    }
-    if (generation !== this.generation) return;
-
-    let url: string;
-    try {
-      url = buildWsUrl(config.serverUrl, ticket);
-    } catch (error) {
-      console.error(error);
-      this.setStatus("disconnected");
-      return;
-    }
-
+  private openSocket(url: string, generation: number): void {
     const socket = new WebSocket(url);
     this.socket = socket;
+    const isCurrent = (): boolean => generation === this.generation && this.socket === socket;
     socket.addEventListener("open", () => {
-      if (generation !== this.generation || this.socket !== socket) return;
+      if (!isCurrent()) return;
       this.backoffMs = 0;
-      this.setStatus("connected");
+      this.handlers.onStatus("connected");
     });
     socket.addEventListener("message", (message) => {
-      if (generation !== this.generation || this.socket !== socket) return;
-      const event = parseServerEvent(message.data as string);
-      if (!event) {
-        console.error(`検証に落ちたイベントを捨てました: ${String(message.data)}`);
-        return;
-      }
-      this.handlers.onEvent(event);
+      if (!isCurrent()) return;
+      const event = parseServerEvent(String(message.data));
+      if (event) this.handlers.onEvent(event);
     });
-    socket.addEventListener("close", () => {
-      if (generation !== this.generation || this.socket !== socket) return;
+    socket.addEventListener("close", (event) => {
+      if (!isCurrent()) return;
       this.socket = undefined;
-      this.scheduleRetry(generation);
+      if (event.code === WS_CLOSE_GOING_AWAY) this.handlers.onGone();
+      else this.scheduleRetry(generation);
     });
     socket.addEventListener("error", (error) => {
-      if (generation !== this.generation) return;
-      console.error(error);
+      if (generation === this.generation) console.error("WebSocket のエラー", error);
     });
   }
 }
-
-/** コメント削除 (`DELETE /api/host/comments/:id`) を Bearer 付きで呼ぶ。結果の HTTP 状態を返す。 */
-export const deleteHostComment = async (config: ConnectionConfig, id: string): Promise<number> => {
-  const response = await fetch(
-    `${normalizeServerUrl(config.serverUrl)}/api/host/comments/${encodeURIComponent(id)}`,
-    { method: "DELETE", headers: { Authorization: `Bearer ${config.hostToken}` } },
-  );
-  return response.status;
-};

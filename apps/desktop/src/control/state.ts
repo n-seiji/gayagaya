@@ -1,42 +1,49 @@
-import type { Comment, ServerEvent, User } from "@gaya/shared";
+import type { Comment } from "@gaya/shared";
+import type { ControlEvent, RoomState } from "../shared/types";
 
 /**
- * 操作窓の表示状態。コメントは新しい順 (seq の降順)、
- * ユーザーはスパチャ合計金額の多い順に並べて保持する。
- * 並び替えはここに寄せ、描画側は状態の順序をそのまま使う。
+ * 操作窓の表示状態。コメントは新しい順 (seq の降順) に保持し、
+ * 並び替えはここに寄せて、描画側は状態の順序をそのまま使う。
+ * `room` が null のあいだは、main からの最初の状態を待っている。
  */
 export type ControlState = Readonly<{
+  room: RoomState | null;
   comments: readonly Comment[];
-  users: readonly User[];
 }>;
 
-export const emptyControlState: ControlState = { comments: [], users: [] };
+export const initialControlState: ControlState = { room: null, comments: [] };
 
 const byNewest = (a: Comment, b: Comment): number => b.seq - a.seq;
 
-const byTotalDesc = (a: User, b: User): number =>
-  b.superchatTotal - a.superchatTotal || a.id.localeCompare(b.id);
-
-/** サーバーイベントを適用した新しい状態を返す (元の状態は変えない)。 */
-export const applyServerEvent = (state: ControlState, event: ServerEvent): ControlState => {
+/** main のイベントを適用した新しい状態を返す (元の状態は変えない)。 */
+export const applyControlEvent = (state: ControlState, event: ControlEvent): ControlState => {
   switch (event.type) {
-    case "snapshot":
-      return {
-        comments: [...event.comments].sort(byNewest),
-        users: [...event.users].sort(byTotalDesc),
-      };
+    case "state":
+      return { ...state, room: event.state };
+    case "history":
+      return { ...state, comments: [...event.comments].sort(byNewest) };
     case "comment": {
       const rest = state.comments.filter((c) => c.id !== event.comment.id);
       return { ...state, comments: [...rest, event.comment].sort(byNewest) };
     }
-    case "delete":
-      return { ...state, comments: state.comments.filter((c) => c.id !== event.id) };
-    case "user": {
-      const rest = state.users.filter((u) => u.id !== event.user.id);
-      return { ...state, users: [...rest, event.user].sort(byTotalDesc) };
-    }
-    default:
-      // 一覧に出さない種類 (リアクション等) と未知の種類は表示状態を変えない。
-      return state;
   }
+};
+
+export type UserTotal = Readonly<{ id: string; name: string; total: number }>;
+
+/** ユーザーごとのスパチャ合計。多い順で、同額なら ID 順。名前は一番新しいコメントのものを使う。 */
+export const userTotals = (comments: readonly Comment[]): readonly UserTotal[] => {
+  const byUser = new Map<string, { name: string; seq: number; total: number }>();
+  for (const comment of comments) {
+    const known = byUser.get(comment.user.id);
+    const newer = !known || comment.seq > known.seq;
+    byUser.set(comment.user.id, {
+      name: newer ? comment.user.name : (known?.name ?? comment.user.name),
+      seq: newer ? comment.seq : (known?.seq ?? comment.seq),
+      total: (known?.total ?? 0) + (comment.superchatAmount ?? 0),
+    });
+  }
+  return [...byUser]
+    .map(([id, { name, total }]) => ({ id, name, total }))
+    .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
 };

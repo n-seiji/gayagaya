@@ -1,20 +1,19 @@
-import type { User } from "@gaya/shared";
+import type { Comment } from "@gaya/shared";
 import { describe, expect, it } from "vitest";
-import {
-  applyMilestoneSnapshot,
-  applyMilestoneUser,
-  createMilestoneTrackingState,
-  crossedMilestone,
-} from "./milestones";
+import { applyMilestoneComment, baselineMilestoneState, crossedMilestone } from "./milestones";
 
-// 受け入れ条件は設計書 8.6 と 10.1 フェーズ 9 の値 (10,000 円ごと、厳密に超えたとき)
-// をそのまま使う。定数を import して期待値を組み立てない。
+// 受け入れ条件は設計書 8.6 の値 (10,000 円ごと、厳密に超えたとき) をそのまま使う。
+// 定数を import して期待値を組み立てない。
 
-const user = (id: string, superchatTotal: number): User => ({
+const comment = (id: string, superchatAmount: Comment["superchatAmount"]): Comment => ({
   id,
-  name: id,
-  email: `${id}@example.com`,
-  superchatTotal,
+  body: id,
+  direction: "rtl",
+  superchatAmount,
+  flowSpeed: "normal",
+  seq: 1,
+  createdAt: 0,
+  user: { id: "u", name: "u" },
 });
 
 describe("crossedMilestone の節目の判定", () => {
@@ -50,61 +49,44 @@ describe("crossedMilestone の節目の判定", () => {
 });
 
 describe("合計の追跡", () => {
-  it("snapshot では祝わず、合計を基準にする", () => {
-    const state = applyMilestoneSnapshot(createMilestoneTrackingState(), [
-      user("a", 15000),
-      user("b", 10000),
+  it("読み込んだ履歴の合計を基準にし、祝わない", () => {
+    const state = baselineMilestoneState([
+      comment("a", 10000),
+      comment("b", 500),
+      comment("c", null),
     ]);
-    expect(state.total).toBe(25000);
+    expect(state.total).toBe(10500);
   });
 
-  it("user イベントで全員の合計が節目を超えたときだけ祝う", () => {
-    const snapshot = applyMilestoneSnapshot(createMilestoneTrackingState(), [
-      user("a", 6000),
-      user("b", 3000),
-    ]);
-    // b の合計だけでは 10,000 円に届かないが、全員の合計は超える。
-    const crossed = applyMilestoneUser(snapshot, user("b", 8000));
-    expect(crossed.state.total).toBe(14000);
+  it("基準を超えて 10,000 円の節目をまたいだコメントで 1 回だけ祝う", () => {
+    const base = baselineMilestoneState([comment("a", 5000), comment("b", 1000)]);
+    const crossed = applyMilestoneComment(base, comment("c", 5000));
+    expect(crossed.state.total).toBe(11000);
     expect(crossed.milestone).toBe(10000);
 
-    const notCrossed = applyMilestoneUser(snapshot, user("b", 3999));
-    expect(notCrossed.state.total).toBe(9999);
-    expect(notCrossed.milestone).toBeNull();
+    const next = applyMilestoneComment(crossed.state, comment("d", 500));
+    expect(next.milestone).toBeNull();
+    expect(next.state.total).toBe(11500);
   });
 
-  it("同じ user イベントを繰り返しても同じ節目で出直さない", () => {
-    const snapshot = applyMilestoneSnapshot(createMilestoneTrackingState(), [user("a", 8000)]);
-    const first = applyMilestoneUser(snapshot, user("a", 11000));
-    expect(first.milestone).toBe(10000);
-    const repeated = applyMilestoneUser(first.state, user("a", 11000));
-    expect(repeated.milestone).toBeNull();
-    expect(repeated.state.total).toBe(11000);
+  it("基準がすでに節目を越えていても、その節目は祝わず、次の節目で祝う", () => {
+    const base = baselineMilestoneState([comment("a", 10000), comment("b", 5000)]);
+    expect(applyMilestoneComment(base, comment("c", 500)).milestone).toBeNull();
+    const toTwenty = applyMilestoneComment(base, comment("c", 10000));
+    expect(toTwenty.state.total).toBe(25000);
+    expect(toTwenty.milestone).toBe(20000);
   });
 
-  it("再接続相当の snapshot の後、同じ節目では祝わず、次の節目で祝う", () => {
-    const snapshot = applyMilestoneSnapshot(createMilestoneTrackingState(), [user("a", 8000)]);
-    const crossed = applyMilestoneUser(snapshot, user("a", 11000));
-    expect(crossed.milestone).toBe(10000);
-
-    // 再接続で同じ合計の snapshot が来ても祝わない。
-    const reconnected = applyMilestoneSnapshot(crossed.state, [user("a", 11000)]);
-    expect(reconnected.total).toBe(11000);
-
-    const sameMilestone = applyMilestoneUser(reconnected, user("a", 11500));
-    expect(sameMilestone.milestone).toBeNull();
-
-    const nextMilestone = applyMilestoneUser(sameMilestone.state, user("a", 20500));
-    expect(nextMilestone.state.total).toBe(20500);
-    expect(nextMilestone.milestone).toBe(20000);
+  it("通常のコメントは合計を変えず、祝わない", () => {
+    const base = baselineMilestoneState([comment("a", 5000)]);
+    const result = applyMilestoneComment(base, comment("b", null));
+    expect(result.state).toEqual(base);
+    expect(result.milestone).toBeNull();
   });
 
   it("入力の状態を変更しない", () => {
-    const initial = createMilestoneTrackingState();
-    const snapshot = applyMilestoneSnapshot(initial, [user("a", 8000)]);
-    expect(initial.total).toBe(0);
-    const crossed = applyMilestoneUser(snapshot, user("a", 11000));
-    expect(snapshot.total).toBe(8000);
-    expect(crossed.state.total).toBe(11000);
+    const base = baselineMilestoneState([comment("a", 5000)]);
+    applyMilestoneComment(base, comment("b", 5000));
+    expect(base.total).toBe(5000);
   });
 });

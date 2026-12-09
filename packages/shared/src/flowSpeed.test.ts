@@ -45,7 +45,7 @@ const validComment = {
   superchatAmount: null,
   seq: 1,
   createdAt: 1000,
-  user: { id: "u-1", name: "Aさん", email: "a@example.com" },
+  user: { id: "u-1", name: "Aさん" },
 };
 
 describe("速度のスキーマ", () => {

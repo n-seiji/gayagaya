@@ -1,24 +1,26 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { ConnectionStatus, GayaApi } from "./shared/types";
-import type { ServerEvent } from "@gaya/shared";
+import type { ControlEvent, GayaApi, OverlayEvent } from "./shared/types";
 
-// renderer に公開するのはこの API だけ。ホストトークンは renderer に戻さない。
+const subscribe =
+  <E>(channel: string) =>
+  (listener: (event: E) => void) => {
+    const handler = (_event: IpcRendererEvent, event: E) => listener(event);
+    ipcRenderer.on(channel, handler);
+    return () => ipcRenderer.off(channel, handler);
+  };
+
+// renderer に公開するのはこの API だけ。ホストの鍵は renderer に戻さない。
 const api: GayaApi = {
-  getConnectionSettings: () => ipcRenderer.invoke("gaya:getConnectionSettings"),
-  saveConnectionSettings: (update) => ipcRenderer.invoke("gaya:saveConnectionSettings", update),
+  ready: () => ipcRenderer.invoke("gaya:ready"),
+  createRoom: () => ipcRenderer.invoke("gaya:createRoom"),
+  endRoom: () => ipcRenderer.invoke("gaya:endRoom"),
   deleteComment: (id) => ipcRenderer.invoke("gaya:deleteComment", id),
+  copyJoinUrl: () => ipcRenderer.invoke("gaya:copyJoinUrl"),
+  exportComments: () => ipcRenderer.invoke("gaya:exportComments"),
   getOverlayVisible: () => ipcRenderer.invoke("gaya:getOverlayVisible"),
   setOverlayVisible: (visible) => ipcRenderer.invoke("gaya:setOverlayVisible", visible),
-  onServerEvent: (listener) => {
-    const handler = (_event: IpcRendererEvent, event: ServerEvent) => listener(event);
-    ipcRenderer.on("gaya:serverEvent", handler);
-    return () => ipcRenderer.off("gaya:serverEvent", handler);
-  },
-  onConnectionStatus: (listener) => {
-    const handler = (_event: IpcRendererEvent, status: ConnectionStatus) => listener(status);
-    ipcRenderer.on("gaya:connectionStatus", handler);
-    return () => ipcRenderer.off("gaya:connectionStatus", handler);
-  },
+  onControlEvent: subscribe<ControlEvent>("gaya:control"),
+  onOverlayEvent: subscribe<OverlayEvent>("gaya:overlay"),
 };
 
 contextBridge.exposeInMainWorld("gaya", api);

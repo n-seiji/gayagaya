@@ -1,28 +1,15 @@
-import { SUPERCHAT_TOTAL_MILESTONE_STEP_YEN, type User } from "@gaya/shared";
+import { SUPERCHAT_TOTAL_MILESTONE_STEP_YEN, type Comment } from "@gaya/shared";
 
-/**
- * 合計金額の追跡状態 (設計書 8.6)。
- * - `totalByUserId`: ユーザーごとのスパチャ合計 (`superchatTotal`)。
- * - `total`: 全員の合計。`totalByUserId` の合計と一致する。
- */
-export type MilestoneTrackingState = Readonly<{
-  totalByUserId: Readonly<Record<string, number>>;
-  total: number;
-}>;
+/** 合計金額の追跡状態 (設計書 8.6)。`total` は部屋の全員のスパチャ合計。 */
+export type MilestoneTrackingState = Readonly<{ total: number }>;
 
-/** `applyMilestoneUser` の出力。`milestone` は今回超えた節目。なければ `null`。 */
+/** `applyMilestoneComment` の出力。`milestone` は今回超えた節目。なければ `null`。 */
 export type MilestoneTrackingResult = Readonly<{
   state: MilestoneTrackingState;
   milestone: number | null;
 }>;
 
-export const createMilestoneTrackingState = (): MilestoneTrackingState => ({
-  totalByUserId: {},
-  total: 0,
-});
-
-const finiteOr = (value: number, fallback: number): number =>
-  Number.isFinite(value) ? value : fallback;
+const amountOf = (comment: Comment): number => comment.superchatAmount ?? 0;
 
 /**
  * 合計が節目をまたいだかどうかを求める (設計書 8.6)。
@@ -50,34 +37,21 @@ export const crossedMilestone = (
 };
 
 /**
- * `snapshot` を合計の基準にする (設計書 8.6)。節目は返さない。
- * 起動時・再接続時に同じお祝いを出さないため、基準だけを置き換える。
+ * 読み込んだ履歴の合計を基準にする。節目は返さない。
+ * 起動時や再接続後に、すでに越えた節目を祝い直さないための基準。
  */
-export const applyMilestoneSnapshot = (
-  _state: MilestoneTrackingState,
-  users: readonly User[],
-): MilestoneTrackingState => {
-  const totalByUserId: Record<string, number> = {};
-  for (const user of users) {
-    totalByUserId[user.id] = finiteOr(user.superchatTotal, 0);
-  }
-  const total = Object.values(totalByUserId).reduce<number>((sum, value) => sum + value, 0);
-  return { totalByUserId, total };
-};
+export const baselineMilestoneState = (history: readonly Comment[]): MilestoneTrackingState => ({
+  total: history.reduce((sum, comment) => sum + amountOf(comment), 0),
+});
 
-/**
- * `user` イベントを合計へ足し、節目をまたいだらその節目を返す (設計書 8.6)。
- * 入力の状態は変更しない。
- */
-export const applyMilestoneUser = (
+/** 今届いたコメントを合計へ足し、節目をまたいだらその節目を返す。入力の状態は変更しない。 */
+export const applyMilestoneComment = (
   state: MilestoneTrackingState,
-  user: User,
+  comment: Comment,
 ): MilestoneTrackingResult => {
-  const nextUserTotal = finiteOr(user.superchatTotal, 0);
-  const totalByUserId = { ...state.totalByUserId, [user.id]: nextUserTotal };
-  const total = finiteOr(state.total, 0) - (state.totalByUserId[user.id] ?? 0) + nextUserTotal;
+  const total = state.total + amountOf(comment);
   return {
-    state: { totalByUserId, total },
+    state: { total },
     milestone: crossedMilestone(state.total, total, SUPERCHAT_TOTAL_MILESTONE_STEP_YEN),
   };
 };

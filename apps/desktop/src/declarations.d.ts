@@ -9,6 +9,9 @@ declare const CONTROL_WINDOW_VITE_NAME: string;
 declare const OVERLAY_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const OVERLAY_WINDOW_VITE_NAME: string;
 
+// ビルド時に vite.main.config.mts が埋め込む接続先 (main プロセスだけで使う)。
+declare const GAYA_SERVER_URL: string;
+
 interface Window {
   gaya: import("./shared/types").GayaApi;
 }

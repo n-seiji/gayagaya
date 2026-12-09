@@ -1,0 +1,247 @@
+import path from "node:path";
+import type { Comment, ServerEvent } from "@gaya/shared";
+import type { ControlEvent, OverlayEvent, RoomSession, RoomState } from "../shared/types";
+import { ackSeq, openCommentLog, type CommentLog } from "./commentLog";
+import { HostConnection } from "./connection";
+import { createRoomOnServer } from "./roomApi";
+import { initialRoomState, reduceRoom, roomOf, type RoomEvent } from "./roomState";
+import type { RoomStore } from "./roomStore";
+import type { ServerUrlResolution } from "./serverUrl";
+import { UserFacingError } from "./userFacingError";
+
+const CREATE_FAILED_MESSAGE =
+  "ルームを作れませんでした。サーバーに接続できるか確かめて、もう一度お試しください";
+const LOAD_FAILED_MESSAGE = "保存されたルームを読み込めませんでした。新しいルームを作ってください";
+const WRITE_FAILED_MESSAGE =
+  "コメントをこの Mac に保存できませんでした。空き容量を確かめて、アプリを開き直してください";
+const SOCKET_EVENT = {
+  connecting: "socket-connecting",
+  connected: "socket-open",
+  disconnected: "socket-closed",
+} as const;
+/** setTimeout が受け付ける最大の待ち時間。ルームの寿命 (24 時間) よりずっと長い。 */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+export type RoomControllerDeps = Readonly<{
+  server: ServerUrlResolution;
+  roomsDir: string;
+  store: RoomStore;
+  emitControl: (event: ControlEvent) => void;
+  emitOverlay: (event: OverlayEvent) => void;
+}>;
+
+/**
+ * ルームの状態・コメントの記録・サーバーとの接続をひとまとめに持つ、main プロセスの唯一の持ち主。
+ * renderer は表示するだけで、鍵にも通信にも触れない。
+ */
+export class RoomController {
+  private state: RoomState = initialRoomState;
+  private hostKey: string | undefined;
+  private log: CommentLog | undefined;
+  private lastAcked = 0;
+  private ingestQueue: Promise<void> = Promise.resolve();
+  private expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly connection: HostConnection;
+
+  constructor(private readonly deps: RoomControllerDeps) {
+    this.connection = new HostConnection({
+      onEvent: (event) => this.handleServerEvent(event),
+      onStatus: (status) => {
+        if (status === "connecting") this.lastAcked = 0;
+        this.dispatch({ type: SOCKET_EVENT[status] });
+      },
+      onUnauthorized: () => this.dispatch({ type: "unauthorized" }),
+      onGone: () => this.dispatch({ type: "gone" }),
+    });
+  }
+
+  /** 窓が読み込み終わったときに、今の状態を送り直すためのイベント。 */
+  initialControlEvents(): readonly ControlEvent[] {
+    return [
+      { type: "state", state: this.state },
+      { type: "history", comments: this.log?.comments() ?? [] },
+    ];
+  }
+
+  initialOverlayEvents(): readonly OverlayEvent[] {
+    return [{ type: "history", comments: this.log?.comments() ?? [] }];
+  }
+
+  /** 起動時に 1 回。保存されたルームがあれば、期限内なら再接続する。 */
+  async start(): Promise<void> {
+    if (!this.deps.server.ok) {
+      this.dispatch({ type: "config-invalid", message: this.deps.server.message });
+      return;
+    }
+    let stored;
+    try {
+      stored = await this.deps.store.load();
+    } catch (error) {
+      console.error(error);
+      this.dispatch({ type: "storage-failed", message: userMessage(error, LOAD_FAILED_MESSAGE) });
+      return;
+    }
+    if (!stored) return;
+    this.hostKey = stored.hostKey;
+    this.dispatch({ type: "restore", room: stored.room, now: Date.now() });
+    await this.attachRoom(stored.room);
+    if (this.isConnecting()) this.connect(stored.room);
+  }
+
+  async createRoom(): Promise<void> {
+    if (!this.deps.server.ok) return;
+    this.dispatch({ type: "create-requested" });
+    if (this.state.kind !== "creating") return;
+    try {
+      if (!(await this.deps.store.canPersist())) {
+        throw new UserFacingError(
+          "この環境では OS の暗号化が使えないため、ルームの鍵を保存できません",
+        );
+      }
+      const created = await createRoomOnServer(this.deps.server.origin);
+      const room: RoomSession = {
+        roomId: created.roomId,
+        joinUrl: created.joinUrl,
+        expiresAt: created.expiresAt,
+      };
+      await this.deps.store.save({ room, hostKey: created.hostKey });
+      this.hostKey = created.hostKey;
+      await this.attachRoom(room);
+      this.dispatch({ type: "created", room });
+      if (this.isConnecting()) this.connect(room);
+    } catch (error) {
+      console.error(error);
+      this.dispatch({ type: "create-failed", message: userMessage(error, CREATE_FAILED_MESSAGE) });
+    }
+  }
+
+  /** 今のルームを手元から外す。サーバーのコピーは期限で消える。コメントの記録は残す。 */
+  async endRoom(): Promise<void> {
+    this.connection.stop();
+    await this.deps.store.clear();
+    this.detachRoom();
+    this.dispatch({ type: "end" });
+    this.broadcastHistory();
+  }
+
+  async deleteComment(id: string): Promise<void> {
+    await this.log?.remove(id);
+    this.broadcastHistory();
+  }
+
+  joinUrl(): string | null {
+    return roomOf(this.state)?.joinUrl ?? null;
+  }
+
+  /** 書き出す内容の元。ルームが無ければ null。 */
+  exportSource(): Readonly<{ room: RoomSession; comments: readonly Comment[] }> | null {
+    const room = roomOf(this.state);
+    return room && this.log ? { room, comments: this.log.comments() } : null;
+  }
+
+  stop(): void {
+    this.connection.stop();
+    clearTimeout(this.expiryTimer);
+  }
+
+  /** dispatch のあとに状態を見直すための入口 (型の絞り込みが古いまま残らないようにする)。 */
+  private isConnecting(): boolean {
+    return this.state.kind === "connecting";
+  }
+
+  private connect(room: RoomSession): void {
+    if (!this.deps.server.ok || this.hostKey === undefined) return;
+    this.connection.start({
+      serverUrl: this.deps.server.origin,
+      roomId: room.roomId,
+      hostKey: this.hostKey,
+    });
+  }
+
+  private dispatch(event: RoomEvent): void {
+    const next = reduceRoom(this.state, event);
+    if (next === this.state) return;
+    this.state = next;
+    // つなぎ直す見込みのない状態では、接続も期限の見張りも止める。
+    if (next.kind !== "connecting" && next.kind !== "connected" && next.kind !== "disconnected") {
+      this.connection.stop();
+      clearTimeout(this.expiryTimer);
+    }
+    this.deps.emitControl({ type: "state", state: next });
+  }
+
+  private async attachRoom(room: RoomSession): Promise<void> {
+    try {
+      this.log = await openCommentLog(path.join(this.deps.roomsDir, `${room.roomId}.ndjson`));
+    } catch (error) {
+      console.error(error);
+      this.dispatch({ type: "storage-failed", message: WRITE_FAILED_MESSAGE });
+      return;
+    }
+    this.lastAcked = 0;
+    this.broadcastHistory();
+    this.watchExpiry(room);
+  }
+
+  private detachRoom(): void {
+    clearTimeout(this.expiryTimer);
+    this.log = undefined;
+    this.hostKey = undefined;
+  }
+
+  private watchExpiry(room: RoomSession): void {
+    clearTimeout(this.expiryTimer);
+    const wait = Math.min(Math.max(room.expiresAt - Date.now(), 0), MAX_TIMER_MS);
+    this.expiryTimer = setTimeout(() => this.dispatch({ type: "tick", now: Date.now() }), wait);
+  }
+
+  private broadcastHistory(): void {
+    const comments = this.log?.comments() ?? [];
+    this.deps.emitControl({ type: "history", comments });
+    this.deps.emitOverlay({ type: "history", comments });
+  }
+
+  private handleServerEvent(event: ServerEvent): void {
+    if (event.type === "reaction") {
+      this.deps.emitOverlay({ type: "reaction", counts: event.counts });
+      return;
+    }
+    const isSnapshot = event.type === "snapshot";
+    const delivered = isSnapshot ? event.comments : [event.comment];
+    // 届いた順に 1 件ずつ保存して ack する (ack は保存が終わってから送るため)。
+    this.ingestQueue = this.ingestQueue.then(() => this.ingest(delivered, isSnapshot));
+  }
+
+  private async ingest(delivered: readonly Comment[], isSnapshot: boolean): Promise<void> {
+    const log = this.log;
+    if (!log) return;
+    let added: readonly Comment[];
+    try {
+      added = await log.append(delivered);
+    } catch (error) {
+      console.error(error);
+      this.dispatch({ type: "storage-failed", message: WRITE_FAILED_MESSAGE });
+      return;
+    }
+    if (this.log !== log) return;
+    this.announce(added, isSnapshot);
+    const seq = ackSeq(delivered, this.lastAcked);
+    if (seq !== null && this.connection.send({ type: "ack", seq })) this.lastAcked = seq;
+  }
+
+  /** 今届いたコメントだけを流す。接続していなかった間のバックログ (snapshot) は流さず、一覧だけに足す。 */
+  private announce(added: readonly Comment[], isSnapshot: boolean): void {
+    if (added.length === 0) return;
+    if (isSnapshot) {
+      this.broadcastHistory();
+      return;
+    }
+    for (const comment of added) {
+      this.deps.emitControl({ type: "comment", comment });
+      this.deps.emitOverlay({ type: "comment", comment });
+    }
+  }
+}
+
+const userMessage = (error: unknown, fallback: string): string =>
+  error instanceof UserFacingError ? error.message : fallback;

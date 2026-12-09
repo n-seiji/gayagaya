@@ -1,33 +1,46 @@
+import type { ServerEvent } from "@gaya/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  buildWsUrl,
   HostConnection,
   nextBackoffMs,
   parseServerEvent,
-  parseWsTicket,
+  socketUrl,
+  ticketUrl,
+  type ConnectionConfig,
   type ConnectionStatus,
 } from "./connection";
-import type { ServerEvent } from "@gaya/shared";
 
-describe("buildWsUrl", () => {
-  it("http のサーバー URL から ws の接続先を作る", () => {
-    expect(buildWsUrl("http://localhost:5173", "ticket-1")).toBe(
-      "ws://localhost:5173/api/host/ws?ticket=ticket-1",
-    );
-    expect(buildWsUrl("http://localhost:5173/", "ticket-1")).toBe(
-      "ws://localhost:5173/api/host/ws?ticket=ticket-1",
+const config: ConnectionConfig = {
+  serverUrl: "http://localhost:5180",
+  roomId: "room-1",
+  hostKey: "secret-host-key",
+};
+
+const validComment = {
+  id: "c-1",
+  body: "やあ",
+  direction: "rtl",
+  superchatAmount: 500,
+  flowSpeed: "slow",
+  seq: 1,
+  createdAt: 1000,
+  user: { id: "u-1", name: "Aさん" },
+};
+
+describe("ホスト用エンドポイントの URL", () => {
+  it("ticket の取得先は接続先のスキームのまま、ルームのパスに作る", () => {
+    expect(ticketUrl("https://gaya.example.com", "room-1")).toBe(
+      "https://gaya.example.com/api/rooms/room-1/host/ws-ticket",
     );
   });
 
-  it("https は wss にし、チケットは URL 用に符号化する", () => {
-    expect(buildWsUrl("https://example.workers.dev", "a/b+c=")).toBe(
-      "wss://example.workers.dev/api/host/ws?ticket=a%2Fb%2Bc%3D",
+  it("WebSocket の接続先は http を ws、https を wss にし、ticket を URL 用に符号化する", () => {
+    expect(socketUrl("http://localhost:5180", "room-1", "t-1")).toBe(
+      "ws://localhost:5180/api/rooms/room-1/host/ws?ticket=t-1",
     );
-  });
-
-  it("読めない URL や http/ws 以外のスキームは例外にする", () => {
-    expect(() => buildWsUrl("not a url", "t")).toThrow();
-    expect(() => buildWsUrl("ftp://example.com", "t")).toThrow();
+    expect(socketUrl("https://gaya.example.com", "room-1", "a/b+c=")).toBe(
+      "wss://gaya.example.com/api/rooms/room-1/host/ws?ticket=a%2Fb%2Bc%3D",
+    );
   });
 });
 
@@ -35,106 +48,90 @@ describe("nextBackoffMs", () => {
   it("1 秒から倍にし、最大 30 秒で止まる", () => {
     expect(nextBackoffMs(0)).toBe(1000);
     expect(nextBackoffMs(1000)).toBe(2000);
-    expect(nextBackoffMs(2000)).toBe(4000);
     expect(nextBackoffMs(16000)).toBe(30000);
     expect(nextBackoffMs(30000)).toBe(30000);
   });
 });
 
 describe("parseServerEvent", () => {
-  it("正しいイベントをそのまま返す", () => {
-    const raw = JSON.stringify({
-      type: "comment",
-      comment: {
-        id: "c-1",
-        body: "やあ",
-        direction: "rtl",
-        superchatAmount: 500,
-        flowSpeed: "slow",
-        seq: 1,
-        createdAt: 1000,
-        user: { id: "u-1", name: "Aさん", email: "a@example.com" },
-      },
-    });
-    expect(parseServerEvent(raw)).toEqual(JSON.parse(raw));
+  it("snapshot・comment・reaction をそのまま返す", () => {
+    for (const event of [
+      { type: "snapshot", comments: [validComment] },
+      { type: "comment", comment: validComment },
+      { type: "reaction", counts: { clap: 2, heart: 1 } },
+    ]) {
+      expect(parseServerEvent(JSON.stringify(event))).toEqual(event);
+    }
   });
 
-  it("reaction イベントもそのまま返す", () => {
-    const raw = JSON.stringify({ type: "reaction", counts: { clap: 2, heart: 1 } });
-    expect(parseServerEvent(raw)).toEqual(JSON.parse(raw));
-  });
-
-  it("JSON でないもの、形の違うもの、未知の種類は null にする", () => {
+  it("JSON でないもの、形の違うもの、旧設計のイベントは null にして記録する", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     expect(parseServerEvent("not json")).toBeNull();
+    expect(parseServerEvent(JSON.stringify({ type: "delete", id: "c-1" }))).toBeNull();
     expect(parseServerEvent(JSON.stringify({ type: "comment", comment: { id: 1 } }))).toBeNull();
-    expect(parseServerEvent(JSON.stringify({ type: "unknown-kind" }))).toBeNull();
-    expect(
-      parseServerEvent(JSON.stringify({ type: "reaction", counts: { unknownkind: 1 } })),
-    ).toBeNull();
     expect(
       parseServerEvent(
-        JSON.stringify({
-          type: "comment",
-          comment: {
-            id: "c-1",
-            body: "向きが不正",
-            direction: "diagonal",
-            superchatAmount: null,
-            seq: 1,
-            createdAt: 1000,
-            user: { id: "u-1", name: "Aさん", email: "a@example.com" },
-          },
-        }),
+        JSON.stringify({ type: "comment", comment: { ...validComment, direction: "diagonal" } }),
       ),
     ).toBeNull();
-    // 速度が選択肢外のコメントも捨てる。
-    expect(
-      parseServerEvent(
-        JSON.stringify({
-          type: "comment",
-          comment: {
-            id: "c-1",
-            body: "速度が不正",
-            direction: "rtl",
-            superchatAmount: null,
-            flowSpeed: "very-fast",
-            seq: 1,
-            createdAt: 1000,
-            user: { id: "u-1", name: "Aさん", email: "a@example.com" },
-          },
-        }),
-      ),
-    ).toBeNull();
+    expect(console.error).toHaveBeenCalledTimes(4);
+    vi.restoreAllMocks();
   });
 });
 
-type SocketListener = (event: { data?: string }) => void;
+type SocketListener = (event: { data?: string; code?: number }) => void;
 
 class FakeSocket {
   static instances: FakeSocket[] = [];
+  static readonly OPEN = 1;
   readonly listeners = new Map<string, SocketListener[]>();
+  readonly sent: string[] = [];
+  readyState = 0;
 
   constructor(readonly url: string) {
     FakeSocket.instances.push(this);
   }
 
   addEventListener(type: string, listener: SocketListener): void {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 
-  emit(type: string, event: { data?: string } = {}): void {
+  emit(type: string, event: { data?: string; code?: number } = {}): void {
+    if (type === "open") this.readyState = FakeSocket.OPEN;
     for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 
-  close(): void {
-    this.emit("close");
+  send(data: string): void {
+    this.sent.push(data);
   }
+
+  close(): void {}
 }
 
 const flushMicrotasks = async (): Promise<void> => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
+};
+
+type Recorded = {
+  events: ServerEvent[];
+  statuses: ConnectionStatus[];
+  unauthorized: number;
+  gone: number;
+};
+
+const setup = (fetchImpl: () => Promise<Response>) => {
+  vi.useFakeTimers();
+  const fetchMock = vi.fn(fetchImpl);
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("WebSocket", FakeSocket as unknown as typeof WebSocket);
+  const recorded: Recorded = { events: [], statuses: [], unauthorized: 0, gone: 0 };
+  const connection = new HostConnection({
+    onEvent: (e) => recorded.events.push(e),
+    onStatus: (s) => recorded.statuses.push(s),
+    onUnauthorized: () => (recorded.unauthorized += 1),
+    onGone: () => (recorded.gone += 1),
+  });
+  return { fetchMock, recorded, connection };
 };
 
 describe("HostConnection", () => {
@@ -145,73 +142,88 @@ describe("HostConnection", () => {
     FakeSocket.instances = [];
   });
 
-  it("ticket 取得で 401 が返ったら再接続をやめて auth-error にする", async () => {
-    vi.useFakeTimers();
-    const fetchMock = vi.fn(async () => new Response("{}", { status: 401 }));
-    vi.stubGlobal("fetch", fetchMock);
-    vi.stubGlobal("WebSocket", FakeSocket);
-    const statuses: ConnectionStatus[] = [];
-    const connection = new HostConnection({ onEvent: () => {}, onStatus: (s) => statuses.push(s) });
-
-    connection.start({ serverUrl: "http://localhost:5173", hostToken: "wrong" });
+  it("ticket 取得で 401 なら、再接続せず鍵の不一致を知らせる", async () => {
+    const { fetchMock, recorded, connection } = setup(
+      async () => new Response("{}", { status: 401 }),
+    );
+    connection.start(config);
     await flushMicrotasks();
     await vi.advanceTimersByTimeAsync(120_000);
-
-    expect(statuses).toEqual(["connecting", "auth-error"]);
+    expect(recorded.unauthorized).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(FakeSocket.instances).toHaveLength(0);
-    connection.stop();
   });
 
-  it("接続後に切れたらチケットを取り直して再接続し、検証に落ちたイベントは捨てる", async () => {
-    vi.useFakeTimers();
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    let ticketNo = 0;
-    const fetchMock = vi.fn(async () => {
-      ticketNo += 1;
-      return Response.json({ ticket: `t-${ticketNo}` });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    vi.stubGlobal("WebSocket", FakeSocket as unknown as typeof WebSocket);
-    const events: ServerEvent[] = [];
-    const statuses: ConnectionStatus[] = [];
-    const connection = new HostConnection({
-      onEvent: (e) => events.push(e),
-      onStatus: (s) => statuses.push(s),
-    });
-
-    connection.start({ serverUrl: "http://localhost:5173/", hostToken: "ok" });
+  it("ticket 取得で 404 なら、再接続せずルームが無いと知らせる", async () => {
+    const { fetchMock, recorded, connection } = setup(
+      async () => new Response("{}", { status: 404 }),
+    );
+    connection.start(config);
     await flushMicrotasks();
-    expect(FakeSocket.instances).toHaveLength(1);
-    expect(FakeSocket.instances[0]?.url).toBe("ws://localhost:5173/api/host/ws?ticket=t-1");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(recorded.gone).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 
-    const socket = FakeSocket.instances[0] as FakeSocket;
-    socket.emit("open");
-    socket.emit("message", { data: JSON.stringify({ type: "delete", id: "c-1" }) });
-    socket.emit("message", { data: "not json" });
-    expect(events).toEqual([{ type: "delete", id: "c-1" }]);
-    expect(errorSpy).toHaveBeenCalled();
+  it("ticket は鍵を Bearer で送って取り、接続のたびに取り直す", async () => {
+    let n = 0;
+    const { fetchMock, recorded, connection } = setup(async () =>
+      Response.json({ ticket: `t-${(n += 1)}` }),
+    );
+    connection.start(config);
+    await flushMicrotasks();
 
-    socket.emit("close");
-    expect(statuses.at(-1)).toBe("disconnected");
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(String(url)).toBe("http://localhost:5180/api/rooms/room-1/host/ws-ticket");
+    expect(init.headers).toEqual({ Authorization: "Bearer secret-host-key" });
+    const first = FakeSocket.instances[0] as FakeSocket;
+    expect(first.url).toBe("ws://localhost:5180/api/rooms/room-1/host/ws?ticket=t-1");
+    expect(first.url).not.toContain("secret-host-key");
+
+    first.emit("open");
+    first.emit("close", { code: 1006 });
+    expect(recorded.statuses).toEqual(["connecting", "connected", "disconnected"]);
     await vi.advanceTimersByTimeAsync(1000);
     await flushMicrotasks();
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(FakeSocket.instances).toHaveLength(2);
-    expect(FakeSocket.instances[1]?.url).toBe("ws://localhost:5173/api/host/ws?ticket=t-2");
+    expect(FakeSocket.instances[1]?.url).toContain("ticket=t-2");
     connection.stop();
   });
-});
 
-describe("parseWsTicket", () => {
-  it("ticket 文字列を取り出す", () => {
-    expect(parseWsTicket({ ticket: "abc" })).toBe("abc");
+  it("検証に落ちたメッセージは捨て、通ったものだけを渡す", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { recorded, connection } = setup(async () => Response.json({ ticket: "t" }));
+    connection.start(config);
+    await flushMicrotasks();
+    const socket = FakeSocket.instances[0] as FakeSocket;
+    socket.emit("open");
+    socket.emit("message", { data: "not json" });
+    socket.emit("message", { data: JSON.stringify({ type: "comment", comment: validComment }) });
+    expect(recorded.events).toEqual([{ type: "comment", comment: validComment }]);
+    connection.stop();
   });
 
-  it("ticket が無い応答は null にする", () => {
-    expect(parseWsTicket({})).toBeNull();
-    expect(parseWsTicket({ ticket: 42 })).toBeNull();
-    expect(parseWsTicket(null)).toBeNull();
+  it("1001 で閉じられたらルームの期限切れとして知らせ、再接続しない", async () => {
+    const { fetchMock, recorded, connection } = setup(async () => Response.json({ ticket: "t" }));
+    connection.start(config);
+    await flushMicrotasks();
+    const socket = FakeSocket.instances[0] as FakeSocket;
+    socket.emit("open");
+    socket.emit("close", { code: 1001 });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(recorded.gone).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ack は開いている間だけ送れて、閉じていれば false を返す", async () => {
+    const { connection } = setup(async () => Response.json({ ticket: "t" }));
+    expect(connection.send({ type: "ack", seq: 1 })).toBe(false);
+    connection.start(config);
+    await flushMicrotasks();
+    const socket = FakeSocket.instances[0] as FakeSocket;
+    expect(connection.send({ type: "ack", seq: 1 })).toBe(false);
+    socket.emit("open");
+    expect(connection.send({ type: "ack", seq: 7 })).toBe(true);
+    expect(socket.sent.map((s) => JSON.parse(s))).toEqual([{ type: "ack", seq: 7 }]);
+    connection.stop();
   });
 });

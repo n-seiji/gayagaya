@@ -1,28 +1,26 @@
-import { app, BrowserWindow, ipcMain } from "electron";
-import { deleteHostComment, HostConnection } from "./main/connection";
-import { getConnectionConfig, getConnectionSettings, saveConnectionSettings } from "./main/secrets";
+import path from "node:path";
+import { app, BrowserWindow, clipboard, dialog, ipcMain } from "electron";
+import { buildExportPayload, exportFileName, writeExport } from "./main/exportRoom";
+import { RoomController } from "./main/roomController";
+import { createRoomStore } from "./main/roomStore";
+import { resolveServerUrl } from "./main/serverUrl";
 import { createControlWindow, createOverlayWindow } from "./main/windows";
-import type { ConnectionSettingsUpdate } from "./shared/types";
+import type { ExportResult } from "./shared/types";
 
 let controlWindow: BrowserWindow | undefined;
 let overlayWindow: BrowserWindow | undefined;
 let overlayVisible = true;
 
-const connection = new HostConnection({
-  onEvent: (event) => {
-    // リアクションはオーバーレイ窓だけに送る (一覧には出さない。設計書 4.5)。
-    if (event.type === "reaction") {
-      overlayWindow?.webContents.send("gaya:serverEvent", event);
-      return;
-    }
-    controlWindow?.webContents.send("gaya:serverEvent", event);
-    // オーバーレイ窓へ流すコメントは新しい投稿だけ (設計書 6.3)。
-    // snapshot と user は合計の基準と節目の判定にだけ使う (設計書 8.6)。
-    if (event.type === "comment" || event.type === "snapshot" || event.type === "user") {
-      overlayWindow?.webContents.send("gaya:serverEvent", event);
-    }
-  },
-  onStatus: (status) => controlWindow?.webContents.send("gaya:connectionStatus", status),
+const sendTo = (win: BrowserWindow | undefined, channel: string, payload: unknown): void => {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+};
+
+const controller = new RoomController({
+  server: resolveServerUrl({ packaged: app.isPackaged, configured: GAYA_SERVER_URL }),
+  roomsDir: path.join(app.getPath("userData"), "rooms"),
+  store: createRoomStore(path.join(app.getPath("userData"), "room.json")),
+  emitControl: (event) => sendTo(controlWindow, "gaya:control", event),
+  emitOverlay: (event) => sendTo(overlayWindow, "gaya:overlay", event),
 });
 
 /** オーバーレイ窓の表示・非表示を切り替える。結果の表示状態を返す。 */
@@ -35,41 +33,45 @@ const setOverlayVisible = (visible: boolean): boolean => {
   return overlayVisible;
 };
 
-/** 保存済み設定で接続する。サーバー URL かトークンが無ければ何もしない。 */
-const connectIfConfigured = async (): Promise<void> => {
-  const config = await getConnectionConfig();
-  if (config.serverUrl && config.hostToken) connection.start(config);
+/** 保存先を選ばせて、ルームのコメントを JSON で書き出す。 */
+const exportComments = async (): Promise<ExportResult> => {
+  const source = controller.exportSource();
+  if (!source) throw new Error("書き出すルームがありません");
+  const now = new Date();
+  const options = {
+    defaultPath: path.join(app.getPath("documents"), exportFileName(source.room.roomId, now)),
+    filters: [{ name: "JSON", extensions: ["json"] }],
+  };
+  const picked = controlWindow
+    ? await dialog.showSaveDialog(controlWindow, options)
+    : await dialog.showSaveDialog(options);
+  if (picked.canceled || !picked.filePath) return { status: "cancelled" };
+  await writeExport(picked.filePath, buildExportPayload(source.room, source.comments, now));
+  return { status: "saved", path: picked.filePath };
 };
 
-/** renderer からの接続設定の保存を受けて、接続し直す。 */
-const saveAndReconnect = async (update: ConnectionSettingsUpdate) => {
-  const view = await saveConnectionSettings({
-    serverUrl: String(update.serverUrl ?? ""),
-    hostToken: update.hostToken === undefined ? undefined : String(update.hostToken),
-  });
-  await connectIfConfigured();
-  return view;
-};
-
+ipcMain.handle("gaya:createRoom", () => controller.createRoom());
+ipcMain.handle("gaya:endRoom", () => controller.endRoom());
+ipcMain.handle("gaya:deleteComment", (_event, id: unknown) => controller.deleteComment(String(id)));
+ipcMain.handle("gaya:copyJoinUrl", () => {
+  const url = controller.joinUrl();
+  if (url) clipboard.writeText(url);
+});
+ipcMain.handle("gaya:exportComments", exportComments);
+// 窓の読み込み完了を待つ push は renderer の購読開始より早いことがあるので、
+// renderer が購読してから「今の状態をください」と頼む形にする。
+ipcMain.handle("gaya:ready", (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win === controlWindow) {
+    for (const initial of controller.initialControlEvents()) sendTo(win, "gaya:control", initial);
+  } else if (win === overlayWindow) {
+    for (const initial of controller.initialOverlayEvents()) sendTo(win, "gaya:overlay", initial);
+  }
+});
 ipcMain.handle("gaya:getOverlayVisible", () => overlayVisible);
-ipcMain.handle("gaya:setOverlayVisible", (_event, visible: boolean) =>
+ipcMain.handle("gaya:setOverlayVisible", (_event, visible: unknown) =>
   setOverlayVisible(Boolean(visible)),
 );
-ipcMain.handle("gaya:getConnectionSettings", () => getConnectionSettings());
-ipcMain.handle("gaya:saveConnectionSettings", (_event, update: ConnectionSettingsUpdate) =>
-  saveAndReconnect(update),
-);
-// 削除は main 経由で Bearer 付きで呼ぶ。トークンは renderer に渡さない (設計書 8.1)。
-ipcMain.handle("gaya:deleteComment", async (_event, id: string) => {
-  const config = await getConnectionConfig();
-  if (!config.serverUrl || !config.hostToken) throw new Error("接続設定が保存されていません");
-  const status = await deleteHostComment(config, String(id));
-  if (status === 401) {
-    connection.stopForAuthError();
-    throw new Error("トークンが違います");
-  }
-  if (status < 200 || status >= 300) throw new Error(`削除に失敗しました: HTTP ${status}`);
-});
 
 const openOverlayWindow = (): void => {
   overlayWindow = createOverlayWindow();
@@ -78,26 +80,22 @@ const openOverlayWindow = (): void => {
 
 const openControlWindow = (): void => {
   controlWindow = createControlWindow();
-  const win = controlWindow;
-  win.webContents.once("did-finish-load", () => {
-    if (!win.isDestroyed())
-      win.webContents.send("gaya:connectionStatus", connection.currentStatus());
-  });
 };
 
 app.whenReady().then(() => {
   openControlWindow();
   openOverlayWindow();
-  void connectIfConfigured();
+  void controller.start();
 
   app.on("activate", () => {
     if (!controlWindow || controlWindow.isDestroyed()) openControlWindow();
+    if (!overlayWindow || overlayWindow.isDestroyed()) openOverlayWindow();
   });
 });
 
+// mac では窓を閉じてもアプリは残り、コメントの受け取りと保存を続ける (止めるのは終了のとき)。
 app.on("window-all-closed", () => {
-  connection.stop();
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => connection.stop());
+app.on("before-quit", () => controller.stop());
