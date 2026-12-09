@@ -15,8 +15,8 @@ export const SNAPSHOT_COMMENT_LIMIT = 200;
  */
 export const FLOW_SPEEDS = {
   slow: { label: "🐢 亀", durationMs: 9000 },
-  normal: { label: "🐎 馬", durationMs: 6000 },
-  fast: { label: "🐇 うさぎ", durationMs: 4000 },
+  normal: { label: "🐇 うさぎ", durationMs: 6000 },
+  fast: { label: "🐆 豹", durationMs: 4000 },
 } as const;
 
 /** 投稿ページで選ぶコメントの流れる速度。 */

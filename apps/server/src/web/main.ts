@@ -17,15 +17,17 @@ import {
 } from "@nico-dou/shared";
 import "./style.css";
 
+// 八卦 (はっけ) の卦と自然名を借りる。記号は 3 本の線の組み合わせで、
+// 方角の対応は伝統的な後天八卦の並び (画面では東が右、南が下)。
 const DIRECTION_LABELS: Readonly<Record<Direction, string>> = {
-  rtl: "夕暮れ",
-  ltr: "夜明け",
-  ttb: "滝",
-  btt: "泡",
-  "tl-br": "流れ星",
-  "tr-bl": "木の葉",
-  "bl-tr": "花火",
-  "br-tl": "鳩",
+  rtl: "☱ 沢",
+  ltr: "☳ 雷",
+  ttb: "☲ 火",
+  btt: "☵ 水",
+  "tl-br": "☴ 風",
+  "tr-bl": "☷ 地",
+  "bl-tr": "☶ 山",
+  "br-tl": "☰ 天",
 };
 
 type Me = Readonly<{ name: string; email: string; superchatTotal: number }>;
@@ -161,37 +163,17 @@ const renderLogin = (errorText = ""): void => {
 const renderPosting = (me: Me): void => {
   const container = element("div", "app");
 
-  // 投稿のカード。本文、残り文字数、エラー、送信ボタンをまとめる。
-  const form = element("form", "card post-card");
-
-  const bodyLabel = element("label", "field-label", "コメント");
-  bodyLabel.htmlFor = "comment-body";
-  const bodyInput = element("textarea", "comment-body");
-  bodyInput.id = "comment-body";
-  bodyInput.maxLength = MAX_COMMENT_BODY_CHARS;
-  bodyInput.placeholder = "コメントを入力";
-  const counter = element("span", "counter");
-  const updateCounter = (): void => {
-    const remaining = MAX_COMMENT_BODY_CHARS - codePointLength(bodyInput.value);
-    counter.textContent = `あと ${remaining} 文字`;
-  };
-  bodyInput.addEventListener("input", updateCounter);
-  updateCounter();
-
-  const errorEl = element("p", "error");
-  errorEl.setAttribute("role", "alert");
-
-  const submitButton = element("button", "submit-button", "送信");
-  submitButton.type = "submit";
-
-  form.appendChild(bodyLabel);
-  form.appendChild(bodyInput);
-  form.appendChild(counter);
-  form.appendChild(errorEl);
-  form.appendChild(submitButton);
+  // 上部のバー。誰としてログインしているかと、ログアウトを置く。
+  const topBar = element("header", "top-bar");
+  topBar.appendChild(element("span", "top-user", `${me.name} さん`));
+  const logoutButton = element("button", "logout-button", "ログアウト");
+  logoutButton.type = "button";
+  topBar.appendChild(logoutButton);
 
   // 設定のカード。向きと速度は投稿ごとに保ち、前回の値を localStorage から読む (設計書 4.4、7)。
   const settings = element("section", "card settings-card");
+  settings.appendChild(element("h2", "card-title", "流れの設定"));
+  settings.appendChild(element("p", "card-note", "向きと速度は次回も引き継がれます"));
   const directionGroup = chipGroup<Direction>(
     "向き",
     DIRECTIONS.map((direction) => ({ value: direction, label: DIRECTION_LABELS[direction] })),
@@ -207,6 +189,27 @@ const renderPosting = (me: Me): void => {
     loadFlowSpeed(),
     (value) => saveSetting(FLOW_SPEED_STORAGE_KEY, value),
   );
+  settings.appendChild(directionGroup.element);
+  settings.appendChild(flowSpeedGroup.element);
+
+  // 投稿のカード。本文、スパチャ、残り文字数、エラー、送信ボタンをまとめる。
+  const form = element("form", "card post-card");
+  form.appendChild(element("h2", "card-title", "コメントを送る"));
+
+  const bodyInput = element("textarea", "comment-body");
+  bodyInput.id = "comment-body";
+  bodyInput.maxLength = MAX_COMMENT_BODY_CHARS;
+  bodyInput.placeholder = "コメントを入力";
+  bodyInput.setAttribute("aria-label", "コメント本文");
+  const counter = element("span", "counter");
+  const updateCounter = (): void => {
+    const remaining = MAX_COMMENT_BODY_CHARS - codePointLength(bodyInput.value);
+    counter.textContent = `あと ${remaining} 文字`;
+  };
+  bodyInput.addEventListener("input", updateCounter);
+  updateCounter();
+
+  // スパチャは送るコメントに付くので、送信ボタンと同じカードに置く。
   const superchatGroup = chipGroup<SuperchatAmount | undefined>(
     "スパチャ",
     [
@@ -221,10 +224,18 @@ const renderPosting = (me: Me): void => {
   );
   const total = element("p", "total", `あなたのスパチャ合計金額: ${me.superchatTotal} 円`);
 
-  settings.appendChild(directionGroup.element);
-  settings.appendChild(flowSpeedGroup.element);
-  settings.appendChild(superchatGroup.element);
-  settings.appendChild(total);
+  const errorEl = element("p", "error");
+  errorEl.setAttribute("role", "alert");
+
+  const submitButton = element("button", "submit-button", "送信");
+  submitButton.type = "submit";
+
+  form.appendChild(bodyInput);
+  form.appendChild(counter);
+  form.appendChild(superchatGroup.element);
+  form.appendChild(total);
+  form.appendChild(errorEl);
+  form.appendChild(submitButton);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -331,8 +342,6 @@ const renderPosting = (me: Me): void => {
   };
   const reactionTimer = window.setInterval(sendPendingReactions, 1000);
 
-  const logoutButton = element("button", "logout-button", "ログアウト");
-  logoutButton.type = "button";
   logoutButton.addEventListener("click", () => {
     void (async (): Promise<void> => {
       try {
@@ -350,9 +359,9 @@ const renderPosting = (me: Me): void => {
     })();
   });
 
-  container.appendChild(form);
+  container.appendChild(topBar);
   container.appendChild(settings);
-  container.appendChild(logoutButton);
+  container.appendChild(form);
   container.appendChild(reactionBar);
   root.replaceChildren(container);
 };
