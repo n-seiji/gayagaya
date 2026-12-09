@@ -1,86 +1,77 @@
+import type { SessionUser } from "@gaya/shared";
 import { SignJWT, jwtVerify } from "jose";
 
-export const SESSION_COOKIE_NAME = "__Host-session";
+/** 検証済みのセッション。ルーム ID は cookie の名前と署名の両方で縛る。 */
+export type Session = Readonly<{ roomId: string; user: SessionUser }>;
 
-/** セッションに載せるユーザー情報 (Google の sub、メール、表示名)。 */
-export type AuthUser = Readonly<{ sub: string; email: string; name: string }>;
+const COOKIE_ATTRIBUTES = "HttpOnly; Secure; SameSite=Lax; Path=/";
 
-const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+/** ルームごとに別の cookie にして、別ルームの参加が混ざらないようにする。 */
+export const sessionCookieName = (roomId: string): string => `__Host-gaya-${roomId}`;
 
 const signingKey = (secret: string): Uint8Array => new TextEncoder().encode(secret);
 
-/**
- * セッション JWT (HS256) を発行する。テストからもこの関数で cookie を作る。
- * `ttlSeconds` はテストで期限切れを作るときだけ負の値を渡す。
- */
+/** セッション JWT (HS256) を発行する。有効期限はルームの寿命に合わせる。 */
 export const createSessionToken = async (
-  user: AuthUser,
+  session: Session,
+  expiresAt: number,
   secret: string,
-  ttlSeconds: number = SESSION_TTL_SECONDS,
 ): Promise<string> =>
-  new SignJWT({ email: user.email, name: user.name })
+  new SignJWT({ roomId: session.roomId, nickname: session.user.name })
     .setProtectedHeader({ alg: "HS256" })
-    .setSubject(user.sub)
+    .setSubject(session.user.id)
     .setIssuedAt()
-    .setExpirationTime(new Date(Date.now() + ttlSeconds * 1000))
+    .setExpirationTime(Math.floor(expiresAt / 1000))
     .sign(signingKey(secret));
 
-const cookieAttributes = "HttpOnly; Secure; SameSite=Lax; Path=/";
-
 /** `Set-Cookie` ヘッダー用の文字列を返す。 */
-export const createSessionCookie = async (user: AuthUser, secret: string): Promise<string> => {
-  const token = await createSessionToken(user, secret);
-  return `${SESSION_COOKIE_NAME}=${token}; ${cookieAttributes}`;
-};
-
-/** cookie を消す `Set-Cookie` ヘッダー用文字列 (logout はフェーズ4で使う)。 */
-export const clearSessionCookie = (): string =>
-  `${SESSION_COOKIE_NAME}=; ${cookieAttributes}; Max-Age=0`;
-
-export const verifySessionToken = async (
-  token: string,
+export const createSessionCookie = async (
+  session: Session,
+  expiresAt: number,
   secret: string,
-): Promise<AuthUser | null> => {
-  try {
-    const { payload } = await jwtVerify(token, signingKey(secret), { algorithms: ["HS256"] });
-    const { sub, email, name } = payload;
-    if (
-      typeof sub !== "string" ||
-      sub.length === 0 ||
-      typeof email !== "string" ||
-      typeof name !== "string"
-    ) {
-      return null;
-    }
-    return { sub, email, name };
-  } catch {
-    return null;
-  }
+): Promise<string> => {
+  const token = await createSessionToken(session, expiresAt, secret);
+  const maxAge = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+  return `${sessionCookieName(session.roomId)}=${token}; ${COOKIE_ATTRIBUTES}; Max-Age=${maxAge}`;
 };
 
-const tokenFromCookieHeader = (cookieHeader: string | null): string | null => {
+export const clearSessionCookie = (roomId: string): string =>
+  `${sessionCookieName(roomId)}=; ${COOKIE_ATTRIBUTES}; Max-Age=0`;
+
+const tokenFromCookieHeader = (cookieHeader: string | null, name: string): string | null => {
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(";")) {
     const trimmed = part.trim();
-    if (trimmed.startsWith(`${SESSION_COOKIE_NAME}=`)) {
-      const value = trimmed.slice(SESSION_COOKIE_NAME.length + 1);
-      if (value.length === 0) return null;
-      try {
-        return decodeURIComponent(value);
-      } catch {
-        return null;
-      }
+    if (trimmed.startsWith(`${name}=`)) {
+      const value = trimmed.slice(name.length + 1);
+      return value.length > 0 ? value : null;
     }
   }
   return null;
 };
 
-/** リクエストの cookie からセッションを検証し、ユーザー情報か null を返す。 */
-export const getSessionUser = async (
+/** そのルームの cookie からセッションを検証する。署名・期限・ルーム ID のどれかが違えば null。 */
+export const getSession = async (
   request: Request,
+  roomId: string,
   secret: string,
-): Promise<AuthUser | null> => {
-  const token = tokenFromCookieHeader(request.headers.get("Cookie"));
+): Promise<Session | null> => {
+  const token = tokenFromCookieHeader(request.headers.get("Cookie"), sessionCookieName(roomId));
   if (!token) return null;
-  return verifySessionToken(token, secret);
+  try {
+    const { payload } = await jwtVerify(token, signingKey(secret), { algorithms: ["HS256"] });
+    const { sub, nickname } = payload;
+    if (
+      payload["roomId"] !== roomId ||
+      typeof sub !== "string" ||
+      sub.length === 0 ||
+      typeof nickname !== "string"
+    ) {
+      return null;
+    }
+    return { roomId, user: { id: sub, name: nickname } };
+  } catch {
+    // 期限切れや改ざんは通常の未ログイン扱い。
+    return null;
+  }
 };

@@ -1,4 +1,5 @@
-import { logout, type Me } from "./api";
+import type { SessionUser } from "@gaya/shared";
+import { leave } from "./api";
 import { appendAll, element } from "./dom";
 import { createPostForm } from "./postForm";
 import { createReactionBar } from "./reactions";
@@ -6,37 +7,37 @@ import { createSettingsCard } from "./settingsCard";
 import { loadFlowSettings } from "./settings";
 import { wordmark } from "./wordmark";
 
-/** 上部のバー。ブランドと、誰としてログインしているか、ログアウトを置く。 */
-const createTopBar = (me: Me, onLogout: () => void): HTMLElement => {
+/** 上部のバー。ブランドと、誰として参加しているか、退出を置く。 */
+const createTopBar = (user: SessionUser, onLeave: () => void): HTMLElement => {
   const bar = element("header", "top-bar");
-  const logoutButton = element("button", "logout-button", "ログアウト");
-  logoutButton.type = "button";
-  logoutButton.addEventListener("click", onLogout);
-  appendAll(bar, wordmark(), element("span", "top-user", `${me.name} さん`), logoutButton);
+  const leaveButton = element("button", "leave-button", "退出");
+  leaveButton.type = "button";
+  leaveButton.addEventListener("click", onLeave);
+  appendAll(bar, wordmark(), element("span", "top-user", `${user.name} さん`), leaveButton);
   return bar;
 };
 
-/** ログイン済みの画面。上から、上部のバー、設定、投稿、リアクションのバーを置く (設計書 7)。 */
-export const renderPosting = (root: HTMLElement, me: Me): void => {
+/** 参加済みの画面。上から、上部のバー、設定、投稿、リアクションのバーを置く (設計書 7)。 */
+export const renderPosting = (root: HTMLElement, roomId: string, user: SessionUser): void => {
   const flow = loadFlowSettings();
-  const form = createPostForm(me, flow);
-  const reactions = createReactionBar();
+  const form = createPostForm(roomId, flow);
+  const reactions = createReactionBar(roomId);
   const settings = createSettingsCard(flow, form.setFlow);
 
-  const onLogout = (): void => {
+  const onLeave = (): void => {
     void (async (): Promise<void> => {
-      const result = await logout();
+      const result = await leave(roomId);
       if (!result.ok) {
         form.showError(result.error);
         return;
       }
-      // ログアウトしたら定期送信を止める。設定は localStorage に残す。
+      // 退出したら定期送信を止める。設定は localStorage に残す。
       reactions.stop();
-      window.location.href = "/";
+      window.location.reload();
     })();
   };
 
   const container = element("main", "app");
-  appendAll(container, createTopBar(me, onLogout), settings, form.element, reactions.element);
+  appendAll(container, createTopBar(user, onLeave), settings, form.element, reactions.element);
   root.replaceChildren(container);
 };

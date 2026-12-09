@@ -1,10 +1,11 @@
 import {
   apiErrorResponseSchema,
-  createCommentResponseSchema,
   meResponseSchema,
+  roomInfoSchema,
   type Direction,
   type FlowSpeed,
   type MeResponse,
+  type RoomInfo,
   type SuperchatAmount,
 } from "@gaya/shared";
 import * as v from "valibot";
@@ -12,12 +13,12 @@ import type { ReactionCounts } from "./reactionBatch";
 
 export const GENERIC_ERROR = "送信に失敗しました。もう一度お試しください";
 
-export type Me = MeResponse["user"];
-
 export type ApiResult<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; error: string }>;
 
-export type MeResult =
-  | Readonly<{ status: "signed-in"; user: Me }>
+/** 取得系 API の結果。404 (ルームが無い) と 401 (参加していない) は通常の状態として分ける。 */
+export type FetchResult<T> =
+  | Readonly<{ status: "found"; data: T }>
+  | Readonly<{ status: "not-found" }>
   | Readonly<{ status: "signed-out" }>
   | Readonly<{ status: "error"; message: string }>;
 
@@ -55,6 +56,9 @@ const errorMessageFrom = async (response: Response): Promise<string> => {
   return data && data.error.length > 0 ? data.error : GENERIC_ERROR;
 };
 
+const roomUrl = (roomId: string, suffix = ""): string =>
+  `/api/rooms/${encodeURIComponent(roomId)}${suffix}`;
+
 const postJson = (url: string, body: unknown): Promise<Response> =>
   fetch(url, {
     method: "POST",
@@ -67,38 +71,46 @@ const failure = (error: unknown): Readonly<{ ok: false; error: string }> => {
   return { ok: false, error: GENERIC_ERROR };
 };
 
-/** コメントを投稿する。成功したら自分のスパチャ合計を返す。 */
-export const postComment = async (payload: CommentPayload): Promise<ApiResult<number>> => {
-  const { superchatAmount, ...rest } = payload;
+/** 取得系の共通処理。ステータスで状態を分け、成功した応答はスキーマで検証する。 */
+const fetchChecked = async <T extends v.GenericSchema>(
+  url: string,
+  schema: T,
+): Promise<FetchResult<v.InferOutput<T>>> => {
   try {
-    const response = await postJson("/api/comments", {
-      ...rest,
-      clientId: crypto.randomUUID(),
-      ...(superchatAmount === undefined ? {} : { superchatAmount }),
-    });
+    const response = await fetch(url);
+    if (response.status === 404) return { status: "not-found" };
+    if (response.status === 401) return { status: "signed-out" };
+    if (!response.ok) return { status: "error", message: await errorMessageFrom(response) };
+    const data = parseBoundary(schema, await readJson(response));
+    return data ? { status: "found", data } : { status: "error", message: GENERIC_ERROR };
+  } catch (error) {
+    console.error(error);
+    return { status: "error", message: GENERIC_ERROR };
+  }
+};
+
+export const fetchRoomInfo = (roomId: string): Promise<FetchResult<RoomInfo>> =>
+  fetchChecked(roomUrl(roomId), roomInfoSchema);
+
+/** 参加中のユーザーを取る。401 は未参加、404 はルームが消えている。 */
+export const fetchMe = (roomId: string): Promise<FetchResult<MeResponse>> =>
+  fetchChecked(roomUrl(roomId, "/me"), meResponseSchema);
+
+/** ニックネームで参加する。サーバーのエラー文はそのまま返す。 */
+export const join = async (roomId: string, nickname: string): Promise<ApiResult<MeResponse>> => {
+  try {
+    const response = await postJson(roomUrl(roomId, "/join"), { nickname });
     if (!response.ok) return { ok: false, error: await errorMessageFrom(response) };
-    const data = parseBoundary(createCommentResponseSchema, await readJson(response));
-    return data ? { ok: true, data: data.superchatTotal } : failure("投稿の応答が不正です");
+    const data = parseBoundary(meResponseSchema, await readJson(response));
+    return data ? { ok: true, data } : failure("参加の応答が不正です");
   } catch (error) {
     return failure(error);
   }
 };
 
-/** 1 秒ぶんのリアクションをまとめて送る。裏で送るため、失敗しても画面には出さない。 */
-export const postReactions = async (counts: ReactionCounts): Promise<void> => {
+export const leave = async (roomId: string): Promise<ApiResult<undefined>> => {
   try {
-    const response = await postJson("/api/reactions", { counts });
-    if (!response.ok) {
-      console.error(`リアクションの送信に失敗しました: HTTP ${response.status}`);
-    }
-  } catch (error) {
-    console.error(error);
-  }
-};
-
-export const logout = async (): Promise<ApiResult<undefined>> => {
-  try {
-    const response = await fetch("/auth/logout", { method: "POST" });
+    const response = await postJson(roomUrl(roomId, "/leave"), {});
     if (!response.ok) return { ok: false, error: await errorMessageFrom(response) };
     return { ok: true, data: undefined };
   } catch (error) {
@@ -106,18 +118,32 @@ export const logout = async (): Promise<ApiResult<undefined>> => {
   }
 };
 
-/** ログイン中のユーザーを取る。401 は未ログイン、それ以外の失敗は文言付きで返す。 */
-export const fetchMe = async (): Promise<MeResult> => {
+export const postComment = async (
+  roomId: string,
+  payload: CommentPayload,
+): Promise<ApiResult<undefined>> => {
+  const { superchatAmount, ...rest } = payload;
   try {
-    const response = await fetch("/api/me");
-    if (response.status === 401) return { status: "signed-out" };
-    if (!response.ok) return { status: "error", message: await errorMessageFrom(response) };
-    const data = parseBoundary(meResponseSchema, await readJson(response));
-    return data
-      ? { status: "signed-in", user: data.user }
-      : { status: "error", message: GENERIC_ERROR };
+    const response = await postJson(roomUrl(roomId, "/comments"), {
+      ...rest,
+      clientId: crypto.randomUUID(),
+      ...(superchatAmount === undefined ? {} : { superchatAmount }),
+    });
+    if (!response.ok) return { ok: false, error: await errorMessageFrom(response) };
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return failure(error);
+  }
+};
+
+/** 1 秒ぶんのリアクションをまとめて送る。裏で送るため、失敗しても画面には出さない。 */
+export const postReactions = async (roomId: string, counts: ReactionCounts): Promise<void> => {
+  try {
+    const response = await postJson(roomUrl(roomId, "/reactions"), { counts });
+    if (!response.ok) {
+      console.error(`リアクションの送信に失敗しました: HTTP ${response.status}`);
+    }
   } catch (error) {
     console.error(error);
-    return { status: "error", message: GENERIC_ERROR };
   }
 };

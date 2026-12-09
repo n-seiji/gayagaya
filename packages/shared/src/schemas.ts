@@ -3,6 +3,7 @@ import {
   DEFAULT_FLOW_SPEED,
   MAX_COMMENT_BODY_CHARS,
   MAX_REACTIONS_PER_REQUEST,
+  NICKNAME_MAX_CHARS,
   isFlowSpeed,
   type FlowSpeed,
 } from "./constants";
@@ -64,10 +65,10 @@ export const createReactionRequestSchema = v.object({
   counts: reactionCountsSchema,
 });
 
-export const commentUserSchema = v.object({
+/** ルームの参加者。コメントの投稿者としても同じ形で載る。 */
+export const sessionUserSchema = v.object({
   id: v.string(),
   name: v.string(),
-  email: v.string(),
 });
 
 export const commentSchema = v.object({
@@ -79,40 +80,65 @@ export const commentSchema = v.object({
   flowSpeed: flowSpeedSchema,
   seq: v.number(),
   createdAt: v.number(),
-  user: commentUserSchema,
-});
-
-export const userSchema = v.object({
-  id: v.string(),
-  name: v.string(),
-  email: v.string(),
-  superchatTotal: v.number(),
-});
-
-/** `/api/me` の応答。投稿ページが使う項目だけで、id は含まない。 */
-export const meResponseSchema = v.object({
-  user: v.object({
-    name: v.string(),
-    email: v.string(),
-    superchatTotal: v.number(),
-  }),
+  user: sessionUserSchema,
 });
 
 export const createCommentResponseSchema = v.object({
   comment: commentSchema,
-  superchatTotal: v.number(),
+});
+
+/** URL に載せるルーム ID。推測されない長さのランダム文字列 (URL-safe) だけを受け付ける。 */
+export const roomIdSchema = v.pipe(
+  v.string(),
+  v.regex(/^[A-Za-z0-9_-]{16,64}$/, "ルーム ID が正しくありません"),
+);
+
+/** `POST /api/rooms` の応答。`hostKey` はこの応答でしか渡さない。 */
+export const roomCreatedSchema = v.object({
+  roomId: roomIdSchema,
+  hostKey: v.string(),
+  joinUrl: v.string(),
+  expiresAt: v.number(),
+});
+
+/** `GET /api/rooms/<roomId>` の応答。 */
+export const roomInfoSchema = v.object({
+  roomId: roomIdSchema,
+  expiresAt: v.number(),
+});
+
+/** 参加リクエスト `{ nickname }`。前後の空白は取り除いてから文字数を数える。 */
+export const joinRequestSchema = v.object({
+  nickname: v.pipe(
+    v.string(),
+    v.trim(),
+    v.check(
+      (value) => codePointLength(value) >= 1 && codePointLength(value) <= NICKNAME_MAX_CHARS,
+      `ニックネームは 1〜${NICKNAME_MAX_CHARS} 文字で入力してください`,
+    ),
+  ),
+});
+
+/** 参加 (`join`) と `me` の応答。cookie が切れる時刻 (= ルームが消える時刻) を添える。 */
+export const meResponseSchema = v.object({
+  user: sessionUserSchema,
+  expiresAt: v.number(),
+});
+
+export const wsTicketResponseSchema = v.object({
+  ticket: v.string(),
 });
 
 export const apiErrorResponseSchema = v.object({
   error: v.string(),
 });
 
-/** サーバーからアプリへ流れるイベント。 */
+/** サーバーからホストアプリへ流れるイベント。 */
 export const serverEventSchema = v.variant("type", [
+  // 接続直後に 1 回。アプリがまだ ack していないコメントを古い順に載せる。
   v.object({
     type: v.literal("snapshot"),
     comments: v.array(commentSchema),
-    users: v.array(userSchema),
   }),
   v.object({
     type: v.literal("comment"),
@@ -123,12 +149,12 @@ export const serverEventSchema = v.variant("type", [
     type: v.literal("reaction"),
     counts: reactionCountsSchema,
   }),
+]);
+
+/** ホストアプリからサーバーへ送るメッセージ。`ack` は seq 以下のコメントをサーバーが捨ててよい合図。 */
+export const hostMessageSchema = v.variant("type", [
   v.object({
-    type: v.literal("delete"),
-    id: v.string(),
-  }),
-  v.object({
-    type: v.literal("user"),
-    user: userSchema,
+    type: v.literal("ack"),
+    seq: v.pipe(v.number(), v.integer(), v.minValue(0)),
   }),
 ]);

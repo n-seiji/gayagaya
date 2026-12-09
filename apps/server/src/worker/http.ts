@@ -1,0 +1,64 @@
+import { MAX_REQUEST_BODY_BYTES } from "@gaya/shared";
+import * as v from "valibot";
+
+const encoder = new TextEncoder();
+
+export const jsonResponse = (data: unknown, status = 200): Response =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+export const errorResponse = (status: number, message: string): Response =>
+  jsonResponse({ error: message }, status);
+
+export const ROOM_NOT_FOUND_MESSAGE = "このルームはありません";
+export const roomNotFound = (): Response => errorResponse(404, ROOM_NOT_FOUND_MESSAGE);
+
+/** Durable Object の上限エラー (メッセージに `exceeded` を含むもの) かどうか。 */
+export const isLimitError = (error: unknown): boolean => {
+  const message = error instanceof Error ? error.message : String(error);
+  return /exceeded/i.test(message);
+};
+
+/** cookie で認証する状態変更 API の CSRF 対策。Origin が自分のオリジンと一致することを確かめる。 */
+export const rejectForeignOrigin = (request: Request): Response | null => {
+  const origin = request.headers.get("Origin");
+  return origin && origin === new URL(request.url).origin
+    ? null
+    : errorResponse(403, "Origin が一致しません");
+};
+
+const INVALID_BODY_MESSAGE = "リクエストの形式が正しくありません";
+
+/** サイズ上限つきで JSON を読み、スキーマで検証する。失敗したら返すべき 4xx の Response を返す。 */
+export const parseJsonBody = async <T extends v.GenericSchema>(
+  request: Request,
+  schema: T,
+): Promise<
+  Readonly<{ ok: true; value: v.InferOutput<T> }> | Readonly<{ ok: false; response: Response }>
+> => {
+  const tooLarge = (): Readonly<{ ok: false; response: Response }> => ({
+    ok: false,
+    response: errorResponse(400, "リクエストが大きすぎます"),
+  });
+  const contentLength = request.headers.get("Content-Length");
+  if (contentLength && Number(contentLength) > MAX_REQUEST_BODY_BYTES) return tooLarge();
+  const rawText = await request.text();
+  if (encoder.encode(rawText).length > MAX_REQUEST_BODY_BYTES) return tooLarge();
+
+  let body: unknown;
+  try {
+    body = JSON.parse(rawText);
+  } catch {
+    return { ok: false, response: errorResponse(400, INVALID_BODY_MESSAGE) };
+  }
+  const result = v.safeParse(schema, body);
+  if (!result.success) {
+    return {
+      ok: false,
+      response: errorResponse(400, result.issues[0]?.message ?? INVALID_BODY_MESSAGE),
+    };
+  }
+  return { ok: true, value: result.output };
+};

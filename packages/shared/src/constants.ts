@@ -8,8 +8,12 @@ export const COMMENT_POST_INTERVAL_MS = 1000;
 export const REACTION_POST_INTERVAL_MS = 1000;
 /** 1 リクエストで送れるリアクションの合計回数。 */
 export const MAX_REACTIONS_PER_REQUEST = 10;
-/** WebSocket 接続時に snapshot へ入れるコメントの最大件数 (新しい順)。 */
-export const SNAPSHOT_COMMENT_LIMIT = 200;
+/** ニックネームの最大文字数 (コードポイント単位)。 */
+export const NICKNAME_MAX_CHARS = 20;
+/** ルームが作成から消えるまでの時間 (ミリ秒)。クラウドに残す時間を短くするため 24 時間で固定する。 */
+export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+/** ホストアプリが受け取り確認 (ack) をするまでルームに預かるコメントの最大件数。超えたら古い順に捨てる。 */
+export const MAX_QUEUED_COMMENTS = 2000;
 /**
  * 投稿ページで選べるコメントの流れる速度。3 つだけ置き、自動では変えない (設計書 4.4)。
  */

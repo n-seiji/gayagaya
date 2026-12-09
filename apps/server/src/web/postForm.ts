@@ -4,7 +4,7 @@ import {
   codePointLength,
   type SuperchatAmount,
 } from "@gaya/shared";
-import { postComment, type Me } from "./api";
+import { postComment } from "./api";
 import { chipGroup } from "./chips";
 import { appendAll, element } from "./dom";
 import { flyOff } from "./flyOff";
@@ -27,8 +27,6 @@ export type PostForm = Readonly<{
 
 const superchatColor = (amount: SuperchatAmount | undefined): string | undefined =>
   SUPERCHATS.find((superchat) => superchat.amount === amount)?.color;
-
-const totalText = (total: number): string => `あなたのスパチャ合計金額: ${total} 円`;
 
 const createSuperchatGroup = (onChange: (amount: SuperchatAmount | undefined) => void) =>
   chipGroup<SuperchatAmount | undefined>({
@@ -113,7 +111,7 @@ const createErrorLine = () => {
 };
 
 /** 投稿のカード (設計書 7)。見出し、本文、スパチャ、プレビュー、エラー、送信ボタンをまとめる。 */
-export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
+export const createPostForm = (roomId: string, initialFlow: FlowSettings): PostForm => {
   let flow = initialFlow;
   let busy = false;
 
@@ -131,7 +129,6 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
     composer.setSuperchatColor(color);
     preview.setColor(color);
   });
-  const total = element("p", "total", totalText(me.superchatTotal));
   const error = createErrorLine();
   const submitButton = createSubmitButton();
 
@@ -141,13 +138,12 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
   }
   refreshSubmit();
 
-  const resetAfterSend = (newTotal: number): void => {
+  const resetAfterSend = (): void => {
     composer.clear();
     preview.setText("");
     superchat.set(undefined);
     composer.setSuperchatColor(undefined);
     preview.setColor(undefined);
-    total.textContent = totalText(newTotal);
   };
 
   const submit = async (): Promise<void> => {
@@ -162,7 +158,7 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
     busy = true;
     refreshSubmit();
     error.show("");
-    const result = await postComment({
+    const result = await postComment(roomId, {
       body: sent.text,
       direction: flow.direction,
       flowSpeed: flow.flowSpeed,
@@ -176,7 +172,7 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
       return;
     }
     flyOff(sent);
-    resetAfterSend(result.data);
+    resetAfterSend();
     refreshSubmit();
     submitButton.flashSent();
   };
@@ -197,7 +193,6 @@ export const createPostForm = (me: Me, initialFlow: FlowSettings): PostForm => {
     composer.element,
     preview.element,
     superchat.element,
-    total,
     error.element,
     submitButton.element,
   );

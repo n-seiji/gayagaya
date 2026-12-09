@@ -40,3 +40,17 @@ export const saveFlowSettings = (settings: FlowSettings): void => {
     // 保存が失敗しても投稿は続けられる。
   }
 };
+
+const NICKNAME_STORAGE_KEY = "gaya:nickname";
+
+/** 前に参加したときのニックネームを読む。無ければ空文字列。 */
+export const loadNickname = (): string => readItem(NICKNAME_STORAGE_KEY) ?? "";
+
+/** 参加できたニックネームを、次回の入力欄の初期値として保存する。 */
+export const saveNickname = (nickname: string): void => {
+  try {
+    localStorage.setItem(NICKNAME_STORAGE_KEY, nickname);
+  } catch {
+    // 保存できなくても参加は続けられる。
+  }
+};
