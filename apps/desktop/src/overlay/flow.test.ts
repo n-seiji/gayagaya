@@ -1,6 +1,12 @@
 import { DIRECTIONS, type Direction } from "@nico-dou/shared";
 import { describe, expect, it } from "vitest";
-import { allocateLane, computeFlowRoute, laneCountFor, type FlowPosition } from "./flow";
+import {
+  allocateLane,
+  computeFlowRoute,
+  flowFrames,
+  laneCountFor,
+  type FlowPosition,
+} from "./flow";
 
 type Size = Readonly<{ width: number; height: number }>;
 
@@ -152,26 +158,77 @@ describe("computeFlowRoute", () => {
 });
 
 describe("allocateLane", () => {
-  it("まだ使っていないレーンを順に選び、全部使ったら一番古いものを再利用する", () => {
-    const first = allocateLane([], 3, 1000);
-    expect(first.lane).toBe(0);
-    const second = allocateLane(first.lastUsedAt, 3, 2000);
-    expect(second.lane).toBe(1);
-    const third = allocateLane(second.lastUsedAt, 3, 3000);
-    expect(third.lane).toBe(2);
-    const fourth = allocateLane(third.lastUsedAt, 3, 4000);
-    expect(fourth.lane).toBe(0);
-    expect(fourth.lastUsedAt[0]).toBe(4000);
+  it("古いほうの半分のレーンから選ぶ", () => {
+    // 古い順は lane 2 (未使用), lane 0 (1000), lane 1 (5000)。前半 2 本が候補。
+    expect(allocateLane([1000, 5000], 3, 9000, () => 0).lane).toBe(2);
+    expect(allocateLane([1000, 5000], 3, 9000, () => 0.99).lane).toBe(0);
   });
 
-  it("最後に使ってから一番時間がたったレーンを選ぶ", () => {
-    // lane 0 は 1000、lane 1 は 5000、lane 2 は未使用。
-    expect(allocateLane([1000, 5000], 3, 9000).lane).toBe(2);
-    // 全部埋まったら一番古い lane 0。
-    expect(allocateLane([1000, 5000, 3000], 3, 9000).lane).toBe(0);
-    // 元の配列は変えない。
+  it("まだ使っていないレーンばかりのときは全レーンから選ぶ (上から順にならない)", () => {
+    const picked = [0.1, 0.4, 0.6, 0.9].map((roll) => allocateLane([], 4, 1000, () => roll).lane);
+    expect([...new Set(picked)].sort()).toEqual([0, 1, 2, 3]);
+  });
+
+  it("直前に使ったレーンは続けて選ばない", () => {
+    for (const roll of [0, 0.5, 0.99]) {
+      const first = allocateLane([], 3, 1000, () => roll);
+      expect(allocateLane(first.lastUsedAt, 3, 2000, () => roll).lane).not.toBe(first.lane);
+    }
+  });
+
+  it("選んだレーンだけを now で更新し、元の配列は変えない", () => {
     const input = [1000, 5000, 3000];
-    allocateLane(input, 3, 9000);
+    const result = allocateLane(input, 3, 9000, () => 0);
+    // 古い順は lane 0 (1000), lane 2 (3000), lane 1 (5000)。前半 2 本の先頭は lane 0。
+    expect(result.lane).toBe(0);
+    expect(result.lastUsedAt).toEqual([9000, 5000, 3000]);
     expect(input).toEqual([1000, 5000, 3000]);
+  });
+});
+
+describe("flowFrames", () => {
+  const { screen, text } = SCREENS_AND_TEXTS[0] as { screen: Size; text: Size };
+
+  it("最初と最後は開始位置と終了位置そのもの", () => {
+    for (const direction of DIRECTIONS) {
+      const route = routeFor(direction, screen, text, 2);
+      const frames = flowFrames(direction, route, 24);
+      expect(frames[0]).toEqual({ offset: 0, x: route.start.x, y: route.start.y });
+      expect(frames.at(-1)).toEqual({ offset: 1, x: route.end.x, y: route.end.y });
+    }
+  });
+
+  it("まっすぐの向きは直線のまま", () => {
+    const route = routeFor("rtl", screen, text, 0);
+    expect(flowFrames("rtl", route, 24)).toHaveLength(2);
+  });
+
+  it("カーブとジグザグは進行方向と直角にずれる", () => {
+    // ttb は真下への移動なので、ずれは横 (x) だけ。
+    const down = routeFor("ttb", screen, text, 0);
+    const zigzag = flowFrames("ttb", down, 20);
+    expect(zigzag.map((frame) => frame.offset)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    for (const frame of zigzag) {
+      expect(frame.y).toBeCloseTo(down.start.y + (down.end.y - down.start.y) * frame.offset);
+    }
+    expect(zigzag[1]?.x).not.toBe(zigzag[2]?.x);
+    expect(zigzag[1]?.x).not.toBe(down.start.x + (down.end.x - down.start.x) * 0.25);
+
+    // btt は真上への移動で、真ん中だけ横に膨らむカーブ。
+    const up = routeFor("btt", screen, text, 0);
+    const curve = flowFrames("btt", up, 20);
+    expect(curve.map((frame) => frame.offset)).toEqual([0, 0.5, 1]);
+    expect(Math.abs((curve[1]?.x ?? 0) - up.start.x)).toBeCloseTo(20);
+  });
+
+  it("振幅が 0 や壊れた値なら直線の上を通る", () => {
+    const route = routeFor("ttb", screen, text, 0);
+    for (const amplitude of [0, Number.NaN, -5]) {
+      const frames = flowFrames("ttb", route, amplitude);
+      for (const frame of frames) {
+        expect(frame.x).toBeCloseTo(route.start.x);
+        expect(frame.y).toBeCloseTo(route.start.y + (route.end.y - route.start.y) * frame.offset);
+      }
+    }
   });
 });

@@ -17,17 +17,47 @@ import {
 } from "@nico-dou/shared";
 import "./style.css";
 
-// 八卦 (はっけ) の卦と自然名を借りる。記号は 3 本の線の組み合わせで、
-// 方角の対応は伝統的な後天八卦の並び (画面では東が右、南が下)。
-const DIRECTION_LABELS: Readonly<Record<Direction, string>> = {
-  rtl: "☱ 沢",
-  ltr: "☳ 雷",
-  ttb: "☲ 火",
-  btt: "☵ 水",
-  "tl-br": "☴ 風",
-  "tr-bl": "☷ 地",
-  "bl-tr": "☶ 山",
-  "br-tl": "☰ 天",
+/**
+ * 向きの矢印アイコン。24x24 の線画を自作する (方角や八卦の名前は出さない)。
+ * まっすぐ・ジグザグ・カーブを混ぜ、オーバーレイの動きも同じ形を使う。
+ */
+const DIRECTION_ARROWS: Readonly<Record<Direction, readonly string[]>> = {
+  rtl: ["M22 12H6", "M12 6l-6 6 6 6"],
+  ltr: ["M2 12h16", "M12 6l6 6-6 6"],
+  ttb: ["M12 2v4l-4 4 4 4-4 4 4 4", "M7 17l5 5 5-5"],
+  btt: ["M5 21C14 21 18 16 18 4", "M13 9l5-5 5 5"],
+  "tl-br": ["M3 3C5 13 8 15 17 17", "M12 17h5v-5"],
+  "tr-bl": ["M21 3l-6 2 4 4-6 2 4 4-6 2", "M16 17h-5v-5"],
+  "bl-tr": ["M3 21C11 21 19 14 21 3", "M16 8h5v-5"],
+  "br-tl": ["M21 21L8 8", "M13 8H8v5"],
+};
+
+/** 読み上げ用の向きの名前。画面には出さない。 */
+const DIRECTION_ARIA: Readonly<Record<Direction, string>> = {
+  rtl: "右から左へ流れる",
+  ltr: "左から右へ流れる",
+  ttb: "上から下へ流れる",
+  btt: "下から上へ流れる",
+  "tl-br": "左上から右下へ流れる",
+  "tr-bl": "右上から左下へ流れる",
+  "bl-tr": "左下から右上へ流れる",
+  "br-tl": "右下から左上へ流れる",
+};
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** 向きの矢印アイコンを作る。 */
+const arrowIcon = (direction: Direction): SVGSVGElement => {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "arrow-icon");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of DIRECTION_ARROWS[direction]) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  }
+  return svg;
 };
 
 type Me = Readonly<{ name: string; email: string; superchatTotal: number }>;
@@ -81,7 +111,12 @@ const element = <K extends keyof HTMLElementTagNameMap>(
   return el;
 };
 
-type ChipOption<T> = Readonly<{ value: T; label: string; color?: string }>;
+type ChipOption<T> = Readonly<{
+  value: T;
+  label: string;
+  color?: string;
+  icon?: () => Node;
+}>;
 type ChipGroup<T> = Readonly<{
   element: HTMLElement;
   get: () => T;
@@ -113,8 +148,13 @@ const chipGroup = <T>(
   };
 
   for (const option of options) {
-    const button = element("button", "chip", option.label);
+    const button = element("button", "chip", option.icon ? undefined : option.label);
     button.type = "button";
+    button.setAttribute("aria-label", option.label);
+    if (option.icon) {
+      button.classList.add("chip-icon");
+      button.appendChild(option.icon());
+    }
     if (option.color) {
       button.style.setProperty("--chip-color", option.color);
       button.dataset.color = option.color;
@@ -181,12 +221,19 @@ const renderPosting = (me: Me): void => {
   const settingsBody = element("div", "settings-body");
 
   const updateSettingsValues = (): void => {
-    settingsValues.textContent = `${DIRECTION_LABELS[directionGroup.get()]}・${FLOW_SPEEDS[flowSpeedGroup.get()].label}`;
+    settingsValues.replaceChildren(
+      arrowIcon(directionGroup.get()),
+      document.createTextNode(`・${FLOW_SPEEDS[flowSpeedGroup.get()].label}`),
+    );
   };
 
   const directionGroup = chipGroup<Direction>(
     "向き",
-    DIRECTIONS.map((direction) => ({ value: direction, label: DIRECTION_LABELS[direction] })),
+    DIRECTIONS.map((direction) => ({
+      value: direction,
+      label: DIRECTION_ARIA[direction],
+      icon: () => arrowIcon(direction),
+    })),
     loadDirection(),
     (value) => {
       saveSetting(DIRECTION_STORAGE_KEY, value);

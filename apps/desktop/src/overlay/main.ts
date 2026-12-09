@@ -26,7 +26,7 @@ import { playPartyConfetti } from "./effects/party";
 import { playRocketEffect } from "./effects/rocket";
 import { playThumbsupEffect } from "./effects/thumbsup";
 import { playWowEffect } from "./effects/wow";
-import { allocateLane, computeFlowRoute, laneCountFor } from "./flow";
+import { allocateLane, computeFlowRoute, flowFrames, laneCountFor } from "./flow";
 import "./style.css";
 
 // オーバーレイ窓の renderer。新しい comment だけを流す (snapshot は合計の基準だけに使い、流さない。設計書 6.3、8.6)。
@@ -171,11 +171,14 @@ const flowComment = (comment: Comment): void => {
   commentsOnScreen += 1;
   // レーンの解放 (remove と commentsOnScreen の減少) はアニメーションの終了で行う。
   // そのためコメントごとの時間にそのまま追随し、別のタイマーは要らない。
+  // 向きごとの道の形 (まっすぐ・カーブ・ジグザグ) に合わせて少しずらしながら動かす。
+  const amplitude = Math.min(textHeight * 0.8, 32);
+  const frames = flowFrames(comment.direction, route, amplitude);
   const animation = node.animate(
-    [
-      { transform: `translate(${route.start.x}px, ${route.start.y}px)` },
-      { transform: `translate(${route.end.x}px, ${route.end.y}px)` },
-    ],
+    frames.map((frame) => ({
+      transform: `translate(${frame.x}px, ${frame.y}px)`,
+      offset: frame.offset,
+    })),
     { duration: flowDurationMs(comment.flowSpeed), easing: "linear" },
   );
   let removed = false;
@@ -253,10 +256,12 @@ const floatReaction = (emoji: string, delayMs: number): void => {
   const animation = node.animate(
     [
       { transform: `translate(0px, ${screenHeight}px)`, opacity: 0 },
+      // 画面の下端を抜けるまでは見せない (縁で絵文字が切れて見えないように)。
+      { transform: `translate(0px, ${screenHeight - 80}px)`, opacity: 0, offset: 0.1 },
       {
         transform: `translate(${sway}px, ${screenHeight * 0.55}px)`,
         opacity: 1,
-        offset: 0.2,
+        offset: 0.25,
       },
       {
         transform: `translate(${-sway}px, ${screenHeight * 0.25}px)`,

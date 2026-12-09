@@ -167,7 +167,7 @@ body {
 .combo-gauges {
   position: absolute;
   right: 16px;
-  bottom: 16px;
+  bottom: 32px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -175,6 +175,8 @@ body {
   border-radius: 12px;
   background: rgba(0, 0, 0, 0.55);
   pointer-events: none;
+  /* 浮かぶリアクションの絵文字に数字を隠されないようにする。 */
+  z-index: 2;
 }
 
 .combo-gauge-row {

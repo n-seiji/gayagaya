@@ -60,27 +60,43 @@ export const laneCountFor = (
 };
 
 /**
- * 最後に使ってから一番時間がたったレーンを選ぶ。
- * まだ使っていないレーンは一番古いものとして扱う。元の配列は変えない。
+ * 最後に使った時刻。未使用や壊れた値は一番古いものとして扱う。
+ */
+const lastUsedTime = (lastUsedAt: readonly number[], lane: number): number => {
+  const usedAt = lastUsedAt[lane];
+  return usedAt === undefined || !Number.isFinite(usedAt) ? Number.NEGATIVE_INFINITY : usedAt;
+};
+
+/**
+ * 置くレーンを選ぶ。最後に使った時刻が古いほうの半分のレーンからランダムに選ぶ。
+ * 順番に選ぶとコメントが上から順に流れてしまうため、画面の上・中・下に散らばるようにする。
+ * 使って間もないレーンは候補から外れるので、同じレーンに重なりにくい。元の配列は変えない。
  */
 export const allocateLane = (
   lastUsedAt: readonly number[],
   laneCount: number,
   now: number,
+  random: () => number = Math.random,
 ): LaneAllocation => {
   const count = Math.max(1, Number.isFinite(laneCount) ? Math.floor(laneCount) : 1);
   const at = Number.isFinite(now) ? now : 0;
-  let lane = 0;
-  let oldest = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < count; i += 1) {
-    const usedAt = lastUsedAt[i];
-    const value =
-      usedAt === undefined || !Number.isFinite(usedAt) ? Number.NEGATIVE_INFINITY : usedAt;
-    if (value < oldest) {
-      oldest = value;
-      lane = i;
-    }
-  }
+  const lanes = Array.from({ length: count }, (_, lane) => lane);
+  // 古い順に並べる。同時刻どうしは番号で区切って順序を安定させる。
+  lanes.sort((a, b) => lastUsedTime(lastUsedAt, a) - lastUsedTime(lastUsedAt, b) || a - b);
+
+  // 前半を候補にする。境界と同じ時刻のレーンは全部入れる
+  // (まだ使っていないレーンばかりのときは全レーンが候補になり、最初から散らばる)。
+  const half = Math.max(1, Math.ceil(count / 2));
+  const boundary = lastUsedTime(lastUsedAt, lanes[half - 1] as number);
+  const candidates = lanes.filter((lane) => lastUsedTime(lastUsedAt, lane) <= boundary);
+
+  const roll = random();
+  const index = Math.min(
+    candidates.length - 1,
+    Math.max(0, Math.floor((Number.isFinite(roll) ? roll : 0) * candidates.length)),
+  );
+  const lane = candidates[index] as number;
+
   const next: number[] = [];
   const length = Math.max(lastUsedAt.length, count);
   for (let i = 0; i < length; i += 1) next[i] = lastUsedAt[i] ?? 0;
@@ -166,4 +182,66 @@ export const computeFlowRoute = (input: FlowInput): FlowRoute => {
       };
     }
   }
+};
+
+/** コメントの道の形。向きの矢印の形と対応させる。 */
+export type FlowPathStyle = "straight" | "curve" | "zigzag";
+
+/** 向きごとの道の形。まっすぐ・カーブ・ジグザグを混ぜて動きに変化を付ける。 */
+export const FLOW_PATH_STYLES: Readonly<Record<Direction, FlowPathStyle>> = {
+  rtl: "straight",
+  ltr: "straight",
+  ttb: "zigzag",
+  btt: "curve",
+  "tl-br": "curve",
+  "tr-bl": "zigzag",
+  "bl-tr": "curve",
+  "br-tl": "straight",
+};
+
+/** アニメーションの 1 フレーム。offset は 0〜1 の進み具合。 */
+export type FlowFrame = Readonly<{ offset: number; x: number; y: number }>;
+
+/**
+ * start から end へ進む途中のフレーム。道の形に合わせて、
+ * 進行方向と直角に少しずれる (ジグザグ・カーブ)。最初と最後はずれない。
+ * ずれは振幅 amplitude (px) で決める。
+ */
+export const flowFrames = (
+  direction: Direction,
+  route: FlowRoute,
+  amplitude: number,
+): readonly FlowFrame[] => {
+  const dx = route.end.x - route.start.x;
+  const dy = route.end.y - route.start.y;
+  const length = Math.hypot(dx, dy) || 1;
+  // 進行方向を 90 度回した向き。ずれはこの向きにだけ入れる。
+  const perpX = -dy / length;
+  const perpY = dx / length;
+  const amount = Number.isFinite(amplitude) && amplitude > 0 ? amplitude : 0;
+  const style = FLOW_PATH_STYLES[direction] ?? "straight";
+  const pattern: ReadonlyArray<readonly [number, number]> =
+    style === "curve"
+      ? [
+          [0, 0],
+          [0.5, 1],
+          [1, 0],
+        ]
+      : style === "zigzag"
+        ? [
+            [0, 0],
+            [0.25, 1],
+            [0.5, -1],
+            [0.75, 1],
+            [1, 0],
+          ]
+        : [
+            [0, 0],
+            [1, 0],
+          ];
+  return pattern.map(([offset, wave]) => ({
+    offset,
+    x: route.start.x + dx * offset + perpX * amount * wave,
+    y: route.start.y + dy * offset + perpY * amount * wave,
+  }));
 };
