@@ -212,8 +212,8 @@ const verifyIdToken = async (
 };
 
 /**
- * state を照合し、code を交換して ID トークンを検証する。検証をここ 1 か所にまとめる
- * (後で `@miive.jp` 制限を足す場合もこの関数だけを直す想定)。
+ * state を照合し、code を交換して ID トークンを検証する。検証をここ 1 か所にまとめる。
+ * 特定のドメインに限る条件は今後入れない (OSS で公開するため)。
  */
 export const handleGoogleCallback = async (
   request: Request,
