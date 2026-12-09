@@ -31,9 +31,6 @@ export const flowDurationMs = (speed: FlowSpeed): number => FLOW_SPEEDS[speed].d
 /** 投稿入力と localStorage の境界で、速度が選択肢のどれかを確かめる。 */
 export const isFlowSpeed = (value: unknown): value is FlowSpeed =>
   typeof value === "string" && Object.hasOwn(FLOW_SPEEDS, value);
-
-/** コメントが画面を流れる時間 (ミリ秒)。既定値の別名として残す。 */
-export const COMMENT_FLOW_DURATION_MS = flowDurationMs(DEFAULT_FLOW_SPEED);
 /** 高額スパチャとして画面上部に表示する最低金額 (円、設計書 8.6)。 */
 export const HIGH_SUPERCHAT_MIN_AMOUNT_YEN = 5000;
 /** 画面上部の高額スパチャ表示を出す時間 (ミリ秒、設計書 8.6)。 */
