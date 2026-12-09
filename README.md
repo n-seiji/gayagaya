@@ -2,177 +2,113 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/gaya-dark.gif"><img src="docs/assets/gaya-light.gif" alt="gayagaya" width="120"></picture>
 
-画面の上をコメントが流れるアプリ。ホストが Mac のデスクトップアプリで 24 時間のルームを作り、
-参加者はそのルームの URL からニックネームだけで入って投稿する。コメントはホストの Mac の透明なウィンドウに流れる。
+**English** | [日本語](README.ja.md)
 
-サーバーはコメントを中継するだけで、ホストのアプリが受け取ったら消す。コメントはホストの Mac にだけ残る。
-設計は [docs/design.md](docs/design.md) を参照。
+Probably, definitely gets loud.
 
-## ローカルで動かす
+gayagaya is an app where comments and reactions from the audience flow across the host's screen.
+The host creates a room that lasts 24 hours from the desktop app. People join from a link or QR code with just a nickname.
+The server only relays messages. Comments are kept on the host's Mac.
 
-リポジトリ直下で依存を入れる。
+## How it works
+
+- **Rooms.** The desktop app asks the server for a room. It lasts 24 hours, then everything the server holds for it is deleted.
+  There are no accounts: participants only pick a nickname.
+- **Relay, ack, local file.** Comments go from the participant's phone to the server and on to the host's app.
+  The app writes each comment to a file on the Mac, then tells the server it has it, and the server deletes its copy.
+  If the app is offline, the server holds up to 2,000 comments for it.
+- **What the server stores.** The room's creation time, a hash of the host key, and comments the app hasn't acknowledged yet.
+  For rate limits it also keeps room-creation times under a keyed hash of the network address, never the address itself.
+- **Limits.** One comment per second per person. Per network (IP address): up to 3 rooms per 24 hours,
+  and caps on comments, reactions and joins per room, sized for a venue of 100 to 200 people behind one Wi-Fi.
+  Local development on `localhost` is not limited by network.
+- **Super chat amounts.** A comment can carry an amount (100 to 10,000) shown in color. The unit is ｶﾞﾔ.
+  It is not money and nothing is charged.
+- **Effects.** Short comments are drawn bigger. The same text repeated by several people turns into a wall of 弾幕.
+  Busy moments trigger FEVER, with a glowing screen edge. Reactions have their own effects when many pile up.
+
+## Use it
+
+As the host (macOS app):
+
+1. Press **Create room**. The join link and QR code appear.
+2. Share the link or show the QR code.
+3. Turn **Show overlay** on or off to show or hide the transparent window the comments flow in. Clicks pass through it.
+4. Browse **Comments** and **People** (each person's super chat total). **Delete** removes a comment from this Mac.
+5. **Export (JSON)** saves the room's comments. **End room** makes the app let go of the room; the server's copy disappears when the room expires.
+
+Comments are stored in the app's data folder (usually `~/Library/Application Support/gayagaya`) in `rooms/<room id>.ndjson`.
+The app never deletes them.
+
+As a participant (any phone browser):
+
+1. Open the link or scan the QR code.
+2. Enter a nickname (up to 20 characters) and press **Join**.
+3. Type a comment (up to 140 characters), pick a direction and speed under **Flow settings**, optionally pick a ｶﾞﾔ amount, and press **Send**.
+4. Tap the reaction buttons at the bottom to send reactions.
+
+## Run locally
+
+You need Node.js and pnpm. From the repository root:
 
 ```sh
 pnpm install
-```
-
-サーバーの secret を用意する。`apps/server/.dev.vars.example` を `apps/server/.dev.vars` にコピーし、
-`SESSION_SECRET` に `openssl rand -base64 32` で生成した値を入れる
-(`.dev.vars` は gitignore 済みなのでコミットされない)。必要な secret はこの 1 つだけ。
-
-```sh
 cp apps/server/.dev.vars.example apps/server/.dev.vars
 ```
 
-サーバーを起動する。<http://localhost:5180> で待ち受ける。
+Put a random value in `SESSION_SECRET` in `apps/server/.dev.vars` (`openssl rand -base64 32`). It is the only secret, and the file is gitignored.
+
+Start the server on <http://localhost:5180>:
 
 ```sh
 pnpm --filter @gayagaya/server run dev
 ```
 
-別のターミナルでアプリを起動する。パッケージしていない起動では、接続先は `http://localhost:5180` になる。
+In another terminal, start the app. Unpackaged, it connects to `http://localhost:5180`.
 
 ```sh
 pnpm --filter @gayagaya/desktop run start
 ```
 
-操作窓の「ルームを作る」を押すと、参加用の URL と QR コードが出る。この URL をブラウザで開くと参加できる。
+Press **Create room**, then open the join link in a browser.
+A phone can't reach `localhost`, so to try it on a phone you need to deploy (below).
 
-ローカルの開発サーバーは `localhost` でしか待ち受けない (`apps/server/vite.config.ts`)。
-参加用の URL も `http://localhost:5180/r/...` になるので、スマホからは開けない。
-スマホで試すには、下の手順で Cloudflare にデプロイする。
+Checks and tests: `pnpm run check`.
 
-## ホストの使い方
+## Deploy your own
 
-ホストの Mac でアプリを開き、操作窓で次のことをする。
-
-- 「ルームを作る」: サーバーにルームを作らせる。ルームは作ってから 24 時間で終わり、サーバーのデータはそこで全部消える。
-  ホスト用の鍵はアプリが受け取って暗号化して保存する。画面には出ず、貼り付ける必要もない
-  ルームを作れるのは、同じネットワーク (IP アドレス) から 24 時間に 3 つまで。同じ Wi-Fi の人はまとめて数えるので、会場で何人かが作ると、その分だけ減る
-- 参加用の URL、QR コード、期限: 参加者に URL を送るか、QR コードを見せる。「コピー」で URL をクリップボードに入れられる
-- 「オーバーレイを表示」: コメントを流す透明なウィンドウを出し入れする。クリックは下のウィンドウに通る
-- コメント一覧: 新しい順。各行の「削除」でこの Mac の記録から消す
-- ユーザー一覧: 参加者ごとのスパチャの合計金額。この Mac に残っているコメントから数えるので、削除したコメントは数えない
-- 「書き出す (JSON)」: 保存先を選び、ルームのコメントを JSON で書き出す
-- 「ルームを終了」: アプリがこのルームを手放す。サーバーに残ったコピーは期限で消える。この Mac の記録は残る。
-  サーバーのルームは期限まで開いたままなので、参加者は投稿できるが、受け取る側がいないので誰にも届かない
-
-コメントのデータは、アプリのデータフォルダ (macOS では通常 `~/Library/Application Support/gayagaya`) に置く。
-
-- `rooms/<ルーム ID>.ndjson`: コメントの記録。1 行が 1 コメント。コメントが届くと、ここに書いてからサーバーへ「受け取った」と返し、サーバーはその分を消す
-- `rooms/<ルーム ID>.ndjson.deleted`: この Mac で削除したコメントの ID。削除したコメントが、再接続のときにサーバーから戻ってこないように覚えておく
-- `room.json`: 今のルームの情報。ホスト用の鍵は OS の暗号化 (Electron の safeStorage) を通して保存する
-
-終わったルームの記録は、アプリは消さない。要らなければ自分で消す。
-
-アプリが繋がっていないあいだに届いたコメントは、サーバーが 2,000 件まで預かる。繋ぎ直すと一覧には入るが、画面には流さない。
-2,000 件を超えると古いものから捨てる。macOS では窓を閉じてもアプリは動き続け、コメントを受け取って保存する。
-アプリの終了は Cmd + Q。
-
-アプリは署名・公証なしなので、使う Mac でビルドして使う (下の「Cloudflare にデプロイする」の手順 4)。
-
-## 参加者が見るもの
-
-ホストから受け取った URL を開くと、ニックネーム (20 文字まで) を入れる画面が出る。「参加する」を押すと、投稿ページに進む。
-ニックネームだけで入るので、メールアドレスもパスワードもいらない。参加はルームの期限まで、そのブラウザに覚えられる。
-ルームが無いか、期限が切れているときは、その旨が出る。
-
-投稿ページは上から、上部のバー (ニックネームと「退出」)、流れの設定、コメントの入力、画面下のリアクションの順に並ぶ。
-
-- 流れの設定: 折り畳みのカード。閉じていても今の向きと速度が見える。向きは 8 種類の矢印アイコン、
-  速度は 🐢 亀 9 秒 / 🐇 うさぎ 6 秒 / 🐆 豹 4 秒 (既定はうさぎ) をチップで選ぶ。選んだ値はブラウザに保存され、次回も引き継がれる
-- コメントの入力: 140 文字まで。入力欄の下の帯に、選んだ向き・速度・スパチャの色で文字が流れる様子が繰り返し出る。
-  スパチャは「なし」か 5 段階の金額を色付きのチップで選ぶ。本文が空のあいだは送信ボタンが押せない。
-  送信は Cmd/Ctrl + Enter でもできる。送れると文字が入力欄から選んだ向きへ飛んでいき、失敗するとカードが揺れてエラーが出る
-- リアクション: 画面の下の 7 つのボタン (👏 😂 🎉 ❤️ 😮 👍 🚀)。押したぶんは 1 秒ごとにまとめて送る。
-  1 秒に送れるのは合計 10 回までで、超えると「連打しすぎです。少し待ってね」と出て、超えた分は送られない
-
-## 画面に流れるコメント
-
-オーバーレイ (コメントを流す透明な窓) は、コメントに合わせて次のように見せる。
-
-- 文字の大きさは本文の長さで変わる。短いほど大きく、長いものは小さく流れて画面を覆わない
-- 「草」「w」だけは緑、「888」(8 が 3 つ以上) だけは黄色になる。スパチャは金額の色が優先する
-- 同じ文面が 10 秒の間に 4 回重なると「弾幕！」になり、その文面で画面が埋まる
-- コメントとリアクションが勢いづくと FEVER になる。画面の縁が細く光り、左上に「🔥 FEVER」が出る。勢いが落ちると戻る
-- 5,000ｶﾞﾔ以上のスパチャは画面の上に 5 秒、金額を大きく出す
-
-## Cloudflare にデプロイする
-
-デプロイは手元の端末から行う (CI からは行わない)。secret はリポジトリにも GitHub にも置かず、
-gitignore 済みの `apps/server/.prod.vars` から Cloudflare へ直接送る。
-`wrangler.jsonc` にデプロイ先ごとの値は無いので、そのまま誰でも自分のアカウントへ出せる。
-
-必要なもの: Cloudflare のアカウント (設計は Workers Free プランに収める前提)。
-
-### 1. Cloudflare にログインする
+You need a Cloudflare account. The design aims to fit the Workers Free plan.
 
 ```sh
 cd apps/server
 pnpm exec wrangler login
-```
-
-ブラウザが開くので許可する。`pnpm exec wrangler whoami` でログイン先のアカウントを確かめられる。
-
-### 2. 本番用の secret を用意する
-
-```sh
-cp .dev.vars.example .prod.vars
-```
-
-`.prod.vars` の `SESSION_SECRET` に、`openssl rand -base64 32` で新しく生成した値を入れる。
-ローカル開発用の `.dev.vars` とは別の値にする。必要な secret はこの 1 つだけで、`wrangler.jsonc` の
-`secrets.required` に並べてあるので、入れ忘れると Worker が起動しない。
-
-`.prod.vars` は gitignore 済み。`git status` に出ないことを確かめてから進む。
-
-### 3. デプロイする
-
-```sh
+cp .dev.vars.example .prod.vars   # set SESSION_SECRET to a new random value; it is the only secret
 pnpm run deploy
 ```
 
-投稿ページをビルドし、Worker と secret をまとめて送る (`vite build && wrangler deploy --secrets-file .prod.vars`)。
-終わると `https://gayagaya.<サブドメイン>.workers.dev` の URL が表示される。これが本番ホスト。
-
-### 4. デプロイ先に繋ぐアプリをビルドする
-
-アプリの接続先は、ビルドのときに環境変数 `GAYAGAYA_SERVER_URL` で埋め込む。画面に入力欄は無い。
-リポジトリ直下で、手順 3 で表示された URL を付けてビルドする。
+`pnpm run deploy` builds the page and sends the Worker and the secret. It prints the URL, such as `https://gayagaya.<subdomain>.workers.dev`.
+Then build the app against it, from the repository root:
 
 ```sh
-GAYAGAYA_SERVER_URL=https://gayagaya.<サブドメイン>.workers.dev pnpm --filter @gayagaya/desktop run make
+GAYAGAYA_SERVER_URL=https://gayagaya.<subdomain>.workers.dev pnpm --filter @gayagaya/desktop run make
 ```
 
-`apps/desktop/out/make/zip/darwin/arm64/` に zip ができる。これを使う Mac に移して展開すると `gayagaya.app` が得られる。
-署名・公証はしていないので、初回起動時に macOS の警告が出る場合がある。
+The zip lands in `apps/desktop/out/make/zip/darwin/arm64/`.
+A packaged app only accepts an `https://` server URL, because the host key would otherwise travel unencrypted.
+Without `GAYAGAYA_SERVER_URL`, a packaged app shows an error and can't create rooms.
 
-- `GAYAGAYA_SERVER_URL` は、パスもクエリも付かない `https://` の URL にする。パッケージしたアプリは `http://` を受け付けない
-  (ホスト用の鍵が暗号化されずに流れるため)。違うと、アプリは起動時にエラー (形が正しくないとき「GAYAGAYA_SERVER_URL が正しくありません」、
-  http のとき「https:// で始まる URL にしてください」) を出し、ルームを作れない
-- 指定せずにビルドしたアプリ (パッケージ済み) は、起動時に「接続先が設定されていません」と出し、ルームを作れない。
-  別のサーバーに黙って繋がないための挙動で、`localhost` には落ちない
-- `localhost:5180` が既定になるのは、パッケージしていない `start` のときだけ。`start` では `http://localhost` (`127.0.0.1`、`[::1]` も) を指定してもよい
+Not verified: a real deployment has not been tested yet, nor has joining by scanning the QR code with a phone.
 
-接続先を変えるときは、`GAYAGAYA_SERVER_URL` を変えて作り直す。
+## Project layout
 
-### 5. 動作を確かめる
+- `packages/shared`: types, validation schemas and constants shared by the server and the app.
+- `apps/server`: the Cloudflare Worker (relay, Durable Objects) and the participant web page.
+- `apps/desktop`: the Electron host app (control window and overlay).
 
-1. ブラウザで本番ホストを開く。「ルームは gayagaya のデスクトップアプリから作ります」という案内が出れば、静的ページは届いている
-2. 手順 4 で作ったアプリを開き、「ルームを作る」を押す。参加用 URL と QR コードが出て、「接続済み」になれば OK
-3. スマホかブラウザで参加用 URL を開き、ニックネームを入れて投稿する。ホストの画面に流れれば OK
+The design document is [docs/design.md](docs/design.md). It is written in Japanese.
 
-うまくいかないときは `pnpm exec wrangler tail` で Worker のログを見る。
+## Status
 
-### 値を変える・消す
-
-- `SESSION_SECRET` を変える: `.prod.vars` を直して `pnpm run deploy` し直す。`pnpm exec wrangler secret put SESSION_SECRET` でもよい。
-  変えると、参加者の参加の記録 (cookie) が使えなくなり、参加者はニックネームを入れ直す。ホスト用の鍵は影響を受けない
-- コードを更新する: `git pull` して `pnpm run deploy`。secret はデプロイで消えない
-- 公開をやめる: `pnpm exec wrangler delete`。Worker と、まだ残っているルームのデータが消える (元に戻せない)
-
-## 確かめていないこと
-
-- Cloudflare への実際のデプロイと、デプロイ先でのこの手順の通し (手順 3 から 5)
-- QR コードをスマホで読み取って参加すること
-- `GAYAGAYA_SERVER_URL` を付けた `make` で作ったアプリが `gayagaya.app` として動くこと (コードの読み取りだけで書いている)
+Pre-release. macOS only. The app is not signed or notarized, so build it on the Mac you use it on.
+Planned: optional Google sign-in per room, with a domain allow-list.
+Capacity: the free plan's daily quota is the limit to watch. 100 people posting once every 10 seconds would use up the day's 100,000 row writes in about 80 minutes, and the per-network limits don't protect that quota (details in the design document).
