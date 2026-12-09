@@ -164,6 +164,7 @@ apps/desktop/             twin と同じ形
     lanes.ts / flow.ts    レーンの選択と向き → 開始位置と終了位置 (純粋関数、テスト対象)
     combo.ts              リアクションのコンボ判定 (純粋関数、テスト対象)
     capacity.ts           画面に同時に置ける数の上限の判定 (純粋関数、テスト対象)
+    viewport.ts           窓のうち画面に見えている高さ (純粋関数、テスト対象)
     barrage.ts / heat.ts / milestones.ts  弾幕、盛り上がり、合計の節目の判定 (純粋関数、テスト対象)
     effects/              コンボとスパチャの canvas / DOM 演出
     style.css
@@ -464,7 +465,7 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 
 ### 8.2 オーバーレイ窓
 
-- プライマリディスプレイの全体を覆う。`transparent: true`、`frame: false`、`hasShadow: false`、`focusable: false`、`resizable: false`
+- プライマリディスプレイの全体を覆う。macOS は窓をメニューバーの下へ押し下げるので、窓の下端は画面の外に出る。描画の領域 (`#stage`) の高さを、窓のうち画面に見えているぶんに合わせる (`src/overlay/viewport.ts`)。窓の高さを画面にぴったり合わせる方法は採らない: 他のアプリが全画面になると macOS が窓を画面の外へ追い出し、全画面の上に流せなくなる (実機で確認)。`transparent: true`、`frame: false`、`hasShadow: false`、`focusable: false`、`resizable: false`
 - `win.setIgnoreMouseEvents(true)` でクリックを下の窓に通す
 - `win.setAlwaysOnTop(true, "screen-saver")` と
   `win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })` で、全画面表示のアプリやスライドの上にも出す

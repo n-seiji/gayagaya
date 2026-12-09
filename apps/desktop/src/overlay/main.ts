@@ -20,11 +20,24 @@ import {
 import { createReactionLayer } from "./reactions";
 import { createSpotlightLayer } from "./spotlight";
 import "./style.css";
+import { visibleHeightPx } from "./viewport";
 
 // オーバーレイ窓の renderer。新しい comment だけを流す (snapshot は合計の基準だけに使い、流さない。設計書 6.3、8.6)。
 // 投稿された文字列は必ず textContent で描く。
 
 const stage = document.getElementById("stage") as HTMLDivElement;
+
+// 描画の領域を、窓のうち画面に見えている高さに合わせる (下端の見切れを防ぐ)。
+const fitStageToScreen = (): void => {
+  const height = visibleHeightPx({
+    screenY: window.screenY,
+    innerHeight: window.innerHeight,
+    screenHeight: window.screen.height,
+  });
+  stage.style.height = `${height}px`;
+};
+fitStageToScreen();
+window.addEventListener("resize", fitStageToScreen);
 
 const BARRAGE_STAMP_MS = 1200;
 const FEVER_TEXT_MS = 2000;

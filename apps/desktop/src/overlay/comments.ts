@@ -132,8 +132,8 @@ export const createCommentLayer = (
     // 要素を置いてから測る (設計書 8.2 の flow.ts への入力)。
     const textWidth = node.offsetWidth;
     const textHeight = node.offsetHeight;
-    const screenWidth = window.innerWidth;
-    const screenHeight = window.innerHeight;
+    const screenWidth = stage.clientWidth;
+    const screenHeight = stage.clientHeight;
     const startAt = Date.now() + spec.delayMs;
     const pool = lanePoolFor(spec.direction);
     const allocation = pickLane(
