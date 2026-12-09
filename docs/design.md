@@ -2,11 +2,12 @@
 
 > このプロジェクトは 2026-12-09 に nico-dou から gaya に改名した。古いコミットメッセージの nico-dou は同じものを指す。
 
-画面の上をコメントが流れるアプリ。参加者は Web から Google でログインして投稿し、
-ホスト (画面を映している人) の Mac では Electron アプリが透明なウィンドウにコメントを流す。
+画面の上をコメントが流れるアプリ。ホスト (画面を映している人) が Mac のデスクトップアプリで 24 時間のルームを作り、
+参加者はそのルームの URL からニックネームだけで入って投稿する。コメントはホストの Mac の Electron アプリが透明なウィンドウに流す。
+サーバーはコメントを中継するだけで、データの置き場所はホストのアプリ。
 
 この文書は実装者向け。会話の経緯を知らない前提で、決めたことと、決めた理由、採らなかった案を書く。
-この文書のとおりに実装する。
+この文書のとおりに実装する。書いてあることは、コミット 14ea624 の時点のコードに合わせてある。
 
 - 参考にする既存リポジトリ
   - バックエンド: <https://github.com/n-seiji/conf-board> (Cloudflare Workers + Durable Object + 静的ページ)
@@ -14,49 +15,70 @@
 - 対象 OS: macOS のみ (twin と同じ)
 - 作業ブランチ: `main` に直接コミットする (本人の指示。ブランチを切らない)
 
+まだ実装していないものは「これから入れるもの」(→ 10.2) にまとめた。この文書の他の場所では、実装済みのことだけを書く。
+
 ## 1. 全体像
 
 ```
-参加者のブラウザ ──HTTPS──▶ Worker ──▶ Durable Object "Room" (SQLite)
-  (Google でログインして投稿)   │ 認証・セッション検証        │ コメント / ユーザー / スパチャ合計金額
-                              │                            │
-ホストの Mac (Electron) ◀──WebSocket──────────────────────┘
+参加者のブラウザ ──HTTPS──▶ Worker ──▶ Durable Object "Room" (1 ルーム = 1 つ、SQLite)
+  (ニックネームで参加して投稿)   │ cookie の検証、Origin の確認   │ 設定 (作成時刻、鍵のハッシュ)
+                              │                          │ 受け取り確認 (ack) の前のコメントだけ
+ホストの Mac (Electron) ◀──WebSocket (短命のチケットで接続)──┘
+  ├─ main: 鍵の保存、接続、コメントの記録 (ファイル)、ack
   ├─ オーバーレイ窓: 透明・クリック透過・最前面。コメントを流す
-  └─ 操作窓: コメント一覧、ユーザーごとのスパチャ合計金額、コメント削除
+  └─ 操作窓: 参加用 URL と QR、コメント一覧、ユーザーごとのスパチャ合計金額、削除、書き出し
 ```
+
+データの流れ:
+
+1. アプリが `POST /api/rooms` を呼ぶ。Worker がルーム ID とホスト用の鍵を乱数で作り、Durable Object に鍵のハッシュだけを渡す。
+   Durable Object は設定を保存し、作成の 24 時間後にアラームを 1 つ仕掛ける。応答 (`roomId`、`hostKey`、`joinUrl`、`expiresAt`) に鍵が載るのはこの 1 回だけ
+2. アプリは鍵を暗号化して保存し、`ws-ticket` で取ったチケットで WebSocket をつなぐ。つなぐとすぐ、ack されていないコメントが `snapshot` で届く
+3. 参加者が参加用 URL を開き、ニックネームを入れて参加する。Worker がルームごとの署名付き cookie を発行する
+4. 参加者がコメントを投稿する。Worker が cookie と入力を検証し、Durable Object がキュー (SQLite) に入れて、接続中のアプリへ `comment` を送る
+5. アプリはコメントを手元のファイルに書き、書き終えてから `{ type: "ack", seq }` を送る。サーバーは `seq` 以下をキューから消す。画面に流すのは、その後
+6. リアクションは保存せず、そのままアプリへ転送する
+7. 作成から 24 時間でアラームが鳴り、サーバーは接続を閉じて、保存しているものを全部消す。アプリの手元のコメントは残る
 
 | 構成要素 | 役割 | 技術 |
 | --- | --- | --- |
-| Worker | 静的ページの配信、Google ログイン、セッション検証、Durable Object への中継 | Cloudflare Workers |
-| Durable Object `Room` | 全状態の保持、WebSocket の配信 | SQLite storage、Hibernatable WebSocket |
-| 投稿ページ | ログイン、コメント投稿 | Vite、素の TypeScript (フレームワークなし) |
-| デスクトップアプリ | コメントを流す、一覧を見る、管理する | Electron Forge + Vite |
+| Worker | 静的ページの配信、ルームの作成、参加者の cookie の検証、ホストのチケットの発行、Durable Object への中継 | Cloudflare Workers |
+| Durable Object `Room` | 1 ルームぶんの設定と、ack 前のコメントの保持。WebSocket の配信。期限のアラーム | SQLite storage、Hibernatable WebSocket |
+| 投稿ページ | ルームの確認、ニックネームでの参加、コメント投稿 | Vite、素の TypeScript (フレームワークなし) |
+| デスクトップアプリ | ルームを作る、コメントを受け取って保存する、流す、一覧を見る、書き出す | Electron Forge + Vite |
 
-Durable Object のインスタンスは `main` の 1 つだけ (conf-board と同じ)。
-部屋を分ける機能は作らない。
+Durable Object のインスタンスはルームごとに 1 つ (`env.ROOM.getByName(roomId)`)。ルームの間で状態は共有しない。
 
 ## 2. やること / やらないこと
 
 やること:
 
-1. Web で Google ログインしてコメントを投稿する
-2. 投稿ごとに流れる向きを 8 種類から選ぶ
-3. スパチャ: 金額を選ぶと文字に色が付く投稿。回数や残高の制限は無い。ユーザーごとの合計金額を残す。課金はしない
-4. ホストの Mac の画面全体に、クリックを邪魔しない透明な窓でコメントを流す
-5. アプリでコメント一覧とユーザーごとのスパチャ合計金額を見る、コメントを消す
-6. リアクション: Google Meet のように絵文字をワンタップで飛ばす。同じリアクションが短時間に集まると、種類ごとの演出が出る (→ 4.5、8.5)
-7. スパチャの演出: 高額スパチャの表示、合計金額の節目のお祝い (→ 8.6)
+1. ホストがアプリからルームを作る。ルームは作成から 24 時間で終わり、サーバーのデータは全部消える。複数のルームを同時に開ける (ルームごとに別の Durable Object)
+2. 参加者は参加用 URL を開き、ニックネームだけで入ってコメントを投稿する
+3. 投稿ごとに流れる向きを 8 種類から選ぶ
+4. スパチャ: 金額を選ぶと文字に色が付く投稿。回数や残高の制限は無い。課金はしない。ユーザーごとの合計金額はアプリが手元のコメントから数える
+5. ホストの Mac の画面全体に、クリックを邪魔しない透明な窓でコメントを流す
+6. アプリで参加用 URL と QR コードを見せる、コメント一覧とユーザーごとのスパチャ合計金額を見る、コメントを消す、ルームのコメントを JSON で書き出す
+7. コメントの正本はホストのアプリ。手元のファイルに書いてから ack を送り、サーバーはその分を消す (→ 8.4)
+8. リアクション: Google Meet のように絵文字をワンタップで飛ばす。同じリアクションが短時間に集まると、種類ごとの演出が出る (→ 4.5、8.5)
+9. スパチャの演出: 高額スパチャの表示、合計金額の節目のお祝い (→ 8.6)
 
-やらないこと (頼まれていないので作らない):
+やらないこと (頼まれていないので作らない。または、採らないと決めた):
 
 - 課金、決済、チャージ、スパチャの回数や残高の制限
-- 部屋の切り替え、複数イベントの同時開催
+- ウェブからのルーム作成 (ルームはアプリからだけ作る。→ 11 の 6)
+- ルームの期限の延長や変更。ルームを期限より前にサーバーから消すこと (アプリの「ルームを終了」は、アプリがルームを手放すだけ。→ 8.3)
+- サーバーがコメントを期限まで持ち続けること (→ 11 の 8)
+- ログイン、メールアドレスや参加者の一覧のサーバーでの保存 (→ 5.1)。ニックネームの重複の禁止や、なりすましの対策
 - 表示するディスプレイの選択 (プライマリディスプレイ固定)
 - 投稿ページでのコメント一覧表示 (一覧はアプリだけで見る)
 - NG ワード、通報、BAN
 - Windows / Linux 対応、アプリの署名・公証・自動更新
-- メール OTP ログイン (Google ログインが実現できるので不要。→ 5.1)
-- ログインを特定のドメインに限ること (今後 OSS で公開するため、組織のドメインをコードに埋め込まない。→ 5.1)
+
+次の 2 つは、入れると決めたがまだ作っていない (→ 10.2)。
+
+- ルームごとの任意の「Google ログイン必須」と、メールのドメインの許可リスト
+- ルームの作成を同じ IP から 24 時間に 3 つまでにする制限
 
 ## 2.5 無料で運用する
 
@@ -65,11 +87,10 @@ Durable Object のインスタンスは `main` の 1 つだけ (conf-board と�
 | 対象 | 無料で使うもの | 設計への影響 |
 | --- | --- | --- |
 | Cloudflare | Workers Free プラン、`workers.dev` のドメイン | 下の上限に収める。独自ドメインは使わない |
-| Google ログイン | OAuth クライアント (無料) | なし |
-| アプリの配布 | 署名・公証なし (Apple Developer Program に入らない) | 使う Mac で `pnpm make` してビルドする |
-| CI | GitHub Actions の `ubuntu-latest` | macOS の runner を使わない (private リポジトリでは消費が 10 倍)。アプリのテストは純粋関数だけなので Linux で動く |
+| アプリの配布 | 署名・公証なし (Apple Developer Program に入らない) | 使う Mac で `pnpm --filter @gaya/desktop run make` してビルドする |
+| CI | GitHub Actions の `ubuntu-latest` | macOS の runner を使わない (private リポジトリでは消費が 10 倍)。アプリのテストは純粋関数と Node だけで動くので Linux で動く |
 
-Workers Free プランの Durable Objects の上限 (1 日あたり、UTC 0 時にリセット。2026-12 に確認):
+Workers Free プランの Durable Objects の上限 (1 日あたり、UTC 0 時にリセット。設計時に 2026-12 に確認した値で、この改訂では確かめ直していない):
 
 | 項目 | 上限 |
 | --- | --- |
@@ -79,59 +100,84 @@ Workers Free プランの Durable Objects の上限 (1 日あたり、UTC 0 時�
 | SQLite の行の読み取り | 5,000,000 |
 | 保存容量 | 5 GB |
 
+ルームごとに Durable Object を分けても、この上限はルームごとには増えない。数えるのはアカウント全体 (Cloudflare の料金の文書による。実測はしていない)。
 上限を超えると課金はされず、その種類の操作がエラーになる。つまり超えるとイベントの途中で投稿できなくなる。
 そのため次を守る:
 
 - **リアクションは 1 回ずつ送らない。** 投稿ページが 1 秒ぶんをまとめて 1 リクエストで送る (→ 4.5)。
   1 回ずつ送ると、50 人が 1 秒に 5 回連打しただけで 7 分ほどで 1 日のリクエスト上限に届く
-- **リアクションをテーブルに書かない。** 行の書き込みの上限を連打で使い切らないため
-- **Durable Object を起こしたままにしない。** Hibernatable WebSocket を使い、`setInterval`、alarm、
-  定期的な ping を Durable Object に置かない。接続の維持が要るなら `setWebSocketAutoResponse` を使う
-  (Durable Object を起こさずに応答できる)
-- **静的ページを Worker に通さない。** `run_worker_first` は `/api/*` と `/auth/*` だけにする。静的ファイルの配信は数えられない
-- **snapshot は 200 件で切る。** 行の読み取りを接続ごとに全件にしない
+- **リアクションを保存しない。** キューにも入れない。行の書き込みの上限を連打で使い切らないため
+- **Durable Object を起こしたままにしない。** Hibernatable WebSocket を使い、`setInterval` と定期的な ping を Durable Object に置かない。
+  アラームはルームの作成時に 1 つだけ仕掛け、鳴るのは期限の 1 回だけ。投稿の間隔の制限はメモリだけで持つ (休止して忘れても 1 秒ぶんの制限が緩むだけ)
+- **静的ファイルを Worker に通さない。** `run_worker_first` は `/api/*` と `/r/*` だけにする。
+  `/r/*` は、どのルーム ID にも同じ HTML を返すために Worker を通す。つまり参加用 URL を開くたびに Worker が 1 回動く
+- **snapshot は預かっている全部を返す。** 預かるのは 2,000 件までなので (→ 4.4)、読み取りはアプリの接続 1 回につき最大 2,000 行
 - Durable Object が上限のエラーを返したら、Worker は 503 と「本日の上限に達しました」を返す。握りつぶさない
 
-目安: 1 件のコメントは Worker 1 リクエスト + Durable Object 1 リクエスト + 数行の書き込み。
+目安: 1 件のコメントは Worker 1 リクエスト + Durable Object 1 リクエスト + アプリからの ack 1 メッセージ。
+行の書き込みは、追加で 1 行、ack での削除で 1 行 (`client_id` の一意インデックスの分は数えていない)。
 50 人が 1 時間使い、全員が 1 秒おきにリアクションを送り続けても 18 万リクエストで、これは上限を超える。
 実際の連打は断続的なので収まる見込みだが、確かめてはいない。足りなくなったら、リアクションを
 投稿者の WebSocket で送る形に変える (受信メッセージは 20 件で 1 リクエストと数えられる)。
 
+ルーム ID の形式が正しければ、存在しないルームへの問い合わせでも、その名前の Durable Object に `getInfo` を呼ぶ。
+保存は何も作らない (テーブルはルームを作ったときにだけ作る) が、リクエストとしては数える。
+
+ルームの作成そのものは、今は制限が無い (→ 10.2)。
+
 ## 3. リポジトリ構成
 
 pnpm workspace にする。Worker とアプリで、検証スキーマ・型・定数 (向きの一覧、スパチャの金額と色) を共有するため。
+`*.test.ts` は対象のファイルの隣に置き、下の一覧では省く。
 
 ```
 package.json              ルート。scripts: check / lint / format / typecheck / test を全 workspace に流す
 pnpm-workspace.yaml
+pnpm-lock.yaml
+tsconfig.json
+.gitignore
 .node-version
 .oxlintrc.json / .oxfmtrc.json
 .github/workflows/ci.yml
 docs/design.md            この文書
 packages/shared/
-  src/schemas.ts          valibot のスキーマ (API の入出力、WebSocket のイベント)
+  src/index.ts            全部をまとめて export する
+  src/schemas.ts          valibot のスキーマ (API の入出力、WebSocket のイベントとメッセージ)
   src/types.ts            スキーマから導出した型
   src/directions.ts       向きの定義
   src/flowShape.ts        向きごとの道の形 (まっすぐ・ジグザグ・カーブ) と、その波の計算 (オーバーレイと投稿ページで共通)
   src/superchat.ts        スパチャの金額と色の定義
   src/reactions.ts        リアクションの種類、コンボのしきい値
-  src/constants.ts        文字数上限、流れる時間など
+  src/constants.ts        文字数上限、ルームの寿命、預かる件数、流れる時間、演出のしきい値など
 apps/server/              conf-board と同じ形
   wrangler.jsonc
   vite.config.ts
   vitest.config.ts
   index.html              投稿ページ
-  src/worker/index.ts     ルーティング
-  src/worker/auth.ts      Google ログイン
-  src/worker/session.ts   セッション cookie の発行と検証
-  src/worker/host-auth.ts ホスト (アプリ) の認証。ここだけを通す (→ 5.3)
+  .dev.vars.example       ローカルの secret の雛形 (SESSION_SECRET だけ)
+  worker-configuration.d.ts  `pnpm run types` が作る Env の型 (整形の対象外)
+  src/worker/index.ts     ルーティング (パスとメソッドの表)
+  src/worker/roomRoutes.ts  ルームの作成・情報・参加・me・退出・コメント・リアクションの処理
+  src/worker/hostRoutes.ts  ホストのチケットの発行と、WebSocket の中継
+  src/worker/http.ts      応答の組み立て、Origin の確認、本文の検証 (サイズ上限つき)
+  src/worker/session.ts   参加者の cookie の発行と検証
+  src/worker/host-auth.ts ホストの Bearer の取り出しと、WebSocket 用チケットの発行・検証 (→ 5.3)
+  src/worker/tokens.ts    乱数、SHA-256、定数時間の比較
   src/worker/room.ts      Durable Object
+  src/worker/roomConfig.ts  Durable Object に置く設定の型と、期限の計算
+  src/worker/commentQueue.ts  ack 前のコメントの待ち行列 (SQLite)
+  src/worker/rateLimit.ts 同じ参加者の投稿間隔の制限 (メモリだけ)
+  src/worker/test-helpers.ts / test-env.d.ts  Worker のテスト用の道具
   src/web/                投稿ページ (フレームワークなし)
-    main.ts               ログイン状態で login.ts と postingPage.ts を切り替える
-    login.ts              ログイン画面
-    postingPage.ts        ログイン済みの画面の組み立て (上部のバー、設定、投稿、リアクション)
+    main.ts               パスを見て、案内の画面かルームの画面かを選ぶ
+    landing.ts            ルーム以外のパスの案内の画面
+    roomFlow.ts           ルームの確認、参加の有無で参加画面と投稿ページを切り替える
+    join.ts               ニックネームを入れて参加する画面
+    message.ts            行き止まりの画面 (ルームが無い、読み込めない)
+    postingPage.ts        参加済みの画面の組み立て (上部のバー、設定、投稿、リアクション)
+    texts.ts              共通の文言
     settingsCard.ts       向きと速度の折り畳みカード
-    settings.ts           向きと速度の保存と読み込み (localStorage)
+    settings.ts           向き・速度・ニックネームの保存と読み込み (localStorage)
     postForm.ts           本文、スパチャ、プレビュー、送信
     preview.ts            流れる様子の帯 (flowPath.ts の経路を使う)
     flowPath.ts           向きごとの経路の点列の計算 (形そのものは shared の flowShape.ts。テスト対象)
@@ -146,12 +192,22 @@ apps/server/              conf-board と同じ形
     style.css
 apps/desktop/             twin と同じ形
   forge.config.mts
-  vite.*.config.mts
-  src/main.ts
+  vite.main.config.mts    main への GAYA_SERVER_URL の埋め込み (→ 9)
+  vite.preload.config.mts / vite.renderer.config.mts
+  src/main.ts             窓、IPC、RoomController の組み立て
+  src/preload.ts          renderer に出す API (→ 8.1)
+  src/declarations.d.ts   Forge Vite plugin と GAYA_SERVER_URL の定数の宣言
+  src/shared/types.ts     main と renderer の間で共有する型 (ルームの状態、イベント、API)
   src/main/windows.ts     オーバーレイ窓と操作窓の生成
-  src/main/connection.ts  WebSocket 接続と再接続
-  src/main/secrets.ts     ホストトークンの保存 (safeStorage)
-  src/preload.ts
+  src/main/roomController.ts  ルームの状態・記録・接続を持つ main の唯一の持ち主 (→ 8.3、8.4)
+  src/main/roomState.ts   ルームの状態機械 (純粋関数、テスト対象。→ 8.3)
+  src/main/roomApi.ts     `POST /api/rooms` の呼び出し
+  src/main/roomStore.ts   今のルームと鍵の保存 (safeStorage)
+  src/main/commentLog.ts  コメントの記録 (ndjson) と、ack する seq の決め方
+  src/main/exportRoom.ts  JSON の書き出し
+  src/main/connection.ts  チケットの取得、WebSocket 接続と再接続
+  src/main/serverUrl.ts   接続先 (ビルド時の GAYA_SERVER_URL) の解決
+  src/main/userFacingError.ts  利用者に見せてよいエラーの印
   src/overlay/            オーバーレイ窓の renderer
     main.ts               イベントを各層へ振り分ける
     comments.ts           コメントの描画と弾幕の複製
@@ -168,18 +224,26 @@ apps/desktop/             twin と同じ形
     capacity.ts           画面に同時に置ける数の上限の判定 (純粋関数、テスト対象)
     viewport.ts           窓のうち画面に見えている高さ (純粋関数、テスト対象)
     barrage.ts / heat.ts / milestones.ts  弾幕、盛り上がり、合計の節目の判定 (純粋関数、テスト対象)
-    effects/              コンボとスパチャの canvas / DOM 演出
-    style.css
+    effects/              コンボとスパチャの canvas / DOM 演出 (index.ts と、種類ごとのファイル、共通の canvas.ts)
+    index.html / style.css
   src/control/            操作窓の renderer
+    main.ts               状態の保持と、ボタンの組み立て
+    state.ts              イベントの適用と、ユーザーごとの合計の計算 (純粋関数、テスト対象)
+    roomPanel.ts          ルーム欄 (状態ごとの表示、参加用 URL、期限、ボタン)
+    qr.ts                 参加用 URL の QR コード (SVG)
+    lists.ts              コメント一覧とユーザー一覧
+    dom.ts                DOM の小道具と、金額・時刻の表示
+    index.html / style.css
 ```
 
 既存実装に合わせる点:
 
 - パッケージマネージャ、lint、整形、テスト: pnpm、oxlint、oxfmt、vitest。設定は conf-board の `.oxlintrc.json` / `.oxfmtrc.json` / `tsconfig.json` を写す
 - Worker のテスト: `@cloudflare/vitest-pool-workers` (フェーズ 2 時点で `@cloudflare/vitest-plugin` に改名済みで将来更新されない旨の警告が出る。移行は互換日の見直しとまとめて行う)
-- 検証: valibot
+- 検証: valibot。セッションとチケットの署名: jose
 - 依存の版: conf-board と twin の `package.json` に揃え、導入時に最新の安定版を確かめる。`compatibility_date` は実装日にする (ただしフェーズ 2 時点では `@cloudflare/vitest-pool-workers` の workerd が対応する最新日付 2026-08-22 に合わせた。ツール側が追いついたら実装日に上げる))
 - `pnpm-workspace.yaml` に `nodeLinker: hoisted` を入れる。Electron Forge が平らな `node_modules` を前提にするため (twin の `pnpm-workspace.yaml` に同じ記述と理由がある)。`minimumReleaseAge` と `allowBuilds` も twin / conf-board に倣う
+- QR コードのために、アプリに `qrcode-generator` 2.0.4 (MIT、依存なし) を足した。符号化を自前で書くと数百行になり、スマホからの参加にはほぼ必須のため
 
 採らなかった案:
 
@@ -188,36 +252,37 @@ apps/desktop/             twin と同じ形
 
 ## 4. データ
 
-### 4.1 テーブル (Durable Object の SQLite)
+### 4.1 サーバーに置くもの (Durable Object)
 
-migration は conf-board の `_sql_schema_migrations` 方式を使う
-(`PRAGMA user_version` が使えないため。各バージョンを `transactionSync` で包む)。
+ルームごとの Durable Object が持つのは次の 2 つだけ。ユーザーのテーブルも、スパチャの合計も、リアクションも置かない。
+
+1. 設定: KV のキー `config` に `{ createdAt, hostKeyHash }`。`hostKeyHash` はホスト用の鍵の SHA-256 (hex)。鍵そのものは保存しない
+2. コメントのキュー (SQLite のテーブル `comments`): ホストのアプリがまだ ack していないコメントだけ
 
 ```sql
-CREATE TABLE users (
-  id TEXT PRIMARY KEY,                  -- Google の sub
-  email TEXT NOT NULL,
-  name TEXT NOT NULL,
-  superchat_total INTEGER NOT NULL,     -- これまでに投げたスパチャの合計金額 (円)
-  created_at INTEGER NOT NULL
-);
-
 CREATE TABLE comments (
-  id TEXT PRIMARY KEY,
-  client_id TEXT NOT NULL UNIQUE,       -- 二重送信の防止 (conf-board と同じ)
-  user_id TEXT NOT NULL,
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,  -- ルームの中の通し番号。ack や上限で消えた番号も再利用しない
+  id TEXT NOT NULL,
+  client_id TEXT NOT NULL UNIQUE,         -- 二重送信の防止 (conf-board と同じ)
+  user_id TEXT NOT NULL,                  -- 参加のたびに作る乱数 (→ 5.2)
+  user_name TEXT NOT NULL,                -- ニックネーム
   body TEXT NOT NULL,
   direction TEXT NOT NULL,
-  superchat_amount INTEGER,             -- スパチャの金額 (円)。NULL なら通常のコメント
-  flow_speed TEXT NOT NULL,             -- 投稿ページで選んだ速度 (slow / normal / fast)
-  seq INTEGER NOT NULL,
+  superchat_amount INTEGER,               -- スパチャの金額 (円)。NULL なら通常のコメント
+  flow_speed TEXT NOT NULL,               -- 投稿ページで選んだ速度 (slow / normal / fast)
   created_at INTEGER NOT NULL
 );
-
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- seq の採番
 ```
 
-セッションはテーブルに持たない (→ 5.2)。
+- テーブルはルームを作った (`create`) ときにだけ作る。ルームが無いのに問い合わせが来ても、テーブルは作らない
+- `seq` を AUTOINCREMENT にするのは、アプリが「seq N まで受け取った」と言えば、それより後は必ず新しいコメントだと言えるようにするため
+- 上限は 2,000 件。超えたら `seq` の小さい順に捨てる (→ 4.4)。ホストが長く不在のとき、古いものから失われる
+- `client_id` が預かり中のコメントにあれば、保存済みのコメントをそのまま返し、配信し直さない。
+  ack で消えた後の再送は新しいコメントになる (アプリが受け取り済みなので二重に表示されうるが、許容する)
+- 作成から 24 時間のアラームで、キューも設定も全部消す (`deleteAll`)。期限を過ぎたら、アラームが遅れていても無いものとして扱う
+- migration の仕組みは持たない。テーブルは `CREATE TABLE IF NOT EXISTS` でルームの作成時に作るだけで、`wrangler.jsonc` の migration は Durable Object のクラスの登録 (`v1`) だけ
+
+セッションは保存しない (→ 5.2)。
 
 ### 4.2 向き
 
@@ -255,29 +320,39 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- seq の採番
 
 - 通常のコメントは白文字に黒の縁取り (「草」だけ、「888」だけのコメントは表示側で緑と黄色になる。→ 8.2)。スパチャの色はその色より優先する。青と緑は、明るい背景でも暗い背景でも読めるよう、明るめの色にしている
 - 回数、残高、チャージの制限は無い。誰でも何度でも投げられる
-- ユーザーごとの合計金額を `users.superchat_total` に残す。コメントの INSERT と合計の加算は 1 つの `transactionSync` で行う
-- サーバーは一覧にない金額を 400 で拒否する
-- `client_id` が既存なら、保存済みのコメントをそのまま返し、合計は増やさない
-- コメントを削除しても合計は減らさない (投げた事実の記録として残す)
+- サーバーは一覧にない金額を 400 で拒否する。金額はコメントに付いてアプリへ届くだけで、サーバーは合計を持たない
+- ユーザーごとの合計金額は、アプリが手元のコメントの記録から数える (`src/control/state.ts` の `userTotals`)。
+  ユーザーは参加のたびに作る ID で区別するので、同じ人が参加し直す (退出や cookie の削除) と別のユーザーとして数える。
+  名前は、そのユーザーの一番新しいコメントのものを使う
+- コメントを削除すると、そのコメントの金額は合計から減る (旧設計の「削除しても減らさない」は、合計を列に持つ前提だった。今は持たない)
 - 画面に流すときは色だけを変える。金額は流さず、アプリの一覧に出す
+- 「スパチャ」という呼び方と「円」の単位は、後で変えるかもしれない。上の記述は今のコードの動き
 
 採らなかった案:
 
 - 使える回数をユーザーごとに持ち、ホストが変える: 本人の判断でやめた。制限をかけない
 - 残高をチャージして使う: 同上
 - 金額の自由入力: 色との対応を別に決める必要があり、入力の検証も増える
-- 合計をコメントから毎回集計する: 削除で合計が変わる。列に持てば 1 行読むだけで済む
+- 合計をサーバーのユーザーのテーブルに持つ: アプリが手元のコメントから数えれば足り、サーバーに残すデータと消す責任が増えるだけになる
 
 ### 4.4 上限
 
 | 項目 | 値 |
 | --- | --- |
-| コメント本文 | 1〜140 文字 (コードポイント単位。conf-board の `codePointLength` と同じ数え方) |
-| リクエスト本文 | 4096 バイト |
-| コメントの投稿間隔 | 同じユーザーは 1 秒に 1 件まで。超えたら 429 |
-| リアクションの間隔 | 同じユーザーは 1 秒に 1 リクエストまで。超えたら 429。1 リクエストに合計 10 回ぶんまで |
-| snapshot に入れるコメント | 新しい順に 200 件 |
+| コメント本文 | 1〜140 文字 (コードポイント単位。conf-board の `codePointLength` と同じ数え方。前後の空白は取り除いてから数える) |
+| ニックネーム | 1〜20 文字 (コードポイント単位。前後の空白は取り除いてから数える) |
+| リクエスト本文 | 4096 バイト。超えたら 400 |
+| コメントの投稿間隔 | 同じ参加者 (cookie の ID) は 1 秒に 1 件まで。超えたら 429 |
+| リアクションの間隔 | 同じ参加者は 1 秒に 1 リクエストまで。超えたら 429。1 リクエストに合計 10 回ぶんまで |
+| ルームの寿命 | 作成から 24 時間。参加者の cookie の期限も同じ時刻 |
+| 預かるコメント | ack 前のものを 2,000 件まで。超えたら古い順に捨てる。`snapshot` はこの全部 |
+| ホストのチケット | 30 秒 |
+| ルーム ID | 16〜64 文字の `A-Z a-z 0-9 _ -`。作るときは 16 バイトの乱数 (22 文字)。ホスト用の鍵は 32 バイトの乱数 (43 文字) |
+| アプリの再接続の間隔 | 1 秒から倍にして最大 30 秒 (→ 8.4) |
 | 流れる時間 | 6 秒 (既定。投稿ページで 9 / 6 / 4 秒を選び、コメントごとにその値で流す。表示名は 🐢 亀 / 🐇 うさぎ / 🐆 豹) |
+
+投稿の間隔の制限はメモリだけで持つので、Durable Object が休止して作り直されると、その分は緩む。
+ルームの作成の回数の制限は無い (→ 10.2)。
 
 ### 4.5 リアクション
 
@@ -293,12 +368,12 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- seq の採番
 | `thumbsup` | 👍 | 賛成 |
 | `rocket` | 🚀 | 打ち上げ |
 
-- リアクションはコメントとは別物。テーブルに保存せず、コメント一覧にも出さない。
+- リアクションはコメントとは別物。キューにもテーブルにも保存せず、コメント一覧にも出さない。
   連打されるものなので、保存すると行が増え続け、一覧がリアクションで埋まる
 - 投稿ページは押された回数を種類ごとに数え、1 秒ごとにまとめて送る (`{ counts: { clap: 3, heart: 1 } }`)。
   押していない 1 秒は何も送らない。無料の上限に収めるため (→ 2.5)
 - 1 リクエストで送れるのは全種類の合計で 10 回まで。超えた分は投稿ページが捨てる
-- サーバーは受け取ったら検証して、そのままアプリへ配信するだけ
+- サーバーは受け取ったら検証して、そのまま接続中のアプリへ配信するだけ。アプリが繋がっていなければ、捨てる
 - 配信するイベントに投稿者の情報は載せない (誰が押したかは画面に出さない)
 
 採らなかった案: 「8888」「草」などの文字をコメントとして投稿するボタン。コメント一覧が埋まり、
@@ -306,148 +381,180 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- seq の採番
 
 ## 5. 認証
 
-### 5.1 投稿者: Google ログイン
+### 5.1 参加者: ニックネームだけ
 
-Worker で OAuth 2.0 の認可コードフローを実装する (OpenID Connect)。
+参加者はニックネームを入れるだけで入る。サーバーはユーザーの一覧もメールアドレスも持たない。
+誰かを確かめる仕組みは無く、同じニックネームを別の人が使うことも止めない。
+参加者の ID とニックネームは、コメントの行 (ack まで) と cookie に付くだけで、それ以外には置かない。
 
-1. `GET /auth/google/start`: `state`、`nonce`、PKCE の `code_verifier` を作り、短命の cookie に入れて Google へリダイレクトする。scope は `openid email profile`
-2. `GET /auth/google/callback`: `state` を照合し、`code` をトークンエンドポイントで交換する
-3. 返ってきた ID トークンを検証する: 署名 (Google の JWKS)、`iss`、`aud`、`exp`、`nonce`、`email_verified === true`
-4. Durable Object にユーザーを upsert する (初回の合計金額は 0)
-5. セッション cookie を発行して `/` に戻す
-
-ID トークンの検証には `jose` を使う (`createRemoteJWKSet` + `jwtVerify`)。足す依存はこの 1 つ。
-JWKS の取得と署名検証を自前で書くより、検証漏れが起きにくい。セッションの署名にも同じものを使う。
-
-本人にしかできない準備 (実装者は手順を README に書く):
-
-- Google Cloud で OAuth クライアント (種類: ウェブアプリケーション) を作り、リダイレクト URI に
-  `https://<本番ホスト>/auth/google/callback` と `http://localhost:5173/auth/google/callback` を登録する。
-  ローカルの開発サーバーは `localhost:5173` で開く (conf-board の `vite.config.ts` は `127.0.0.1` に bind
-  しているので、`host: "localhost"` に変える。登録した URI とオリジンが違うとログインできない)
-- `GOOGLE_CLIENT_SECRET` などを Cloudflare の secret に入れる (→ 9)
+1. 参加用 URL (`/r/<ルーム ID>`) を開くと、ページが `GET /api/rooms/<ルーム ID>` でルームの有無を確かめ、`GET .../me` で参加済みかを確かめる
+2. 参加済みでなければ、ニックネームを入れる。`POST .../join` に `{ nickname }` を送る
+3. Worker が参加者の ID (`crypto.randomUUID()`) を作り、ID とニックネームを入れた署名付きの cookie を返す (→ 5.2)
+4. 以降の `comments` と `reactions` は、この cookie がある参加者だけが送れる
 
 採らなかった案:
 
-- メール OTP: メール送信の仕組みと OTP の保存・試行回数制限が要る。Google ログインで足りる
+- Google ログインを必須にする: 前の版 (コミット 5677fe3 まで) の方式。クラウドに置くデータを減らす目的で、いったんやめた。
+  ルームごとの任意の参加方法として戻す予定 (→ 10.2)
+- メールアドレスを保存する (マスクして保存することも含む): ホストが参加者を見分けるにはニックネームで足りる。
+  保存したアドレスは、持つだけでリスクになる。人数の少ないドメインでは、マスクしてもその人だと分かる
+- ユーザーをテーブルに持ち続ける: スパチャの合計はアプリが手元のコメントから数えれば足り、持てば消す責任が増えるだけになる
+- メール OTP: メール送信の仕組みと OTP の保存・試行回数制限が要る。ニックネームで足りる
 - Cloudflare Access: 投稿ページごと Access の背後に置けるが、Zero Trust の設定がコードの外に出て、ローカルやテストで再現できない
-- ドメイン制限 (`hd` クレームとメールアドレスのチェック): 投稿側からは読み取れず、設定と運用が増える。
-  今後 OSS で公開する予定なので、特定の組織に閉じる条件は入れない
 
-### 5.2 セッション
+### 5.2 参加者のセッション
 
-- 署名付き JWT (HS256、`SESSION_SECRET`) を cookie に入れる。中身は `sub`、`email`、`name`、`exp` (7 日)
-- cookie: `__Host-session`、`HttpOnly`、`Secure`、`SameSite=Lax`、`Path=/`
+- 署名付き JWT (HS256、`SESSION_SECRET`) を cookie に入れる。中身は `sub` (参加のたびに作る ID)、`nickname`、`roomId`、`iat`、`exp`。
+  `exp` はルームの期限と同じ時刻
+- cookie の名前は `__Host-gaya-<ルーム ID>`。属性は `HttpOnly`、`Secure`、`SameSite=Lax`、`Path=/`、`Max-Age` (期限までの秒数)。
+  ルームごとに別の cookie にして、別のルームの参加が混ざらないようにする。ルーム ID は cookie の名前と署名の中身の両方で縛る
+- 参加し直すと、別の ID になる (cookie を消した人や、別のブラウザの同じ人は、別の参加者として数える)
 - Worker が検証してから Durable Object を呼ぶ。呼び出しは Durable Object の RPC メソッドにし、
-  検証済みのユーザー (`sub`、`email`、`name`) を引数で渡す (例: `stub.postComment(user, input)`)。
-  conf-board のようにリクエストをそのまま `stub.fetch` で渡すのは WebSocket の接続だけにする。
-  利用者が付けたヘッダーや本文からユーザー ID を読む経路を作らない
-- 有効なセッションなのに `users` に行が無い場合 (テスト、データを消した後) は、Durable Object が投稿時に
-  セッションの中身から行を作る (合計金額は 0)。ログイン時の upsert と同じ関数を使う
-- 状態を変える API (`POST` / `PUT` / `DELETE`) は `Origin` ヘッダーが自分のオリジンと一致することを確かめる (CSRF 対策)
+  検証済みの参加者 (`id`、`name`) を引数で渡す (`stub.postComment(user, input)`)。
+  conf-board のようにリクエストをそのまま `stub.fetch` で渡すのは、ホストの WebSocket の接続だけにする。
+  利用者が付けたヘッダーや本文から投稿者を読む経路を作らない (本文に `user` を入れても無視する)
+- 状態を変える API (`join`、`leave`、`comments`、`reactions`) は `Origin` ヘッダーが自分のオリジンと一致することを確かめる (CSRF 対策)。`Origin` が無いものも拒否する
+- 退出 (`POST .../leave`) は cookie を消すだけ。署名済みの cookie を失効させる仕組みは無い
 - `SESSION_SECRET` が無ければ起動時に落とす (`wrangler.jsonc` の `secrets.required`)
+- `Secure` と `__Host-` の cookie なので、http の LAN の IP アドレスなど、localhost 以外の http では保存されない見込み (確かめていない)
 
 採らなかった案: セッションをテーブルに持つ。個別に失効できるが、今は失効させる操作が無い。
 
-### 5.3 ホスト (アプリ): 共有トークン
+### 5.3 ホスト (アプリ): ルームごとの鍵
 
-最初の版は、conf-board の `ADMIN_TOKEN` と同じ方式にする。
-
-- Worker の secret `HOST_TOKEN` と、アプリに入力したトークンを定数時間で比べる (conf-board の `timingSafeEqual`)
-- アプリはトークンを `safeStorage` で暗号化して保存する (twin の `src/main/secrets.ts` と同じ)。renderer には渡さない
-- ホスト用の API は `Authorization: Bearer <HOST_TOKEN>` を必須にする
+- ルームを作る (`POST /api/rooms`) と、Worker がホスト用の鍵を乱数で作る。応答に載せるのはこの 1 回だけで、`Cache-Control: no-store` を付ける。
+  サーバーが保存するのは鍵の SHA-256 だけ。全ルーム共通のトークンは無い
+- アプリは鍵を `safeStorage` で暗号化して保存する (`src/main/roomStore.ts`)。OS の暗号化が使えない環境では、平文では書かず、ルームを作らない。
+  renderer には渡さない (→ 8.1)。鍵を失ったら、そのルームには戻れない。再発行する API は無い
+- ホスト用の API は `Authorization: Bearer <鍵>` を必須にする。Worker は鍵の SHA-256 を Durable Object に渡し、定数時間で比べる
 - WebSocket は接続時にヘッダーを付けられないので、先にチケットを取る:
-  1. `POST /api/host/ws-ticket` (Bearer 必須) → 30 秒で切れる署名付きチケット (JWT、`aud: "host-ws"`) を返す
-  2. `GET /api/host/ws?ticket=<チケット>` で接続する。URL に載るのは短命のチケットだけで、トークン本体は載らない
-- ホストの認証は `src/worker/host-auth.ts` の 1 つの関数だけを通す。後でここを差し替える (→ 10.2)
+  1. `POST /api/rooms/<ルーム ID>/host/ws-ticket` (Bearer 必須) → 30 秒で切れる署名付きチケット (JWT、`aud: "host-ws"`、`sub` にルーム ID) を返す
+  2. `GET /api/rooms/<ルーム ID>/host/ws?ticket=<チケット>` で接続する。URL に載るのは短命のチケットだけで、鍵は載らない。
+     チケットは使い捨てではなく、30 秒の間は何度でも使える。別のルームのチケットでは入れない
+- チケットの発行と検証は `src/worker/host-auth.ts`、鍵の比較は `Room.verifyHostKey`
 
-conf-board と違い、WebSocket とコメント一覧を公開しない。投稿者のメールアドレスと名前が載るため。
+conf-board と違い、WebSocket を公開しない。コメントに参加者の ID とニックネームが載るため。
+
+採らなかった案:
+
+- 全ルーム共通の `HOST_TOKEN` (前の版の方式): ルームごとに鍵を分ければ、1 つの鍵が漏れても他のルームに及ばない。また、アプリに入力欄も要らない
+- ウェブにルームを作る画面を置く: ホストはどのみちアプリが要る。アプリから作れば、鍵を画面に出すことも、貼り付けてもらうことも要らない
+
+### 5.4 これから入れる認証
+
+「Google ログイン必須」のルームと、ルーム作成の IP 制限は、まだ実装していない。→ 10.2。
 
 ## 6. API
 
 エラーは `{ "error": "<利用者向けの文>" }` と HTTP ステータスで返す。内部の詳細は `console.error` に出す (observability を有効にする)。
+想定外の例外は 500「サーバーエラーが発生しました」、Durable Object の上限のエラーは 503「本日の上限に達しました」。
+どれにも当たらないパスやメソッドは 404「見つかりません」。
 
-`wrangler.jsonc` の `run_worker_first` は `["/api/*", "/auth/*"]` にする。
-conf-board は `/api/*` だけなので、そのまま写すと `/auth/*` が静的ファイル扱いになり 404 になる。
+`wrangler.jsonc` の `run_worker_first` は `["/api/*", "/r/*"]` にする (→ 2.5)。
 
-### 6.1 投稿者向け (`/api/*` はセッション cookie 必須で、無ければ 401。`/auth/*` は不要)
+ルーティングは `src/worker/index.ts` の表 (`<メソッド> <ルーム ID より後のパス>`) で行う。
+形式が正しくないルーム ID (→ 4.4) は、存在しないルームと同じ 404「このルームはありません」にする。
 
-| メソッド | パス | 入力 | 出力 |
-| --- | --- | --- | --- |
-| GET | `/auth/google/start` | - | Google へリダイレクト |
-| GET | `/auth/google/callback` | `code`, `state` | cookie を付けて `/` へリダイレクト |
-| POST | `/auth/logout` | - | cookie を消して 204 |
-| GET | `/api/me` | - | `{ user: { name, email, superchatTotal } }` |
-| POST | `/api/comments` | `{ body, direction, superchatAmount?, flowSpeed?, clientId }` | 201 `{ comment, superchatTotal }` |
-| POST | `/api/reactions` | `{ counts }` (種類 → 回数) | 204 |
+### 6.1 ルームと参加者向け
 
-`POST /api/reactions` の失敗: 400 (検証)、401 (未ログイン)、429 (間隔)。
+以下の `<id>` は `/api/rooms/<id>`。
 
-`POST /api/comments` の失敗: 400 (検証)、401 (未ログイン)、429 (投稿間隔)。
+| メソッド | パス | 入力 | 成功 | 失敗 (評価の順) |
+| --- | --- | --- | --- | --- |
+| POST | `/api/rooms` | なし (認証も無い) | 201 `{ roomId, hostKey, joinUrl, expiresAt }` (`Cache-Control: no-store`)。`joinUrl` は `<リクエストのオリジン>/r/<roomId>` | 500、503 |
+| GET | `/api/rooms/<id>` | なし | 200 `{ roomId, expiresAt }` | 404 (ルームが無い、期限切れ) |
+| POST | `/api/rooms/<id>/join` | `{ nickname }` | 200 `{ user: { id, name }, expiresAt }` と `Set-Cookie` | 403 (Origin) → 404 → 400 (ニックネームの検証) |
+| GET | `/api/rooms/<id>/me` | cookie | 200 `{ user: { id, name }, expiresAt }` | 404 → 401 (参加していない) |
+| POST | `/api/rooms/<id>/leave` | cookie は見ない | 204 と、cookie を消す `Set-Cookie` | 403 (Origin) → 404 |
+| POST | `/api/rooms/<id>/comments` | `{ body, direction?, superchatAmount?, flowSpeed?, clientId }` | 201 `{ comment }` | 404 / 401 (cookie が無い) → 403 (Origin) → 400 (検証) → 404 → 429 (投稿間隔) |
+| POST | `/api/rooms/<id>/reactions` | `{ counts }` (種類 → 回数) | 204 | 404 / 401 → 403 → 400 → 404 → 429 (間隔) |
 
-### 6.2 ホスト向け (`Authorization: Bearer` 必須。無ければ 401)
+- `comments` の `direction` の省略時は `rtl`、`flowSpeed` の省略時は `normal`、`superchatAmount` の省略時は通常のコメント。`clientId` は UUID。本文は前後の空白を取り除く
+- 401 は「ルームへの参加が必要です」、403 は「Origin が一致しません」、429 は「投稿の間隔が短すぎます」「リアクションの間隔が短すぎます」
+- 400 は、検証に落ちた最初の項目の文。JSON として読めない、または形が合わないときは「リクエストの形式が正しくありません」、4096 バイトを超えると「リクエストが大きすぎます」
+- `comments` と `reactions` の 404 / 401 は、cookie が有効ならそのまま通り、無ければルームの有無で分ける (ルームが無ければ 404、あれば 401)
+- `POST /api/rooms` の作成は、今は誰でも何度でもできる (→ 10.2)
 
-| メソッド | パス | 入力 | 出力 |
-| --- | --- | --- | --- |
-| POST | `/api/host/ws-ticket` | - | `{ ticket }` |
-| GET | `/api/host/ws?ticket=` | (Bearer ではなくチケットで認証) | WebSocket |
-| DELETE | `/api/host/comments/:id` | - | 204 |
+### 6.2 ホスト向け (`Authorization: Bearer <鍵>` またはチケット)
 
-### 6.3 WebSocket のイベント (サーバー → アプリ)
+| メソッド | パス | 入力 | 成功 | 失敗 |
+| --- | --- | --- | --- | --- |
+| POST | `/api/rooms/<id>/host/ws-ticket` | `Authorization: Bearer <鍵>` | 200 `{ ticket }` | 404 (ルームが無い)、401「認証が必要です」(鍵が無い、違う) |
+| GET | `/api/rooms/<id>/host/ws?ticket=` | チケット (Bearer ではない) | 101 (WebSocket) | 404 → 401 (チケットが無い、期限切れ、別のルーム、でたらめ) → 426「WebSocket で接続してください」(Upgrade ヘッダーが無い) |
+
+ホスト用の API でコメントを削除するものは無い。削除はアプリの手元の記録からだけ行う (→ 8.4)。
+
+### 6.3 WebSocket のメッセージ
+
+サーバー → アプリ (`ServerEvent`) と、アプリ → サーバー (`HostMessage`):
 
 ```ts
 type Comment = {
-  id: string;
+  id: string; // サーバーが付ける UUID
   body: string;
   direction: Direction;
   superchatAmount: SuperchatAmount | null;
   flowSpeed: FlowSpeed;
-  seq: number;
+  seq: number; // ルームの中の通し番号
   createdAt: number;
-  user: { id: string; name: string; email: string };
+  user: { id: string; name: string }; // 参加者。メールアドレスは無い
 };
-type User = { id: string; name: string; email: string; superchatTotal: number };
 
 type ServerEvent =
-  | { type: "snapshot"; comments: Comment[]; users: User[] }  // 接続直後に 1 回
-  | { type: "comment"; comment: Comment }                     // 新しい投稿
-  | { type: "reaction"; counts: Partial<Record<ReactionId, number>> }  // 1 人の 1 秒ぶん
-  | { type: "delete"; id: string }
-  | { type: "user"; user: User };                             // 新規ユーザー、合計金額の変化
+  | { type: "snapshot"; comments: Comment[] } // 接続の直後に 1 回。ack されていないコメントを古い順に
+  | { type: "comment"; comment: Comment } // 新しい投稿
+  | { type: "reaction"; counts: Partial<Record<ReactionId, number>> }; // 1 人の 1 秒ぶん。投稿者は載せない
+
+type HostMessage = { type: "ack"; seq: number }; // seq 以下のコメントをサーバーが捨ててよい
 ```
 
-- `snapshot` は一覧を埋めるためだけに使う。画面に流すのは `comment` だけ。
-  再接続のたびに過去のコメントが全部流れ直すのを防ぐ
+- `snapshot` は、アプリが手元の一覧を埋めるためだけに使う。画面に流すのは `comment` だけ。
+  アプリが繋がっていなかったあいだの分や、再接続のたびの分が、全部流れ直すのを防ぐ (→ 8.4)
+- `ack` の `seq` は 0 以上の整数。それ以外のメッセージ (JSON でない、形が違う、バイナリ) を受け取ると、サーバーは警告を出して 1008 で接続を閉じる
+- 期限になると、サーバーは 1001「room expired」で接続を閉じる。アプリは 1001 を、ルームの期限切れとして扱う (→ 8.4)
+- 1 つのルームに複数の接続があれば、全部に配信する。どれかの `ack` で、全部の接続に共通のキューから消える
 - アプリ側は受け取ったイベントを valibot で検証する。検証に落ちたイベントは捨てて `console.error` に出す
-- クライアントからサーバーへのメッセージは無い
 - Hibernatable WebSocket を使い、配信は毎回 `ctx.getWebSockets()` を走査する (conf-board と同じ)
+
+### 6.4 ページと静的ファイル
+
+- `GET /r/<ルーム ID>` (末尾の `/` は有っても無くてもよい): ルームの有無にかかわらず、同じ `index.html` を返す。ルームの有無はページが API に聞く。`/r/` の下のそれ以外のパスは 404
+- それ以外の GET は、ビルドした静的ファイル (`/` は案内の画面)。静的ファイルが無ければ 404 (`not_found_handling: "none"`)
 
 ## 7. 投稿ページ
 
 1 画面。フレームワークは使わない (conf-board と同じ)。`apps/server/src/web/` に機能ごとのモジュールで置く (→ 3)。
+画面は URL のパスで決まる。
 
-- 未ログイン: 「Google でログイン」ボタンだけ
-- ログイン済み: 上から順に、上部のバー、設定のカード、投稿のカード、リアクションのバーを置く
-  - 上部のバー: ブランド表示、ユーザー名、ログアウト
+- `/` など、`/r/<ルーム ID>` でないパス: 案内の画面。「ルームは gaya のデスクトップアプリから作ります。ホストが見せる URL か QR コードから参加してください。」と出す。ここからルームは作れない
+- `/r/<ルーム ID>`: まず `GET /api/rooms/<ルーム ID>` でルームを確かめる。ID の形式が正しくないときは、API を呼ばずに同じ画面を出す
+  - ルームが無い (404): 「このルームはありません (ルームは作成から 24 時間で消えます)」
+  - 確かめられない (通信できない、想定外の応答): 「送信に失敗しました。もう一度お試しください」(または、サーバーが返した文) をエラーとして出す
+  - ルームがあれば、`GET .../me` で参加済みかを確かめる。参加済みなら投稿ページ、401 なら参加画面
+- 参加画面: ニックネームの入力欄 (20 文字まで) と「参加する」ボタンだけ。前に参加したときのニックネームを `localStorage` (`gaya:nickname`) から入れておく。
+  空白だけのあいだはボタンを押せない。サーバーが返したエラーの文 (ニックネームの検証など) は、そのままフォームの中に出す
+- 参加済み (投稿ページ): 上から順に、上部のバー、設定のカード、投稿のカード、リアクションのバーを置く
+  - 上部のバー: ブランド表示、ニックネーム (「◯◯ さん」)、退出。退出は `leave` を呼び、リアクションの定期送信を止めて、ページを読み込み直す (参加画面に戻る)。向きと速度の設定は残す
   - 設定のカード (上): 折り畳めるカード (`details`)。見出しは「流れの設定」で、閉じていても今の向きと速度を右に出す。開くと向きと速度をチップ状のボタンで並べ、「向きと速度は次回も引き継がれます」の説明を付ける
     - 向き (8 種類。既定は `rtl`)。矢印のアイコンで示し、方角の名前は画面に出さない (4.2)。選んだ値は `localStorage` (`gaya:direction`) に保存し、次回も引き継ぐ
     - 速度 (🐢 亀 9 秒 / 🐇 うさぎ 6 秒 / 🐆 豹 4 秒。既定は `normal`)。
       選んだ値は `localStorage` (`gaya:flowSpeed`) に保存し、次の投稿から効く
-    - 壊れた値が入っていても既定に落とす。ログアウトしても設定は残してよい
+    - 壊れた値が入っていても既定に落とす。退出しても設定は残す
   - 投稿のカード (下): 本文の入力欄 (24px、「あと ◯ 文字」の残りを表示し、20 文字以下で色を変える)、
-    流れ方のプレビュー、スパチャ、自分の合計金額、エラー、送信ボタンをまとめる。
-    先頭に見出し「コメントを送る」を出し、フォームの名前として `aria-labelledby` で結ぶ。縦を取らないよう小さめにし、設定を閉じた状態で 390 × 844 のとき、カード全体がリアクションのバーの上に収まる
+    流れ方のプレビュー、スパチャ、エラー、送信ボタンをまとめる。参加者に合計金額は見せない。
+    先頭に見出し「コメントを送る」を出し、フォームの名前として `aria-labelledby` で結ぶ
     - プレビュー: 入力欄の下の帯に、今の向き・速度で文字が繰り返し流れる。入力中はその 1 行目を流し (止まってから 0.3 秒後に流し直す)、
       スパチャの金額を選ぶとその色になる。向きごとの形 (まっすぐ・ジグザグ・カーブ) とその波は `@gaya/shared` の `flowShape.ts` を、オーバーレイと同じものを使う。点列の計算は `flowPath.ts`
     - スパチャは「なし」と 5 段階の金額を色付きのチップで選ぶ。選ぶと入力欄の枠も同じ色になる
     - 送信ボタンは、本文が空白だけのとき、上限を超えたとき、送信中のときは押せない。Cmd/Ctrl + Enter でも送れる (IME の変換中は除く)
-    - 成功したら、送った文字が入力欄から選んだ向きへ飛んでいく (`flyOff`)。本文を空にし、スパチャを「なし」に戻し、合計金額を更新し、ボタンを 1.4 秒だけ「送信しました」にする。向きと速度は選んだまま残す
+    - 成功したら、送った文字が入力欄から選んだ向きへ飛んでいく (`flyOff`)。本文を空にし、スパチャを「なし」に戻し、ボタンを 1.4 秒だけ「送信しました」にする。向きと速度は選んだまま残す
     - 失敗したらカードを小さく揺らし、エラーを出す
   - リアクションのボタン 7 つ (4.5 の絵文字)。画面の下に常に並べ、連打できる。送信は 1 秒ごとにまとめる (→ 4.5)。
     押した絵文字がボタンから小さく浮き上がって、送れたことが分かるようにする。入力欄の本文には触らない。
-    1 秒の合計が 10 回に達した後に押した分は送らずに捨て、「連打しすぎです。少し待ってね」を 0.9 秒出す
-- エラー: サーバーが `{ error }` を返したときはその文をそのまま出す。応答が読めない、想定の形でない、通信できないときは「送信に失敗しました。もう一度お試しください」を出し、詳細は `console.error` に残す
-- サーバーの応答は `@gaya/shared` のスキーマ (`apiErrorResponseSchema`、`createCommentResponseSchema` など) で境界で検証する
+    1 秒の合計が 10 回に達した後に押した分は送らずに捨て、「連打しすぎです。少し待ってね」を 0.9 秒出す。送信に失敗しても画面には出さず、`console.error` に残す
+- エラー: サーバーが `{ error }` を返したときはその文をそのまま出す。応答が読めない、想定の形でない、通信できないときは「送信に失敗しました。もう一度お試しください」を出し、詳細は `console.error` に残す。
+  ルームの期限が切れたあとの投稿は 404 になり、「このルームはありません」が投稿のエラーとして出る
+- サーバーの応答は `@gaya/shared` のスキーマ (`apiErrorResponseSchema`、`roomInfoSchema`、`meResponseSchema` など) で境界で検証する
 - 動きを減らす設定 (`prefers-reduced-motion`) のときは、飛ばす演出、揺れ、プレビューの動きを止める
 - スマホで使う前提の幅にする
 
@@ -455,15 +562,41 @@ type ServerEvent =
 
 ### 8.1 プロセスの分担
 
-- main: ホストトークンの保存、WebSocket 接続、ホスト向け API の呼び出し。受け取ったイベントを 2 つの窓へ IPC で配る
-- renderer (オーバーレイ窓、操作窓): 表示だけ。トークンにも Node の API にも触れない
+- main (`RoomController`): ルームの状態、ホスト用の鍵、コメントの記録、WebSocket 接続、ack、サーバーの API の呼び出し。受け取ったものを 2 つの窓へ IPC で配る
+- renderer (オーバーレイ窓、操作窓): 表示だけ。鍵にも Node の API にもサーバーへの通信にも触れない
 
-接続を main に置く理由: トークンを renderer に渡さずに済み、接続が 1 本で済む。
+状態と通信を main に置く理由: 鍵を renderer に渡さずに済み、接続が 1 本で済み、記録と ack の順序 (→ 8.4) を 1 か所で守れる。
 
 全ての窓で `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true` (twin と同じ)。
-preload が公開する API は、イベントの購読、コメントの削除、接続設定の保存、オーバーレイの表示切り替えだけ。
-コメントの速度は投稿ページの設定をコメントが持つため、アプリ側で共有しない (→ 7、8.2)。
 Fuses の設定は twin の `forge.config.mts` を写す。
+
+preload が公開する API (`window.gaya`) は次だけ。
+
+| 名前 | 内容 |
+| --- | --- |
+| `ready()` | 購読を始めたあとに呼ぶ。main が今の状態を、購読したイベントとして送り返す (窓の読み込みより早く送ると、取りこぼすため) |
+| `createRoom()` / `endRoom()` | ルームを作る / 手放す |
+| `deleteComment(id)` | 手元の記録からコメントを消す |
+| `copyJoinUrl()` | 参加用 URL をクリップボードに入れる |
+| `exportComments()` | 保存先を選ばせて JSON で書き出す。結果は `saved` (パス付き) か `cancelled` |
+| `getOverlayVisible()` / `setOverlayVisible(visible)` | オーバーレイ窓の表示 / 非表示 |
+| `onControlEvent(listener)` / `onOverlayEvent(listener)` | 窓へのイベントの購読 |
+
+main から窓へ送るイベント (`src/shared/types.ts`):
+
+| 送り先 | イベント | 内容 |
+| --- | --- | --- |
+| 操作窓 | `state` | ルームの状態 (→ 8.3)。状態が変わるたびに送る |
+| 操作窓 | `history` | 記録済みのコメント全部。読み込み時、削除の後、バックログを受け取った後、ルームを手放した後 |
+| 操作窓 | `comment` | 今届いた新しいコメント 1 件 |
+| オーバーレイ窓 | `history` | 記録済みのコメント全部。合計金額の基準にだけ使い、流さず、祝わない (→ 8.6) |
+| オーバーレイ窓 | `comment` | 今届いた新しいコメント 1 件。これだけを流す |
+| オーバーレイ窓 | `reaction` | リアクションの回数 (→ 8.5) |
+
+どのイベントにも鍵は含めない (テストで確かめる)。ルームの情報として窓に見せるのは `roomId`、`joinUrl`、`expiresAt` だけ。
+
+macOS では窓を全部閉じてもアプリは終わらず、コメントの受け取りと保存を続ける (終わるのは Cmd + Q のとき)。
+アプリを開き直す (Dock のアイコン) と、閉じた窓を作り直す。
 
 ### 8.2 オーバーレイ窓
 
@@ -509,20 +642,94 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 - クリック、スクロール、ドラッグが下の窓に通るか
 - 画面共有 (Zoom / Google Meet の「画面全体」) に映るか。ウィンドウ単位の共有には映らないのが正しい挙動
 
-### 8.3 操作窓
+### 8.3 操作窓とルームの状態
 
-通常の窓。
+通常の窓 (1100 × 800)。上から、ルーム欄、メッセージ、オーバーレイの表示の切り替え、コメント一覧とユーザー一覧を置く。
+サーバーの URL や鍵の入力欄は無い (接続先はビルドで決まる。→ 9)。
 
-- 接続設定: サーバーの URL とホストトークンの入力。接続状態 (接続中 / 切断 / 認証エラー) を表示
-- コメント一覧: 新しい順。本文、投稿者の名前とメール、向き、スパチャの金額 (その色で表示)、時刻。各行に削除ボタン
-- ユーザー一覧: 名前、メール、スパチャの合計金額。合計金額の多い順
+- ルーム欄は、ルームの状態に応じて変わる (下の表)。ルームが動いている間は、状態の表示 (接続中… / 接続済み / 切断中 (つなぎ直しています))、
+  参加用 URL とその「コピー」、QR コード、期限 (「◯◯ まで」)、「書き出す (JSON)」、「ルームを終了」を出す
+- 「ルームを作る」の下に「ルームは作ってから 24 時間で終わります。コメントはこの Mac にだけ保存されます。」と出す
+- 「ルームを終了」は確認を挟む。「サーバーに残っているコピーは期限で消えます。この Mac に保存したコメントは残ります。」。
+  押すとアプリがルームを手放す (接続を止め、保存した鍵を消し、状態を「ルーム無し」に戻す)。サーバーには何も送らない。
+  サーバーのルームは期限まで残り、参加者は投稿できるが、受け取るアプリがいないので、そのコメントは誰にも届かず、期限で消える
+- コメント一覧: 新しい順。本文、投稿者のニックネーム、向き、時刻、スパチャの金額 (その色で表示)。各行に削除ボタン (手元の記録から消す)
+- ユーザー一覧: ニックネームとスパチャの合計金額。合計金額の多い順 (同額は ID 順)。手元のコメントから数える (→ 4.3)
 - オーバーレイの表示 / 非表示の切り替え
 - 速度の設定は操作窓には置かない。投稿ページで選んだ値をコメントごとに使う (→ 7、8.2)
+- 投稿された文字列は必ず `textContent` で描く
 
-### 8.4 再接続
+ルームの状態は `src/main/roomState.ts` の `reduceRoom` (副作用の無い状態機械) が 1 つだけ持つ。
 
-切れたら 1 秒から始めて最大 30 秒まで間隔を倍にしながら再接続する。再接続のたびにチケットを取り直す。
-401 が返ったら再接続をやめ、操作窓に「トークンが違います」と出す。
+| 状態 | 意味 | 操作窓の表示 |
+| --- | --- | --- |
+| `no-room` | ルームが無い (起動直後の保存なし、手放した後) | 「ルームを作る」 |
+| `creating` | サーバーにルームを作らせている | 「ルームを作っています…」と、押せない「ルームを作る」 |
+| `connecting` | ルームがあり、接続を試みている | 状態「接続中…」、参加用 URL・QR・期限、書き出し、終了 |
+| `connected` | 接続している | 状態「接続済み」、同上 |
+| `disconnected` | 切れて、つなぎ直す待ち | 状態「切断中 (つなぎ直しています)」、同上 |
+| `expired` | 期限が切れた | 「ルームの期限が切れました」、「ルームを作る」、書き出し、終了 |
+| `error` | 理由 (`reason`) 付きの失敗。メッセージを出す | メッセージ。`config` 以外なら「ルームを作る」。ルームがあれば書き出しと終了 |
+
+`error` の理由:
+
+| `reason` | 起きるとき | メッセージ |
+| --- | --- | --- |
+| `config` | 接続先 (`GAYA_SERVER_URL`) が無い、または正しくない (→ 9) | 接続先が設定されていません / `GAYA_SERVER_URL` が正しくありません |
+| `create` | ルームを作れなかった (サーバーに繋げない、応答が合わない、OS の暗号化が使えない) | 原因が利用者に見せてよいものならその文、そうでなければ「ルームを作れませんでした。サーバーに接続できるか確かめて、もう一度お試しください」 |
+| `storage` | 保存したルームを読めない、コメントを書けない | 「保存されたルームを読み込めませんでした。新しいルームを作ってください」/「コメントをこの Mac に保存できませんでした。空き容量を確かめて、アプリを開き直してください」 |
+| `unauthorized` | `ws-ticket` が 401 (鍵が合わない) | 「このルームのホスト用の鍵が合いません」 |
+
+状態の遷移 (イベントごと):
+
+| イベント | 起きるとき | どこから | 次の状態 |
+| --- | --- | --- | --- |
+| `config-invalid` | 起動時に接続先が使えない | どこからでも | `error` (`config`、ルーム無し) |
+| `restore` | 起動時に、保存されたルームがある | 起動直後 | 期限内なら `connecting`、期限が過ぎていれば `expired` |
+| `create-requested` | 「ルームを作る」 | `no-room`、`expired`、`error` (`config` 以外) | `creating` (それ以外では何もしない) |
+| `created` | サーバーがルームを作り、鍵を保存し終えた | `creating` | `connecting` |
+| `create-failed` | 作成に失敗 | `creating` | `error` (`create`) |
+| `socket-connecting` / `socket-open` / `socket-closed` | 接続の変化 | `connecting`、`connected`、`disconnected` | `connecting` / `connected` / `disconnected` |
+| `unauthorized` | `ws-ticket` が 401 | 上の 3 つ | `error` (`unauthorized`、ルームは残す) |
+| `gone` | `ws-ticket` が 404、または 1001 で閉じられた | ルームがあり、`error` でない状態 | `expired` |
+| `tick` | 期限の時刻 (タイマー) | 上の 3 つ | 期限を過ぎていれば `expired` |
+| `storage-failed` | 記録の読み書きに失敗 | どこからでも | `error` (`storage`、ルームがあれば残す) |
+| `end` | 「ルームを終了」 | どこからでも | `no-room` |
+
+接続を保つのは `connecting`、`connected`、`disconnected` の間だけ。それ以外の状態に移ると、接続も期限のタイマーも止める。
+起動時は、保存されたルームを読み、記録のファイルを開き、期限内なら接続する。
+
+### 8.4 再接続と受け取り (ack)
+
+再接続:
+
+- 切れたら 1 秒から始めて最大 30 秒まで間隔を倍にしながら再接続する。つながれば 1 秒に戻す。再接続のたびにチケットを取り直す
+- チケットが 401: 再接続をやめ、操作窓に「このルームのホスト用の鍵が合いません」と出す
+- チケットが 404、または 1001 で閉じられた (ルームの期限切れ): 再接続をやめ、期限切れの状態にする
+- ネットワークの失敗や、それ以外の閉じ方は、再接続する
+
+コメントの記録 (`src/main/commentLog.ts`):
+
+- ルーム 1 つにつきファイル 1 つ。1 行 1 コメントの ndjson で、アプリのデータフォルダの `rooms/<ルーム ID>.ndjson`
+  (macOS では通常 `~/Library/Application Support/gaya` の下。`app.getPath("userData")`)。ホストのアプリが持つ唯一の正本
+- 追記は、まだ記録に無い `id` のコメントだけを書く (二重に届いても二重に書かない)
+- 削除は、一時ファイルに書いてから置き換える (書き途中で落ちても元のファイルが残る)。書き込みは 1 本の列に並べ、追記と書き直しが入り混じって行が壊れないようにする
+- 読むときは 1 行ずつ検証し、壊れた行は記録して読み飛ばす
+- 今のルームの情報 (`roomId`、`joinUrl`、`expiresAt`) と暗号化した鍵は、データフォルダの `room.json` (権限 0600)。ルームを手放すと消す。コメントの記録は消さない。アプリが古い記録を消すことは無い
+
+届いたコメントの扱い:
+
+1. 届いた順に 1 件ずつ (`snapshot` は 1 回ぶんをまとめて) 記録に書く。書き終えるまで次を処理しない
+2. 今届いた `comment` は、操作窓の一覧とオーバーレイの両方へ送る。流すのはこの経路だけ
+3. `snapshot` で届いた分 (繋がっていなかったあいだの分) は、記録に足して一覧に出すが、画面には流さない (オーバーレイには `history` として合計の基準だけを渡す)
+4. 書き終えてから、保存した中で最大の `seq` を `ack` で送る。保存していない `seq` は送らない。
+   つながっていなくて送れなかったときは、次の接続の `snapshot` で再び届く (記録は `id` で重複を弾く)。再接続のたびに、送った `seq` の記憶は 0 に戻す
+5. サーバーは `ack` の `seq` 以下を消す。`seq` は再利用されないので、伝えた値以下のコメントは、もう届かないと言える
+
+ルームの期限が切れてもアプリの記録は残り、一覧と書き出しはできる。
+
+書き出し (`書き出す (JSON)`): 保存先を選ぶ画面を出す (既定の場所は「書類」フォルダ、ファイル名は `gaya-<ルーム ID>-<年月日>-<時分>.json`、手元の時刻)。
+内容は `{ room: { roomId, joinUrl, expiresAt }, exportedAt, comments }` で、コメントは `seq` の古い順。鍵は含めない。
 
 ### 8.5 リアクションとコンボ (オーバーレイ窓)
 
@@ -573,7 +780,7 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 
 ### 8.6 スパチャの演出 (オーバーレイ窓)
 
-サーバーとテーブルは変えない。しきい値は `packages/shared/src/constants.ts` に置く。
+サーバーは変えない。しきい値は `packages/shared/src/constants.ts` に置く。
 
 1. **高額スパチャ**
    - 5,000 円以上のスパチャは、流すのに加えて、画面上部の中央に投稿者の名前・金額・本文を 5 秒間表示する。
@@ -583,16 +790,16 @@ Fuses の設定は twin の `forge.config.mts` を写す。
    - 上部の表示は同時に 1 件。重なったら順番に出す
 2. **合計金額の節目のお祝い**
    - 全員のスパチャの合計が 10,000 円を超えるごとに、「合計 ◯◯ 円 突破」を画面中央に 3 秒表示し、8.5 のクラッカーを出す
-   - 合計はアプリが `snapshot` と `user` イベントの `superchatTotal` を足して求める
-   - 祝うのは `user` イベントで節目をまたいだときだけ。`snapshot` (起動時、再接続時) では祝わない。
-     再接続のたびに同じお祝いが出るのを防ぐ
+   - 合計は、アプリが手元の記録のコメントから求める。オーバーレイは、main から届く `history` の合計を基準にし、今届いた `comment` の金額を足していく
+   - 祝うのは、今届いた `comment` が節目をまたいだときだけ。`history` (起動時、バックログの受け取り後、削除の後) は基準を置き直すだけで、祝わない。
+     再起動や再接続のたびに同じお祝いが出るのを防ぐ。コメントを削除すると基準が下がるので、その後の投稿で同じ節目をまた祝うことがある
    - 節目をまたいだかどうかの判定は純粋関数にしてテストする (入力: 前の合計、新しい合計、刻み。出力: 超えた節目)
 
 演出の文字は `textContent` で入れる。
 
 ### 8.7 弾幕と盛り上がり (オーバーレイ窓)
 
-サーバー・API・テーブルは変えない。表示側だけの演出で、しきい値は `packages/shared/src/constants.ts` に置く。
+サーバー・API は変えない。表示側だけの演出で、しきい値は `packages/shared/src/constants.ts` に置く。
 投稿は 1 人 1 件/秒に制限している (→ 4.4) ので、実際に届くコメントの密度は上げられない。
 密度は、届いたコメントを表示側で増やして作る。保存するものが無いので、スキーマも変えない。
 判定は `barrage.ts` と `heat.ts` の純粋関数で行う (状態と時刻を受け取り、結果と新しい状態を返す。`combo.ts` と同じ形)。
@@ -628,76 +835,117 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 
 ## 9. 設定と secret
 
+サーバー (Worker) の設定:
+
 | 名前 | 種類 | 内容 |
 | --- | --- | --- |
-| `GOOGLE_CLIENT_ID` | secret | OAuth クライアント ID。秘密ではないが、デプロイ先ごとの値をリポジトリに書かないため secret に置く |
-| `GOOGLE_CLIENT_SECRET` | secret | OAuth クライアントシークレット |
-| `SESSION_SECRET` | secret | セッションとチケットの署名鍵 (32 バイト以上の乱数) |
-| `HOST_TOKEN` | secret | アプリ用の共有トークン (長い乱数) |
+| `SESSION_SECRET` | secret | 参加者の cookie とホストのチケットの署名鍵 (32 バイト以上の乱数。`openssl rand -base64 32`) |
+
+必要な secret はこの 1 つだけ。
 
 - secret は `wrangler.jsonc` の `secrets.required` に並べ、無ければ起動しないようにする
 - ローカルは `.dev.vars` (`.dev.vars.example` をコミットし、`.dev.vars` は `.gitignore`)
 - 本番の値は gitignore 済みの `apps/server/.prod.vars` に置き、デプロイのときに `wrangler deploy --secrets-file` で Cloudflare へ直接送る。GitHub には置かない
-- デプロイは手元の端末から `pnpm run deploy` で行う (本人の指示)。CI からは行わない。手順は README の「Cloudflare にデプロイする」
+- デプロイは手元の端末から `pnpm run deploy` (`apps/server` で。`vite build && wrangler deploy --secrets-file .prod.vars`) で行う (本人の指示)。CI からは行わない。手順は README の「Cloudflare にデプロイする」
+- Worker の名前は `gaya`。Durable Object は `ROOM` (クラス `Room`)、静的ファイルは `ASSETS`、migration は `v1` (`new_sqlite_classes`)
 - 採らなかった案: 手動実行の GitHub Actions でデプロイする (conf-board と同じ形)。secret を GitHub に登録する必要があり、OSS として他の人が自分のアカウントへ出すときにも同じ設定を求めることになる
 - 公開先は `workers.dev`。有料の機能 (Rate Limiting、Logpush、独自ドメインなど) は使わない (→ 2.5)
+- 開発サーバーのポートは 5180 (`apps/server/vite.config.ts`、`strictPort`)。5173 だと、Electron Forge の renderer 用の開発サーバーとポートを取り合い、起動の順番で動かなくなっていたため
+
+アプリの設定: 接続先は、アプリをビルドするときの環境変数 `GAYA_SERVER_URL` で決める。画面からは入れない。
+
+- `vite.main.config.mts` が `GAYA_SERVER_URL` を main のビルドに定数として埋め込む (未指定なら空文字)。renderer には渡さない。
+  コードの上では、開発の起動 (`start`)、`package`、`make` のどれも main をビルドするので、どれでもその時の環境変数が使われる
+- 起動時に `src/main/serverUrl.ts` の `resolveServerUrl` が、埋め込まれた値とパッケージの有無から、使う接続先 (origin) を決める:
+
+  | 埋め込まれた値 | パッケージしていない (`start`) | パッケージ済み |
+  | --- | --- | --- |
+  | 未指定 (空、空白だけ) | `http://localhost:5180` (サーバーの開発ポート) | 接続先が無いエラー。推測で別のサーバーへつながない |
+  | `http(s)` の origin (パス・クエリ・認証情報・ハッシュ無し。末尾の `/` は可) | その origin | その origin |
+  | それ以外 | 正しくないというエラー | 同左 |
+
+  エラーのときは、操作窓に `config` の理由で表示し、ルームは作れない (→ 8.3)
+- デプロイ先に繋ぐアプリは、`GAYA_SERVER_URL=https://gaya.<サブドメイン>.workers.dev pnpm --filter @gaya/desktop run make` で作る
+- 接続先を変えるときは、作り直す。アプリが保存するのは、ルームの情報とコメントの記録だけで、接続先は保存しない
+- 未確認: 実際に `make` で作ったアプリが、デプロイ先につながること。このリポジトリでは、デプロイも、パッケージしたアプリの起動も、まだ確かめていない
+
+アプリのデータ (アプリのデータフォルダ。→ 8.4): `room.json` (今のルーム。鍵は `safeStorage` で暗号化)、`rooms/<ルーム ID>.ndjson` (コメントの記録)。
 
 ## 10. 実装の順番
 
 各フェーズの終わりに `pnpm check` (oxlint + oxfmt --check + tsc --noEmit + vitest run) が通ること。
 挙動を足すフェーズは、先に失敗するテストを書いてから実装する。
 
-### 10.1 最初の版
+### 10.1 実装済み
 
-| # | 内容 | 受け入れ条件 |
+前の版 (一つのルーム、Google ログイン、サーバーがすべて保存) から、ルーム制の中継に作り直した (コミット 78ca4ee、14ea624)。
+次の表の「確かめ方」は、いまのテストと、実機で確かめる項目。
+
+| # | 内容 | 確かめ方 |
 | --- | --- | --- |
 | 1 | workspace、lint、整形、型、CI の土台 | `pnpm check` が通る。CI が PR と main への push で動く |
-| 2 | セッション cookie の発行と検証 (`session.ts`)、Durable Object: テーブル、コメント投稿、ホストの認証、チケット、WebSocket 配信、削除 | Worker のテストで確かめる: 投稿すると接続中の WebSocket に `comment` が届く / 同じ `clientId` の再送で二重に保存されない / トークン無しのホスト API とチケット無しの WebSocket が 401 / 期限切れのチケットが 401 / 向きの不正値が 400。テストはセッション cookie をテスト用の関数で発行し、Google を呼ばない |
-| 3 | スパチャ: 金額、色、合計金額 | テスト: スパチャを投げると合計が金額ぶん増え、`user` が配信される / 一覧にない金額が 400 / 同じ `clientId` の再送で合計が増えない / 削除しても合計が減らない |
-| 4 | Google ログインと投稿ページ | テスト: `state` 不一致、`nonce` 不一致、`email_verified` が false をそれぞれ拒否 / cookie 無しの `/api/comments` が 401 / `Origin` が違う POST を拒否。実機: `pnpm dev` でログインして投稿できる (本文は 140 文字まで。向き・速度・スパチャはチップで選び、向きと速度は次回も引き継ぐ)。`http://localhost:5173` で `__Host-session` (Secure 付き) が実際に保存されることをブラウザで確かめる。保存されないブラウザがあれば、cookie の名前と属性を決め直す |
-| 5 | アプリ: 接続、操作窓 (コメント一覧、ユーザー一覧、削除) | 実機: 投稿が一覧に出る。スパチャで合計金額が増える。削除が反映される。サーバーを止めて起動し直すと再接続する |
-| 6 | アプリ: オーバーレイ窓と 8 方向、投稿ページでの速度設定 | `flow.ts` のテスト: 8 方向それぞれで、開始位置と終了位置がどちらも画面の外にあり、途中で画面を通る。Worker のテスト: 投稿した速度が 201 と WebSocket の `comment`、`snapshot` に出る / 一覧外の速度が 400 / 同じ `clientId` の再送では保存済みの速度が返る。投稿入力とコメントのスキーマテスト: `slow/normal/fast` だけを受け付け、省略時は `normal`。実機: 8.2 の確認項目と、投稿ページで選んだ速度がブラウザに保存され、次の投稿からその速度で流れること |
-
-上の表に続けて、次のフェーズも最初の版に含める。
-
-| # | 内容 | 受け入れ条件 |
-| --- | --- | --- |
-| 7 | リアクション: API、配信、投稿ページの 7 つのボタン、絵文字が浮く表示 | Worker のテスト: 送ると接続中の WebSocket に `reaction` が届く / 一覧にない種類が 400 / 合計 11 回以上が 400 / 1 秒以内の 2 リクエスト目が 429 / テーブルに行が増えない。実機: ボタンを連打すると絵文字が画面の下から浮く |
+| 2 | Durable Object: ルームの作成と期限のアラーム、ニックネームでの参加、cookie、ホストの鍵とチケット、コメントのキュー、WebSocket 配信、ack | Worker のテスト (`rooms.test.ts`、`host.test.ts`、`commentQueue.test.ts`): 作成すると鍵とルーム ID が毎回違う / 別のルームの cookie とチケットは通らない / 鍵が違う、チケットが無い・期限切れ・でたらめだと 401 / ack した `seq` 以下は次の `snapshot` に出ない / 同じ `clientId` の再送で二重に保存されない / アラームが鳴るとルームは 404 になりストレージが空になる |
+| 3 | コメントとリアクションの API | Worker のテスト (`comments.test.ts`): cookie 無しは 401、`Origin` が違えば 403、向き・金額・速度・リアクションの不正値は 400 / 1 秒以内の 2 件目は 429 / 投稿すると接続中のホストに `comment` が届く / `reaction` に投稿者の情報が載らない / リアクションはキューに入らない |
+| 4 | 投稿ページ: 案内、参加、投稿、リアクション | 実機: 参加用 URL で参加でき、投稿できる (本文は 140 文字まで。向き・速度・スパチャはチップで選び、向きと速度は次回も引き継ぐ)。ルームが無い URL でメッセージが出る |
+| 5 | アプリ: ルーム、記録、ack、操作窓 | `roomState.test.ts`、`roomController.test.ts`、`commentLog.test.ts`、`connection.test.ts`、`serverUrl.test.ts`、`exportRoom.test.ts`: バックログは一覧に出るが流れない / ack は記録を書き終えてから、保存した最大の `seq` で 1 回だけ / 同じコメントの再送は二重に記録しない / 窓に鍵が渡らない / 接続先の解決の規則。実機: ルームを作ると URL と QR が出て、投稿が一覧に出る。サーバーを止めて起動し直すと再接続する |
+| 6 | アプリ: オーバーレイ窓と 8 方向、投稿ページでの速度設定 | `flow.ts` のテスト: 8 方向それぞれで、開始位置と終了位置がどちらも画面の外にあり、途中で画面を通る。投稿入力とコメントのスキーマテスト: `slow/normal/fast` だけを受け付け、省略時は `normal`。実機: 8.2 の確認項目と、投稿ページで選んだ速度がブラウザに保存され、次の投稿からその速度で流れること |
+| 7 | リアクション: API、配信、投稿ページの 7 つのボタン、絵文字が浮く表示 | 実機: ボタンを連打すると絵文字が画面の下から浮く。API の確かめ方は 3 |
 | 8 | コンボ: 判定、7 種類の演出、ゲージ、全部盛り | `combo.ts` のテスト: 5 秒間に 10 回で演出が 1 回出る / 9 回では出ない / 5 秒より前の分は数えない / 演出後 10 秒は同じ種類が出ない / 種類ごとに別々に数える / 3 回からゲージが出る / 30 秒以内に 4 種類で全部盛りが出て、60 秒は出直さない。実機: 7 種類それぞれの演出が出る |
-| 9 | スパチャの演出 (8.6) | テスト: 節目の判定 (またいだときだけ返す、一度に複数またいだら一番上の節目を返す、`snapshot` では祝わない)。実機: 5,000 円で上部に表示、10,000 円で紙吹雪 / 合計が 10,000 円を超えた瞬間に表示が出て、アプリを再起動しても出直さない |
+| 9 | スパチャの演出 (8.6) | `milestones.ts` のテスト: 節目の判定 (またいだときだけ返す、一度に複数またいだら一番上の節目を返す、履歴の読み込みでは祝わない)。実機: 5,000 円で上部に表示、10,000 円で紙吹雪 / 合計が 10,000 円を超えた瞬間に表示が出て、アプリを再起動しても出直さない |
 
-### 10.2 後で足すもの (最初の版では作らない)
+実機で確かめる項目は、この文書の改訂では実施していない。デプロイ先での動作、スマホからの参加も未確認。
 
-**A. アプリとバックエンドの間を固くする**
+### 10.2 これから入れるもの (まだ実装していない)
 
-共有トークンをやめ、アプリも Google ログインで入る。
+どちらも決まっているが、コードは無い。この文書の他の場所に書いてあることは、これらが無い今の動きの説明。
 
-1. アプリが `127.0.0.1` の空きポートで待ち受け、既定のブラウザで `/auth/app/start?port=&code_challenge=` を開く
-2. Web 側の Google ログインを通り、ホストとして許可されたメールアドレスか確かめる
-3. 一度きりのコードを付けて `http://127.0.0.1:<port>/callback` に戻す
-4. アプリがコードと `code_verifier` を `/auth/app/token` に送り、期限付きのアプリ用トークンを受け取って `safeStorage` に保存する
-5. 発行したトークンは端末ごとにテーブルに持ち、失効できるようにする
+**A. ルームごとの任意の「Google ログイン必須」**
 
-- アプリ内の埋め込みブラウザではなく既定のブラウザを使う (Google はデスクトップアプリに、システムのブラウザと loopback へのリダイレクトと PKCE を求めている)
-- 変更は `src/worker/host-auth.ts` と `apps/desktop/src/main/secrets.ts` に閉じる。API のパスとイベントは変えない
-- 共有トークンは残さず、コードごと消す
+Google ログインは、前の版では全員に必須だった。いまは外してある。次の形で戻す。
+
+- ルームごとの任意の参加方法にする。ニックネームだけで入る今のルームの動きは変えない
+- 「Google ログイン必須」にしたルームには、Google でログインした人だけが入れる。誰がどの画面で選ぶかは、まだ決めていない
+- 任意で、メールのドメインの許可リストを付けられる。ログインのときに、検証済みのメールアドレスのドメインが一覧のどれかと完全に一致するかを確かめる。
+  アドレスは確かめたらすぐ捨て、保存しない
+- デプロイした人が Google の資格情報を設定したときだけ使える。設定が無ければ、この選択肢は出さない
+- ログイン後の参加者の名前の決め方 (ニックネームを別に入れるか、Google の名前を使うか) は、まだ決めていない
+- 実装するときの参考: コミット 5677fe3 の時点の設計書の 5.1 に、前の版の手順がある (認可コードフロー、PKCE、ID トークンの検証)
+
+**B. ルームの作成の IP 制限**
+
+同じ IP からのルームの作成を、24 時間に 3 つまでにする。いまの `POST /api/rooms` に制限は無く、誰でも何個でも作れる。
+作り方は未定 (有料の Rate Limiting は使わない。→ 2.5)。
 
 ## 11. 本人に確認して決まったこと
 
-1. 部屋は 1 つだけ → 1 章
-2. スパチャに回数・残高・チャージの制限をかけない。ユーザーごとの合計金額だけを残す → 4.3
+1. 部屋は 1 つだけ → 1 章。**置き換え済み**: ルームは複数になった (6 を参照)
+2. スパチャに回数・残高・チャージの制限をかけない。ユーザーごとの合計金額だけを残す → 4.3。合計を残す場所は、サーバーからアプリに変わった (8 を参照)
 3. 向きは投稿者がコメントごとに選ぶ → 4.2
 
 4. 盛り上げる機能を入れる。Meet のようなリアクションを付け、一定数集まったらリアクションごとの演出 (拍手ならクラッカー) を出す → 4.5、8.5、8.6
 5. 全体を無料で運用する → 2.5
 
-金額の 5 段階と色の対応 (4.3 の表)、リアクションの種類と演出の中身、しきい値 (8.5、8.6) は設計側で決めた値。変えるときは `packages/shared/src/` の `superchat.ts`、`reactions.ts`、`constants.ts` だけを直す。
+ルーム制への作り直し (コミット 78ca4ee、14ea624) で決まったこと:
+
+6. ルーム: アプリからだけ作る。作成から 24 時間で、1 つのアラームで全部消す。ルームごとに Durable Object を 1 つ持つ → 1、4.1
+   - 採らなかった案: ルームを 1 つのままにする。ウェブにルームを作る画面を置く (ホストはどのみちアプリが要る。アプリから作れば、ホスト用の鍵を画面に出すことも貼り付けることも要らない)
+7. 参加者の識別: ニックネームだけ。ルームごとの署名付き cookie に入れる。サーバーはユーザーの一覧もメールアドレスも持たない → 5.1、5.2
+   - 採らなかった案: メールアドレスを保存する (マスクして保存することも含む)。ホストにはニックネームで足りる。保存したアドレスはリスクを増やすだけで、人数の少ないドメインではマスクしてもその人だと分かる
+8. データの正本はホストのアプリ: コメントを手元のファイルに書いてから ack し、サーバーはその分を消す。繋がっていなかったあいだに溜まった分は、一覧に入れるが流さない。JSON で書き出せる。削除は手元だけ → 8.4
+   - 採らなかった案: 期限までサーバーがコメントを持ち続ける
+9. ホストの認証はルームごとの鍵 (作成時に 1 回だけ返し、サーバーはハッシュだけ持つ)。全ルーム共通の `HOST_TOKEN` は無くした。アプリにサーバーの URL やトークンの入力欄は置かない。接続先はビルド時の `GAYA_SERVER_URL` で、未指定が `http://localhost:5180` になるのはパッケージしていない開発の起動のときだけ → 5.3、9
+10. Google ログインは、いったん外した。後で、ルームごとの任意の参加方法 (「Google ログイン必須」。任意のメールのドメインの許可リスト付き。デプロイした人が Google の資格情報を設定したときだけ) として戻す。ルームの作成は同じ IP から 24 時間に 3 つまでにする。どちらも**まだ実装していない** → 10.2
+    - 前の版で決めていた「ログインを特定のドメインに限らない (OSS で公開するので、組織のドメインをコードに埋め込まない)」は、この決定に置き換わった。許可リストは設定の値で、コードには埋め込まない
+11. スパチャの呼び方と単位 (円) は、後で変えるかもしれない。文書とコードは今の呼び方に合わせてある → 4.3
+12. プロジェクトの名前は gaya (nico-dou から改名。文書の先頭の注記を参照)
+
+金額の 5 段階と色の対応 (4.3 の表)、リアクションの種類と演出の中身、しきい値 (8.5、8.6)、ルームの寿命と預かる件数、ニックネームの長さは、設計側で決めた値。変えるときは `packages/shared/src/` の `superchat.ts`、`reactions.ts`、`constants.ts` だけを直す。
 
 ## 12. 調べた資料
 
 - Electron のクリック透過: <https://electronjs.org/docs/latest/tutorial/custom-window-interactions>
 - Workers での JWT 検証 (`jose`): <https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/>
-- `createRemoteJWKSet`: <https://github.com/panva/jose/blob/main/docs/functions/jwks_remote.createRemoteJWKSet.md>
-- デスクトップアプリの Google OAuth: <https://developers.google.com/accounts/docs/OAuth2InstalledApp>
+- `createRemoteJWKSet` (10.2 の Google ログインを入れるときに使う): <https://github.com/panva/jose/blob/main/docs/functions/jwks_remote.createRemoteJWKSet.md>
+- デスクトップアプリの Google OAuth (前の版でアプリの認証に使う案を調べたもの。10.2 の参考): <https://developers.google.com/accounts/docs/OAuth2InstalledApp>
 - Durable Objects の料金と無料枠: <https://developers.cloudflare.com/durable-objects/platform/pricing/>
-- loopback リダイレクトの扱い: <https://developers.google.com/identity/protocols/oauth2/resources/loopback-migration>
+- loopback リダイレクトの扱い (同上): <https://developers.google.com/identity/protocols/oauth2/resources/loopback-migration>
