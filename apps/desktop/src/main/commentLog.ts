@@ -40,6 +40,29 @@ const readFileIfExists = async (file: string): Promise<string> => {
 const toLines = (comments: readonly Comment[]): string =>
   comments.map((c) => `${JSON.stringify(c)}\n`).join("");
 
+/**
+ * 落ちた拍子に最後の行が途中で切れていたら、その断片を捨てて改行で終わる形に直す。
+ * 直さずに追記すると、次のコメントが断片の後ろに続いて読めなくなる (確認済みでサーバーから消えた後なので失われる)。
+ * 書き途中で落ちても元のファイルが残るよう、一時ファイルに書いてから置き換える。
+ */
+const dropTornLastLine = async (file: string, text: string): Promise<string> => {
+  if (text === "" || text.endsWith("\n")) return text;
+  const kept = text.slice(0, text.lastIndexOf("\n") + 1);
+  console.error(`コメントの記録の最後の途中で切れた行を捨てました: ${file}`);
+  const temp = `${file}.tmp`;
+  await fs.writeFile(temp, kept, "utf8");
+  await fs.rename(temp, file);
+  return kept;
+};
+
+/**
+ * 手元で消したコメントの id を覚えておく別ファイル (1 行 1 id)。
+ * 消した後に、サーバーへ ack が届く前に再接続すると、同じコメントが snapshot でまた届く。それを加え直さないために使う。
+ * 追記専用にして、先頭にも改行を置く: 前回の書き込みが途中で切れていても、次の id と繋がらない。
+ */
+const readDeletedIds = async (file: string): Promise<Set<string>> =>
+  new Set((await readFileIfExists(file)).split("\n").filter((line) => line.trim() !== ""));
+
 export type CommentLog = Readonly<{
   comments: () => readonly Comment[];
   /** まだ記録に無いコメントだけを (id で判定して) 追記し、追記したものを返す。 */
@@ -52,7 +75,13 @@ export type CommentLog = Readonly<{
  * 書き込みは 1 本の列に並べ、追記と書き直しが入り混じって行が壊れないようにする。
  */
 export const openCommentLog = async (file: string): Promise<CommentLog> => {
-  let comments = parseLines(await readFileIfExists(file), file);
+  const deletedFile = `${file}.deleted`;
+  const deleted = await readDeletedIds(deletedFile);
+  // 消す記録を書いた後、本文の書き直しの前に落ちていても、開き直せば消えた状態になる。
+  let comments = parseLines(
+    await dropTornLastLine(file, await readFileIfExists(file)),
+    file,
+  ).filter((c) => !deleted.has(c.id));
   let queue: Promise<unknown> = Promise.resolve();
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
@@ -63,7 +92,7 @@ export const openCommentLog = async (file: string): Promise<CommentLog> => {
 
   const append = (incoming: readonly Comment[]): Promise<readonly Comment[]> =>
     enqueue(async () => {
-      const known = new Set(comments.map((c) => c.id));
+      const known = new Set([...comments.map((c) => c.id), ...deleted]);
       const added: Comment[] = [];
       for (const c of incoming) {
         if (known.has(c.id)) continue;
@@ -81,6 +110,8 @@ export const openCommentLog = async (file: string): Promise<CommentLog> => {
     enqueue(async () => {
       const rest = comments.filter((c) => c.id !== id);
       if (rest.length === comments.length) return;
+      await fs.appendFile(deletedFile, `\n${id}\n`, "utf8");
+      deleted.add(id);
       // 書き途中で落ちても元のファイルが残るよう、一時ファイルに書いてから置き換える。
       const temp = `${file}.tmp`;
       await fs.writeFile(temp, toLines(rest), "utf8");

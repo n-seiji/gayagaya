@@ -1,7 +1,7 @@
 import { SELF, env } from "cloudflare:test";
 import type { Comment } from "@gaya/shared";
 import { describe, expect, it, vi } from "vitest";
-import { issueWsTicket } from "./host-auth";
+import { SignJWT } from "jose";
 import {
   ORIGIN,
   connectHostWs,
@@ -12,6 +12,16 @@ import {
   postedComment,
   snapshotComments,
 } from "./test-helpers";
+
+/** 署名は正しいが、期限が過去のチケット (本番の発行関数には期限の引数を持たせない)。 */
+const issueExpiredTicket = (secret: string, roomId: string): Promise<string> =>
+  new SignJWT({})
+    .setProtectedHeader({ alg: "HS256" })
+    .setAudience("host-ws")
+    .setSubject(roomId)
+    .setIssuedAt(Math.floor(Date.now() / 1000) - 120)
+    .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
+    .sign(new TextEncoder().encode(secret));
 
 const requestTicket = (roomId: string, authorization?: string): Promise<Response> =>
   SELF.fetch(`${ORIGIN}/api/rooms/${roomId}/host/ws-ticket`, {
@@ -42,7 +52,7 @@ describe("ホスト認証", () => {
     const room = await createRoom();
     expect((await openHostSocket(room.roomId, "")).status).toBe(401);
     expect((await openHostSocket(room.roomId, "garbage")).status).toBe(401);
-    const expired = await issueWsTicket(env.SESSION_SECRET, room.roomId, -10);
+    const expired = await issueExpiredTicket(env.SESSION_SECRET, room.roomId);
     expect((await openHostSocket(room.roomId, expired)).status).toBe(401);
   });
 });

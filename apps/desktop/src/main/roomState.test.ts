@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoomSession, RoomState } from "../shared/types";
+import { canCreateRoom } from "../shared/canCreateRoom";
 import { initialRoomState, reduceRoom, type RoomEvent } from "./roomState";
 
 const room: RoomSession = {
@@ -127,6 +128,26 @@ describe("ルームの状態機械", () => {
       room: null,
     });
     expect(run(withoutRoom, { type: "create-requested" })).toEqual({ kind: "creating" });
+  });
+
+  it("ルームを持ったままの保存エラーからは新しいルームを作れない (古い鍵が消えてしまうため)", () => {
+    const state = run(
+      initialRoomState,
+      { type: "restore", room, now: NOW },
+      { type: "storage-failed", message: "保存できません" },
+    );
+    expect(run(state, { type: "create-requested" })).toEqual(state);
+    expect(canCreateRoom(state)).toBe(false);
+  });
+
+  it("鍵が合わないエラーからは、新しいルームを作れる (その鍵はもう使えないため)", () => {
+    const state = run(
+      initialRoomState,
+      { type: "restore", room, now: NOW },
+      { type: "unauthorized" },
+    );
+    expect(run(state, { type: "create-requested" })).toEqual({ kind: "creating" });
+    expect(canCreateRoom(state)).toBe(true);
   });
 
   it("ルームを終了すると、どの状態からでもルーム無しに戻る", () => {

@@ -1,8 +1,9 @@
 import { SELF, env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { ROOM_TTL_MS, meResponseSchema, roomInfoSchema } from "@gaya/shared";
 import * as v from "valibot";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CONFIG_KEY } from "./roomConfig";
+import * as tokens from "./tokens";
 import {
   ORIGIN,
   UNKNOWN_ROOM_ID,
@@ -80,6 +81,7 @@ describe("参加", () => {
     ["空", ""],
     ["空白だけ", "   "],
     ["21 文字", "あ".repeat(21)],
+    ["ゼロ幅スペースだけ", "\u200b"],
   ])("ニックネームが %s なら 400", async (_label, nickname) => {
     const room = await createRoom();
     const res = await postJson(`/api/rooms/${room.roomId}/join`, { nickname });
@@ -159,6 +161,14 @@ describe("存在しないルーム", () => {
     });
     expect(res.status).toBe(404);
     expect(((await res.json()) as { error: string }).error).toBe(NOT_FOUND_MESSAGE);
+    // 404 を返しただけでなく、作られていないルームの Durable Object に何も書いていないこと。
+    const stored = await runInDurableObject(env.ROOM.getByName(UNKNOWN_ROOM_ID), (_i, state) => ({
+      kv: [...state.storage.kv.list()].length,
+      tables: state.storage.sql
+        .exec("SELECT name FROM sqlite_master WHERE name NOT LIKE '_cf_%'")
+        .toArray().length,
+    }));
+    expect(stored).toEqual({ kv: 0, tables: 0 });
   });
 
   it("形式が正しくない roomId も 404", async () => {
@@ -217,5 +227,27 @@ describe("ルームの寿命", () => {
     });
     const res = await SELF.fetch(`${ORIGIN}/api/rooms/${room.roomId}`);
     expect(res.status).toBe(404);
+  });
+});
+
+describe("Durable Object の上限エラー", () => {
+  it("上限に達した失敗は 503 で「本日の上限に達しました」を返し、それ以外は 500", async () => {
+    const spy = vi.spyOn(tokens, "randomBase64Url");
+    try {
+      spy.mockImplementationOnce(() => {
+        throw new Error("Exceeded allowed rows written in Durable Objects free tier.");
+      });
+      const limited = await SELF.fetch(`${ORIGIN}/api/rooms`, { method: "POST" });
+      expect(limited.status).toBe(503);
+      expect(((await limited.json()) as { error: string }).error).toBe("本日の上限に達しました");
+
+      spy.mockImplementationOnce(() => {
+        throw new Error("boom");
+      });
+      const broken = await SELF.fetch(`${ORIGIN}/api/rooms`, { method: "POST" });
+      expect(broken.status).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -51,4 +51,32 @@ describe("resolveServerUrl", () => {
       expect(result.ok).toBe(false);
     }
   });
+
+  describe("http と https", () => {
+    it("パッケージ後は https だけを受け付け、http は鍵が平文で流れるので理由つきで断る", () => {
+      expect(resolveServerUrl({ packaged: true, configured: "https://gaya.example.com" }).ok).toBe(
+        true,
+      );
+      for (const configured of ["http://gaya.example.com", "http://localhost:5180"]) {
+        const result = resolveServerUrl({ packaged: true, configured });
+        expect(result).toEqual({
+          ok: false,
+          message: expect.stringContaining("https"),
+        });
+      }
+    });
+
+    it("パッケージ前は https のほか、手元の http (localhost / 127.0.0.1) だけを受け付ける", () => {
+      for (const configured of [
+        "http://localhost:5180",
+        "http://127.0.0.1:8787",
+        "https://gaya.example.com",
+      ]) {
+        expect(resolveServerUrl({ packaged: false, configured }).ok).toBe(true);
+      }
+      for (const configured of ["http://gaya.example.com", "http://192.168.0.5:5180"]) {
+        expect(resolveServerUrl({ packaged: false, configured }).ok).toBe(false);
+      }
+    });
+  });
 });

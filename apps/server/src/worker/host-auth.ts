@@ -12,21 +12,14 @@ export const hostKeyFromRequest = (request: Request): string => {
   return header.startsWith(BEARER_PREFIX) ? header.slice(BEARER_PREFIX.length) : "";
 };
 
-/**
- * WebSocket 接続用の短命チケット (署名付き JWT、`aud: "host-ws"`、`sub` にルーム ID) を発行する。
- * `ttlSeconds` はテストで期限切れを作るときだけ負の値を渡す。
- */
-export const issueWsTicket = async (
-  secret: string,
-  roomId: string,
-  ttlSeconds: number = WS_TICKET_TTL_SECONDS,
-): Promise<string> =>
+/** WebSocket 接続用の短命チケット (署名付き JWT、`aud: "host-ws"`、`sub` にルーム ID) を発行する。 */
+export const issueWsTicket = async (secret: string, roomId: string): Promise<string> =>
   new SignJWT({})
     .setProtectedHeader({ alg: "HS256" })
     .setAudience(HOST_WS_AUDIENCE)
     .setSubject(roomId)
     .setIssuedAt()
-    .setExpirationTime(new Date(Date.now() + ttlSeconds * 1000))
+    .setExpirationTime(new Date(Date.now() + WS_TICKET_TTL_SECONDS * 1000))
     .sign(signingKey(secret));
 
 /** チケットの署名、期限、`aud`、ルーム ID (`sub`) を検証する。 */

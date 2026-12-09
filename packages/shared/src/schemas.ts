@@ -14,12 +14,26 @@ import { SUPERCHAT_AMOUNTS } from "./superchat";
 /** コードポイント単位での文字数 (サロゲートペア絵文字等を1文字として数える)。 */
 export const codePointLength = (value: string): number => Array.from(value).length;
 
+/** 制御文字 (NUL・改行・タブなど)。 */
+const CONTROL_CHARS = /\p{Cc}/u;
+/** 書式文字 (ゼロ幅スペース・方向制御など)。名前では見た目の無い名前や表示の乱れの元になる。 */
+const FORMAT_CHARS = /\p{Cf}/u;
+/**
+ * 表示の向きを上書きする文字 (U+202A–U+202E, U+2066–U+2069)。
+ * 本文では \p{Cf} をまとめて禁じない: 絵文字の連結 (ZWJ) や異体字セレクタが要るため。
+ */
+const BIDI_CONTROL_CHARS = /[\u202A-\u202E\u2066-\u2069]/u;
+
 const commentBodySchema = v.pipe(
   v.string(),
   v.trim(),
   v.check(
     (value) => codePointLength(value) >= 1 && codePointLength(value) <= MAX_COMMENT_BODY_CHARS,
     `コメントは 1〜${MAX_COMMENT_BODY_CHARS} 文字で入力してください`,
+  ),
+  v.check(
+    (value) => !CONTROL_CHARS.test(value) && !BIDI_CONTROL_CHARS.test(value),
+    "コメントに使えない文字が含まれています",
   ),
 );
 
@@ -115,6 +129,10 @@ export const joinRequestSchema = v.object({
     v.check(
       (value) => codePointLength(value) >= 1 && codePointLength(value) <= NICKNAME_MAX_CHARS,
       `ニックネームは 1〜${NICKNAME_MAX_CHARS} 文字で入力してください`,
+    ),
+    v.check(
+      (value) => !CONTROL_CHARS.test(value) && !FORMAT_CHARS.test(value),
+      "ニックネームに使えない文字が含まれています",
     ),
   ),
 });

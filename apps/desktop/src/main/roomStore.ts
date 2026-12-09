@@ -12,12 +12,15 @@ import { UserFacingError } from "./userFacingError";
  */
 const storedRoomSchema = v.object({
   roomId: roomIdSchema,
-  joinUrl: v.string(),
   expiresAt: v.number(),
   hostKey: v.string(), // base64 (暗号化済み)
 });
 
-export type StoredRoom = Readonly<{ room: RoomSession; hostKey: string }>;
+/** 保存するルームの情報。参加用 URL は保存せず、読み込むたびに接続先から作る。 */
+export type StoredRoom = Readonly<{
+  room: Omit<RoomSession, "joinUrl">;
+  hostKey: string;
+}>;
 
 export type RoomStore = Readonly<{
   canPersist: () => Promise<boolean>;

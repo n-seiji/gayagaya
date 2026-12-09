@@ -1,3 +1,4 @@
+import { canCreateRoom } from "../shared/canCreateRoom";
 import type { RoomSession, RoomState } from "../shared/types";
 
 export const initialRoomState: RoomState = { kind: "no-room" };
@@ -34,11 +35,6 @@ const isLive = (
   { room: RoomSession; kind: "connecting" | "connected" | "disconnected" }
 > => state.kind === "connecting" || state.kind === "connected" || state.kind === "disconnected";
 
-const canCreateFrom = (state: RoomState): boolean =>
-  state.kind === "no-room" ||
-  state.kind === "expired" ||
-  (state.kind === "error" && state.reason !== "config");
-
 /** ルームの状態機械。副作用は持たず、次の状態を返すだけ。 */
 export const reduceRoom = (state: RoomState, event: RoomEvent): RoomState => {
   switch (event.type) {
@@ -49,7 +45,7 @@ export const reduceRoom = (state: RoomState, event: RoomEvent): RoomState => {
         ? { kind: "expired", room: event.room }
         : { kind: "connecting", room: event.room };
     case "create-requested":
-      return canCreateFrom(state) ? { kind: "creating" } : state;
+      return canCreateRoom(state) ? { kind: "creating" } : state;
     case "created":
       return state.kind === "creating" ? { kind: "connecting", room: event.room } : state;
     case "create-failed":

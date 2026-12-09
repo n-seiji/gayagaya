@@ -5,8 +5,8 @@ import { ackSeq, openCommentLog, type CommentLog } from "./commentLog";
 import { HostConnection } from "./connection";
 import { createRoomOnServer } from "./roomApi";
 import { initialRoomState, reduceRoom, roomOf, type RoomEvent } from "./roomState";
-import type { RoomStore } from "./roomStore";
-import type { ServerUrlResolution } from "./serverUrl";
+import type { RoomStore, StoredRoom } from "./roomStore";
+import { joinUrlFor, type ServerUrlResolution } from "./serverUrl";
 import { UserFacingError } from "./userFacingError";
 
 const CREATE_FAILED_MESSAGE =
@@ -83,9 +83,10 @@ export class RoomController {
     }
     if (!stored) return;
     this.hostKey = stored.hostKey;
-    this.dispatch({ type: "restore", room: stored.room, now: Date.now() });
-    await this.attachRoom(stored.room);
-    if (this.isConnecting()) this.connect(stored.room);
+    const room = this.sessionOf(stored.room);
+    this.dispatch({ type: "restore", room, now: Date.now() });
+    await this.attachRoom(room);
+    if (this.isConnecting()) this.connect(room);
   }
 
   async createRoom(): Promise<void> {
@@ -99,12 +100,12 @@ export class RoomController {
         );
       }
       const created = await createRoomOnServer(this.deps.server.origin);
-      const room: RoomSession = {
-        roomId: created.roomId,
-        joinUrl: created.joinUrl,
-        expiresAt: created.expiresAt,
+      const stored: StoredRoom = {
+        room: { roomId: created.roomId, expiresAt: created.expiresAt },
+        hostKey: created.hostKey,
       };
-      await this.deps.store.save({ room, hostKey: created.hostKey });
+      const room = this.sessionOf(stored.room);
+      await this.deps.store.save(stored);
       this.hostKey = created.hostKey;
       await this.attachRoom(room);
       this.dispatch({ type: "created", room });
@@ -142,6 +143,11 @@ export class RoomController {
   stop(): void {
     this.connection.stop();
     clearTimeout(this.expiryTimer);
+  }
+
+  private sessionOf(room: StoredRoom["room"]): RoomSession {
+    const origin = this.deps.server.ok ? this.deps.server.origin : "";
+    return { ...room, joinUrl: joinUrlFor(origin, room.roomId) };
   }
 
   /** dispatch のあとに状態を見直すための入口 (型の絞り込みが古いまま残らないようにする)。 */
@@ -209,7 +215,10 @@ export class RoomController {
     const isSnapshot = event.type === "snapshot";
     const delivered = isSnapshot ? event.comments : [event.comment];
     // 届いた順に 1 件ずつ保存して ack する (ack は保存が終わってから送るため)。
-    this.ingestQueue = this.ingestQueue.then(() => this.ingest(delivered, isSnapshot));
+    // 1 件の失敗 (窓が閉じていて送れない等) で列が止まると、以後のコメントが保存も ack もされない。
+    this.ingestQueue = this.ingestQueue
+      .then(() => this.ingest(delivered, isSnapshot))
+      .catch((error: unknown) => console.error("コメントの処理に失敗しました", error));
   }
 
   private async ingest(delivered: readonly Comment[], isSnapshot: boolean): Promise<void> {

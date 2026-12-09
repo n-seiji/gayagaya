@@ -7,12 +7,12 @@ export type Session = Readonly<{ roomId: string; user: SessionUser }>;
 const COOKIE_ATTRIBUTES = "HttpOnly; Secure; SameSite=Lax; Path=/";
 
 /** ルームごとに別の cookie にして、別ルームの参加が混ざらないようにする。 */
-export const sessionCookieName = (roomId: string): string => `__Host-gaya-${roomId}`;
+const sessionCookieName = (roomId: string): string => `__Host-gaya-${roomId}`;
 
 const signingKey = (secret: string): Uint8Array => new TextEncoder().encode(secret);
 
 /** セッション JWT (HS256) を発行する。有効期限はルームの寿命に合わせる。 */
-export const createSessionToken = async (
+const createSessionToken = async (
   session: Session,
   expiresAt: number,
   secret: string,

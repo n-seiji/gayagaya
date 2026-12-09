@@ -12,7 +12,7 @@ import {
 import { DurableObject } from "cloudflare:workers";
 import * as v from "valibot";
 import { CommentQueue } from "./commentQueue";
-import { errorResponse } from "./http";
+import { ROOM_NOT_FOUND_MESSAGE, errorResponse } from "./http";
 import { IntervalLimiter } from "./rateLimit";
 import { CONFIG_KEY, expiresAtOf, isExpired, type RoomConfig } from "./roomConfig";
 import { timingSafeEqual } from "./tokens";
@@ -96,7 +96,7 @@ export class Room extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
-    if (!this.activeConfig()) return errorResponse(404, "このルームはありません");
+    if (!this.activeConfig()) return errorResponse(404, ROOM_NOT_FOUND_MESSAGE);
     if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
       return errorResponse(426, "WebSocket で接続してください");
     }

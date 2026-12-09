@@ -81,7 +81,10 @@ describe("コメントの記録", () => {
     await log.remove("c-2");
     expect(log.comments().map((c) => c.id)).toEqual(["c-1", "c-3"]);
     expect((await openCommentLog(file())).comments().map((c) => c.id)).toEqual(["c-1", "c-3"]);
-    expect((await fs.readdir(path.dirname(file()))).sort()).toEqual(["room-1.ndjson"]);
+    expect((await fs.readdir(path.dirname(file()))).sort()).toEqual([
+      "room-1.ndjson",
+      "room-1.ndjson.deleted",
+    ]);
   });
 
   it("壊れた行は読み飛ばして、ほかを読む", async () => {
@@ -107,5 +110,48 @@ describe("コメントの記録", () => {
     await Promise.all([log.append([comment(1)]), log.append([comment(2)]), log.remove("c-1")]);
     expect(log.comments().map((c) => c.id)).toEqual(["c-2"]);
     expect(await lines()).toHaveLength(1);
+  });
+
+  it("最後の行が途中で切れていても、その後に追記したコメントは次の起動で全部読める", async () => {
+    await fs.mkdir(path.dirname(file()), { recursive: true });
+    const torn = JSON.stringify(comment(9)).slice(0, 20);
+    await fs.writeFile(file(), `${JSON.stringify(comment(1))}\n${torn}`);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const log = await openCommentLog(file());
+    await log.append([comment(2)]);
+    await log.append([comment(3)]);
+
+    const reopened = await openCommentLog(file());
+    expect(reopened.comments().map((c) => c.id)).toEqual(["c-1", "c-2", "c-3"]);
+    expect(await fs.readFile(file(), "utf8")).not.toContain(torn);
+    // 切れた行を捨てたことを 1 行だけ知らせる (起動時の読み飛ばしの記録とは別)。
+    expect(errorSpy.mock.calls.filter(([m]) => String(m).includes("途中で切れた"))).toHaveLength(1);
+  });
+
+  it("改行で終わるファイルには手を入れない", async () => {
+    await fs.mkdir(path.dirname(file()), { recursive: true });
+    const text = `${JSON.stringify(comment(1))}\n`;
+    await fs.writeFile(file(), text);
+    await openCommentLog(file());
+    expect(await fs.readFile(file(), "utf8")).toBe(text);
+  });
+
+  it("消したコメントは、同じ id で届いても加えず、開き直しても戻らない", async () => {
+    const log = await openCommentLog(file());
+    await log.append([comment(1), comment(2)]);
+    await log.remove("c-1");
+
+    expect(await log.append([comment(1), comment(3)])).toEqual([comment(3)]);
+    const reopened = await openCommentLog(file());
+    expect(reopened.comments().map((c) => c.id)).toEqual(["c-2", "c-3"]);
+    expect(await reopened.append([comment(1)])).toEqual([]);
+  });
+
+  it("消す記録だけが残って本文の書き直しが済んでいなくても、開き直せば消えている", async () => {
+    const log = await openCommentLog(file());
+    await log.append([comment(1), comment(2)]);
+    await fs.writeFile(`${file()}.deleted`, "\nc-1\n");
+    expect((await openCommentLog(file())).comments().map((c) => c.id)).toEqual(["c-2"]);
   });
 });

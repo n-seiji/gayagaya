@@ -1,4 +1,5 @@
-import type { RoomErrorReason, RoomSession, RoomState } from "../shared/types";
+import { canCreateRoom } from "../shared/canCreateRoom";
+import type { RoomSession, RoomState } from "../shared/types";
 import { button, el, formatTime } from "./dom";
 import { renderQr } from "./qr";
 
@@ -50,8 +51,6 @@ const isLiveKind = (
   state: RoomState,
 ): state is Extract<RoomState, { kind: keyof typeof STATUS_LABEL }> => state.kind in STATUS_LABEL;
 
-const canCreateAfter = (reason: RoomErrorReason): boolean => reason !== "config";
-
 /** 状態に応じたルーム欄を作る。状態が来るたびに作り直す。 */
 export const renderRoomPanel = (state: RoomState | null, actions: RoomActions): HTMLElement => {
   const panel = el("section", "room");
@@ -80,7 +79,7 @@ export const renderRoomPanel = (state: RoomState | null, actions: RoomActions): 
       const status = el("p", "status error", state.message);
       status.dataset.status = "error";
       panel.append(status);
-      if (canCreateAfter(state.reason)) panel.append(createButton(actions));
+      if (canCreateRoom(state)) panel.append(createButton(actions));
       if (state.room) panel.append(roomActions(actions, true));
       break;
     }
