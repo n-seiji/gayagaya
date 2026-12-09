@@ -1,5 +1,5 @@
 import { DIRECTION_SHAPES, shapeOffset, type Direction } from "@nico-dou/shared";
-import { laneGridFor } from "./lanes";
+import { MAX_WOBBLE_PX, laneGridFor } from "./lanes";
 
 /** 要素の左上座標。画面の左上を (0, 0) とする。 */
 export type FlowPosition = Readonly<{ x: number; y: number }>;
@@ -18,8 +18,6 @@ export type FlowInput = Readonly<{
   wobblePx: number;
 }>;
 
-/** 道を曲げるときのずれの上限 (px)。隣のレーンを大きく越えないようにする。 */
-const MAX_WOBBLE_PX = 24;
 /** 文字の高さに対するずれの割合。 */
 const WOBBLE_RATIO = 0.6;
 
@@ -79,7 +77,8 @@ export const computeFlowRoute = (input: FlowInput): FlowRoute => {
     case "btt": {
       const slack = Math.max(0, screenW - textW);
       const inset = Math.min(positiveOr(input.wobblePx, 0), slack / 2);
-      const x = clamp(lane * grid.pitch, inset, slack - inset);
+      // 列の並びは全体を MAX_WOBBLE_PX だけ内側へずらす。端の列だけ押し込むと隣と重なる。
+      const x = clamp(MAX_WOBBLE_PX + lane * grid.pitch, inset, slack - inset);
       return input.direction === "ttb"
         ? { start: { x, y: -textH }, end: { x, y: screenH } }
         : { start: { x, y: screenH }, end: { x, y: -textH } };

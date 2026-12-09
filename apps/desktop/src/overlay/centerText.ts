@@ -1,14 +1,15 @@
+import { leastUsedSlot, withSlotReleased, withSlotUsed } from "./centerSlot";
 import { prefersReducedMotion } from "./motion";
 
 const ENTER_EASING = "cubic-bezier(0.2, 0.9, 0.3, 1)";
 /** 2 つ以上が重なったときの縦のずらし (vh)。中央 → 下 → 上の順に空いた位置へ置く。 */
 const SLOT_OFFSETS_VH = [0, 24, -24] as const;
-const activeSlots = new Set<number>();
+// 4 つ目以降は枠が足りないので、使われている数が最も少ない枠に重ねる。
+let slotCounts: readonly number[] = SLOT_OFFSETS_VH.map(() => 0);
 
 const claimSlot = (): number => {
-  const free = SLOT_OFFSETS_VH.findIndex((_, index) => !activeSlots.has(index));
-  const slot = free === -1 ? 0 : free;
-  activeSlots.add(slot);
+  const slot = leastUsedSlot(slotCounts);
+  slotCounts = withSlotUsed(slotCounts, slot);
   return slot;
 };
 
@@ -44,7 +45,7 @@ export const playCenterText = (
   stage.appendChild(layer);
   setTimeout(() => {
     layer.remove();
-    activeSlots.delete(slot);
+    slotCounts = withSlotReleased(slotCounts, slot);
   }, durationMs);
   node.animate(keyframes(prefersReducedMotion()), {
     duration: durationMs,

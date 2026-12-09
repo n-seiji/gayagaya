@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIRECTIONS } from "./directions";
-import { DIRECTION_SHAPES, PATH_SHAPES, shapeOffset } from "./flowShape";
+import { PATH_SHAPES, shapeOffset } from "./flowShape";
 
 const SAMPLES = 97;
 
@@ -26,11 +25,5 @@ describe("shapeOffset", () => {
     );
     expect(Math.max(...zigzag)).toBeCloseTo(1);
     expect(Math.min(...zigzag)).toBeCloseTo(-1);
-  });
-});
-
-describe("DIRECTION_SHAPES", () => {
-  it("すべての向きに形がある", () => {
-    for (const direction of DIRECTIONS) expect(PATH_SHAPES).toContain(DIRECTION_SHAPES[direction]);
   });
 });

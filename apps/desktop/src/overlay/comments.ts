@@ -63,21 +63,26 @@ const sortedDelays = (count: number, minMs: number, maxMs: number): readonly num
     (a, b) => a - b,
   );
 
-const createNode = (spec: FlowNodeSpec): HTMLElement => {
+const createNode = (spec: FlowNodeSpec): Readonly<{ node: HTMLElement; text: HTMLElement }> => {
   const node = document.createElement("div");
   node.className = spec.classNames;
   node.style.fontSize = `${spec.fontSizePx}px`;
   if (spec.color) node.style.color = spec.color;
-  node.textContent = spec.body;
-  return node;
+  // 出現の勢いは文字だけを拡大する。外側の箱を拡大すると、移動 (translate) の座標まで倍になる。
+  const text = document.createElement("span");
+  text.style.display = "inline-block";
+  text.textContent = spec.body;
+  node.append(text);
+  return { node, text };
 };
 
 /**
  * 道に沿って流す。終わったら onEnd を呼ぶ。
- * 出現の勢い (scale) は移動 (transform) と別の property なので、同じ delay で並べて動かす。
+ * 出現の勢いは内側の文字 (text) だけに掛け、移動 (node の transform) と同じ delay で並べて動かす。
  */
 const startFlow = (
   node: HTMLElement,
+  text: HTMLElement,
   spec: FlowNodeSpec,
   route: FlowRoute,
   textHeight: number,
@@ -88,7 +93,8 @@ const startFlow = (
   // 空き待ちの間は最初のキーフレーム (画面の外) で隠す。
   const delay = spec.delayMs + waitMs;
   if (spec.punch) {
-    node.animate([{ scale: PUNCH_SCALE }, { scale: 1 }], {
+    text.style.transformOrigin = "left center";
+    text.animate([{ transform: `scale(${PUNCH_SCALE})` }, { transform: "scale(1)" }], {
       duration: PUNCH_MS,
       delay,
       easing: "ease-out",
@@ -116,10 +122,11 @@ export const createCommentLayer = (
   // 弾幕の判定は表示用の複製を数えない。投稿されたコメントだけを入れる。
   let barrageState = createBarrageState();
 
-  const renderNode = (spec: FlowNodeSpec): void => {
-    if (!canShow(spec.kind, commentsOnScreen)) return;
+  /** 置けたら true。枠が埋まっていて置けなかったら false。 */
+  const renderNode = (spec: FlowNodeSpec): boolean => {
+    if (!canShow(spec.kind, commentsOnScreen)) return false;
 
-    const node = createNode(spec);
+    const { node, text } = createNode(spec);
     stage.append(node);
 
     // 要素を置いてから測る (設計書 8.2 の flow.ts への入力)。
@@ -156,12 +163,13 @@ export const createCommentLayer = (
     // 遅れて出るものも、置いた時点で数える。解放はアニメーションの終了で行うので別のタイマーは要らない。
     commentsOnScreen += 1;
     let removed = false;
-    startFlow(node, spec, route, textHeight, allocation.waitMs, () => {
+    startFlow(node, text, spec, route, textHeight, allocation.waitMs, () => {
       if (removed) return;
       removed = true;
       commentsOnScreen -= 1;
       node.remove();
     });
+    return true;
   };
 
   const flow = (comment: Comment): void => {
@@ -195,14 +203,16 @@ export const createCommentLayer = (
       });
     }
     if (barrage.wall) {
-      for (const delayMs of sortedDelays(
+      const wallDelays = sortedDelays(
         BARRAGE_WALL_COPIES,
         WALL_MIN_DELAY_MS,
         BARRAGE_WALL_SPREAD_MS,
-      )) {
-        renderNode({ ...base, kind: "copy", punch: false, fontSizePx: baseSizePx, delayMs });
-      }
-      hooks.onBarrageWall(comment.body);
+      );
+      const placed = wallDelays.filter((delayMs) =>
+        renderNode({ ...base, kind: "copy", punch: false, fontSizePx: baseSizePx, delayMs }),
+      );
+      // 枠が埋まって 1 つも置けなかったときは、壁が無いのに「弾幕！」だけ出さない。
+      if (placed.length > 0) hooks.onBarrageWall(comment.body);
     }
   };
 

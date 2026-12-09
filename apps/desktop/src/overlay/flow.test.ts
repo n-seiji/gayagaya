@@ -1,6 +1,6 @@
 import { DIRECTIONS, type Direction } from "@nico-dou/shared";
 import { describe, expect, it } from "vitest";
-import { computeFlowRoute, flowFrames, type FlowPosition } from "./flow";
+import { computeFlowRoute, flowFrames, wobbleFor, type FlowPosition } from "./flow";
 import { laneGridFor, laneRequestFor } from "./lanes";
 
 type Size = Readonly<{ width: number; height: number }>;
@@ -167,6 +167,28 @@ describe("縦の列の揺れ", () => {
           expect(frame.x).toBeGreaterThanOrEqual(-1e-9);
           expect(frame.x).toBeLessThanOrEqual(screen.width - text.width + 1e-9);
         }
+      }
+    }
+  });
+});
+
+describe("縦の列の間隔", () => {
+  it("端の列も真ん中の列も、隣の列との間隔が刻みと同じで、1 列に収まる文字は重ならない", () => {
+    const screen = { width: 1000, height: 800 };
+    const text = { width: 40, height: 40 };
+    const wobblePx = wobbleFor(text.height);
+    for (const direction of ["ttb", "btt"] as const) {
+      const { count, pitch } = laneGridFor(direction, screen.width, screen.height);
+      const xs = Array.from(
+        { length: count },
+        (_, lane) => routeFor(direction, screen, text, lane, wobblePx).start.x,
+      );
+      for (let lane = 1; lane < count; lane += 1) {
+        expect((xs[lane] as number) - (xs[lane - 1] as number)).toBe(pitch);
+      }
+      for (const x of xs) {
+        expect(x).toBeGreaterThanOrEqual(wobblePx);
+        expect(x + text.width).toBeLessThanOrEqual(screen.width - wobblePx);
       }
     }
   });

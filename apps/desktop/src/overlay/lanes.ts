@@ -31,6 +31,8 @@ export const MAX_ENTRY_WAIT_MS = 1500;
 // 横は最小のコメント (24px、行の高さ 1.4) の高さに合わせる。大きいコメントは複数の行をまたぐ。
 const HORIZONTAL_LANE_PITCH_PX = 34;
 const VERTICAL_LANE_PITCH_PX = 48;
+/** 道を曲げるときのずれの上限 (px)。縦の列は揺れても画面に収まるよう、左右の端からこの分だけ内側に並べる。 */
+export const MAX_WOBBLE_PX = 24;
 // 斜めは 45 度で進むので、開始位置を 120px ずらすと隣の道は同じ x で縦に 120px 離れる。文字の箱は横長なので、この縦の距離が箱の高さ以上なら並走しても重ならない。
 // 最も高いのは弾幕の拡大で 44 × 1.5 = 66px の文字 (行の高さ 1.4 で約 92px) なので 120px で足りる。
 const DIAGONAL_SLOT_PITCH_PX = 120;
@@ -59,7 +61,10 @@ export const laneGridFor = (
     };
   }
   if (isVertical(direction)) {
-    return { pitch: VERTICAL_LANE_PITCH_PX, count: slots(width, VERTICAL_LANE_PITCH_PX) };
+    return {
+      pitch: VERTICAL_LANE_PITCH_PX,
+      count: slots(width - 2 * MAX_WOBBLE_PX, VERTICAL_LANE_PITCH_PX),
+    };
   }
   // 入ってくる側の 2 辺に開始位置を並べる。
   return {
