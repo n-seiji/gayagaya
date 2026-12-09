@@ -1,4 +1,4 @@
-import { FLOW_SPEEDS, SUPERCHATS, isFlowSpeed, type SuperchatAmount } from "@nico-dou/shared";
+import { SUPERCHATS, type SuperchatAmount } from "@nico-dou/shared";
 import type { ConnectionStatus } from "../shared/types";
 import { applyServerEvent, emptyControlState, type ControlState } from "./state";
 import "./style.css";
@@ -61,29 +61,12 @@ overlayCheckbox.addEventListener("change", () => {
     });
 });
 
-const speedLabel = el("label", "field", "コメントの速度");
-const speedSelect = el("select") as HTMLSelectElement;
-for (const [id, config] of Object.entries(FLOW_SPEEDS)) {
-  const option = el("option", undefined, config.label);
-  option.value = id;
-  speedSelect.append(option);
-}
-speedLabel.append(speedSelect);
-speedSelect.addEventListener("change", () => {
-  const value = speedSelect.value;
-  if (!isFlowSpeed(value)) return;
-  void window.nicoDou.setFlowSpeed(value).catch((error: unknown) => {
-    settingsMessage.textContent = `速度を保存できませんでした: ${String(error)}`;
-  });
-});
-
 settingsSection.append(
   el("h1", undefined, "nico-dou"),
   settingsForm,
   statusText,
   settingsMessage,
   overlayLabel,
-  speedLabel,
 );
 
 // ---- 一覧 ----
@@ -207,10 +190,6 @@ window.nicoDou.onServerEvent((event) => {
 
 void window.nicoDou.getOverlayVisible().then((visible) => {
   overlayCheckbox.checked = visible;
-});
-
-void window.nicoDou.getFlowSpeed().then((speed) => {
-  speedSelect.value = speed;
 });
 
 void window.nicoDou.getConnectionSettings().then((view) => {

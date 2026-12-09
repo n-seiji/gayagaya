@@ -174,6 +174,7 @@ CREATE TABLE comments (
   body TEXT NOT NULL,
   direction TEXT NOT NULL,
   superchat_amount INTEGER,             -- スパチャの金額 (円)。NULL なら通常のコメント
+  flow_speed TEXT NOT NULL,             -- 投稿ページで選んだ速度 (slow / normal / fast)
   seq INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
@@ -237,7 +238,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- seq の採番
 | コメントの投稿間隔 | 同じユーザーは 1 秒に 1 件まで。超えたら 429 |
 | リアクションの間隔 | 同じユーザーは 1 秒に 1 リクエストまで。超えたら 429。1 リクエストに合計 10 回ぶんまで |
 | snapshot に入れるコメント | 新しい順に 200 件 |
-| 流れる時間 | 6 秒 (既定。操作窓で 遅い 9 秒 / 標準 6 秒 / 速い 4 秒 を選べる) |
+| 流れる時間 | 6 秒 (既定。投稿ページで 9 / 6 / 4 秒を選び、コメントごとにその値で流す) |
 
 ### 4.5 リアクション
 
@@ -335,7 +336,7 @@ conf-board は `/api/*` だけなので、そのまま写すと `/auth/*` が静
 | GET | `/auth/google/callback` | `code`, `state` | cookie を付けて `/` へリダイレクト |
 | POST | `/auth/logout` | - | cookie を消して 204 |
 | GET | `/api/me` | - | `{ user: { name, email, superchatTotal } }` |
-| POST | `/api/comments` | `{ body, direction, superchatAmount?, clientId }` | 201 `{ comment, superchatTotal }` |
+| POST | `/api/comments` | `{ body, direction, superchatAmount?, flowSpeed?, clientId }` | 201 `{ comment, superchatTotal }` |
 | POST | `/api/reactions` | `{ counts }` (種類 → 回数) | 204 |
 
 `POST /api/reactions` の失敗: 400 (検証)、401 (未ログイン)、429 (間隔)。
@@ -358,6 +359,7 @@ type Comment = {
   body: string;
   direction: Direction;
   superchatAmount: SuperchatAmount | null;
+  flowSpeed: FlowSpeed;
   seq: number;
   createdAt: number;
   user: { id: string; name: string; email: string };
@@ -386,8 +388,11 @@ type ServerEvent =
 - ログイン済み:
   - 本文の入力欄 (残り文字数を表示)
   - 向きの選択 (8 種類。既定は `rtl`)
+  - 速度の選択 (「遅い」9 秒 / 「標準」6 秒 / 「速い」4 秒。既定は `normal`)。
+    選んだ値はブラウザの `localStorage` (`nico-dou:flowSpeed`) に保存し、次の投稿から効く。
+    壊れた値が入っていても既定に落とす。ログアウトしても設定は残してよい
   - スパチャの選択 (「なし」と 5 段階の金額。それぞれの色で表示する)。自分の合計金額を表示する
-  - 送信ボタン。送信後は本文を空にし、スパチャを「なし」に戻す。向きは選んだまま残す
+  - 送信ボタン。送信後は本文を空にし、スパチャを「なし」に戻す。向きと速度は選んだまま残す
   - リアクションのボタン 6 つ (4.5 の絵文字)。画面の下に常に並べ、連打できる。送信は 1 秒ごとにまとめる (→ 4.5)。
     押した絵文字がボタンから小さく浮き上がって、送れたことが分かるようにする。入力欄の本文には触らない
   - ログアウト
@@ -404,8 +409,8 @@ type ServerEvent =
 接続を main に置く理由: トークンを renderer に渡さずに済み、接続が 1 本で済む。
 
 全ての窓で `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true` (twin と同じ)。
-preload が公開する API は、イベントの購読、コメントの削除、接続設定の保存、オーバーレイの表示切り替え、
-コメント速度の取得・保存・購読だけ。
+preload が公開する API は、イベントの購読、コメントの削除、接続設定の保存、オーバーレイの表示切り替えだけ。
+コメントの速度は投稿ページの設定をコメントが持つため、アプリ側で共有しない (→ 7、8.2)。
 Fuses の設定は twin の `forge.config.mts` を写す。
 
 ### 8.2 オーバーレイ窓
@@ -416,7 +421,7 @@ Fuses の設定は twin の `forge.config.mts` を写す。
   `win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })` で、全画面表示のアプリやスライドの上にも出す
 - コメントは DOM 要素で描く。本文は必ず `textContent` で入れる (`innerHTML` を使わない)。投稿された文字列は外部入力
 - 移動は Web Animations API の `transform`。終わったら要素を消す
-- 流れる時間は操作窓で選んだ速度を使う (→ 4.4)。レーンの解放もアニメーションの終了に追随する
+- 流れる時間はコメントの `flowSpeed` を使う (→ 4.4、6.3)。レーンの解放もアニメーションの終了に追随する
 - 同時に画面にあるコメントは 100 件まで。超えた分は流さない (一覧には出る)
 
 向きごとの位置は `src/overlay/flow.ts` の純粋関数で計算する:
@@ -441,8 +446,7 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 - コメント一覧: 新しい順。本文、投稿者の名前とメール、向き、スパチャの金額 (その色で表示)、時刻。各行に削除ボタン
 - ユーザー一覧: 名前、メール、スパチャの合計金額。合計金額の多い順
 - オーバーレイの表示 / 非表示の切り替え
-- コメントの速度: 「遅い」9 秒 / 「標準」6 秒 (既定) / 「速い」4 秒 から選ぶ。選んだ値は
-  `host.json` に保存して再起動後も使う。勢いやランダムで自動変化させない (→ 8.7)
+- 速度の設定は操作窓には置かない。投稿ページで選んだ値をコメントごとに使う (→ 7、8.2)
 
 ### 8.4 再接続
 
@@ -547,7 +551,7 @@ Fuses の設定は twin の `forge.config.mts` を写す。
 | 3 | スパチャ: 金額、色、合計金額 | テスト: スパチャを投げると合計が金額ぶん増え、`user` が配信される / 一覧にない金額が 400 / 同じ `clientId` の再送で合計が増えない / 削除しても合計が減らない |
 | 4 | Google ログインと投稿ページ | テスト: `state` 不一致、`nonce` 不一致、`email_verified` が false をそれぞれ拒否 / cookie 無しの `/api/comments` が 401 / `Origin` が違う POST を拒否。実機: `pnpm dev` でログインして投稿できる。`http://localhost:5173` で `__Host-session` (Secure 付き) が実際に保存されることをブラウザで確かめる。保存されないブラウザがあれば、cookie の名前と属性を決め直す |
 | 5 | アプリ: 接続、操作窓 (コメント一覧、ユーザー一覧、削除) | 実機: 投稿が一覧に出る。スパチャで合計金額が増える。削除が反映される。サーバーを止めて起動し直すと再接続する |
-| 6 | アプリ: オーバーレイ窓と 8 方向、コメント速度の手動 3 段階設定 | `flow.ts` のテスト: 8 方向それぞれで、開始位置と終了位置がどちらも画面の外にあり、途中で画面を通る。共有のテスト: 標準 6 秒 / 遅い 9 秒 / 速い 4 秒、選択肢が 3 つだけ、不正値を弾く。実機: 8.2 の確認項目と、操作窓で選んだ速度が再起動後も効くこと |
+| 6 | アプリ: オーバーレイ窓と 8 方向、投稿ページでの速度設定 | `flow.ts` のテスト: 8 方向それぞれで、開始位置と終了位置がどちらも画面の外にあり、途中で画面を通る。Worker のテスト: 投稿した速度が 201 と WebSocket の `comment`、`snapshot` に出る / 一覧外の速度が 400 / 同じ `clientId` の再送では保存済みの速度が返る。投稿入力とコメントのスキーマテスト: `slow/normal/fast` だけを受け付け、省略時は `normal`。実機: 8.2 の確認項目と、投稿ページで選んだ速度がブラウザに保存され、次の投稿からその速度で流れること |
 
 上の表に続けて、次のフェーズも最初の版に含める。
 

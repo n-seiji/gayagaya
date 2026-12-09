@@ -11,7 +11,7 @@ export const MAX_REACTIONS_PER_REQUEST = 10;
 /** WebSocket 接続時に snapshot へ入れるコメントの最大件数 (新しい順)。 */
 export const SNAPSHOT_COMMENT_LIMIT = 200;
 /**
- * 操作窓で選べるコメントの流れる速度。3 つだけ置き、自動では変えない (設計書 4.4)。
+ * 投稿ページで選べるコメントの流れる速度。3 つだけ置き、自動では変えない (設計書 4.4)。
  */
 export const FLOW_SPEEDS = {
   slow: { label: "遅い", durationMs: 9000 },
@@ -19,7 +19,7 @@ export const FLOW_SPEEDS = {
   fast: { label: "速い", durationMs: 4000 },
 } as const;
 
-/** 操作窓で選ぶコメントの流れる速度。 */
+/** 投稿ページで選ぶコメントの流れる速度。 */
 export type FlowSpeed = keyof typeof FLOW_SPEEDS;
 
 /** 初回起動時と不正な値を読み込んだときの速度。 */
@@ -28,7 +28,7 @@ export const DEFAULT_FLOW_SPEED: FlowSpeed = "normal";
 /** 選んだ速度でコメントが画面を流れる時間 (ミリ秒)。 */
 export const flowDurationMs = (speed: FlowSpeed): number => FLOW_SPEEDS[speed].durationMs;
 
-/** 保存ファイルと IPC の境界で、速度が選択肢のどれかを確かめる。 */
+/** 投稿入力と localStorage の境界で、速度が選択肢のどれかを確かめる。 */
 export const isFlowSpeed = (value: unknown): value is FlowSpeed =>
   typeof value === "string" && Object.hasOwn(FLOW_SPEEDS, value);
 

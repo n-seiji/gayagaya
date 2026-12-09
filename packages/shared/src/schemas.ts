@@ -1,5 +1,11 @@
 import * as v from "valibot";
-import { MAX_COMMENT_BODY_CHARS, MAX_REACTIONS_PER_REQUEST } from "./constants";
+import {
+  DEFAULT_FLOW_SPEED,
+  MAX_COMMENT_BODY_CHARS,
+  MAX_REACTIONS_PER_REQUEST,
+  isFlowSpeed,
+  type FlowSpeed,
+} from "./constants";
 import { DEFAULT_DIRECTION, DIRECTIONS } from "./directions";
 import { REACTION_IDS } from "./reactions";
 import { SUPERCHAT_AMOUNTS } from "./superchat";
@@ -23,12 +29,15 @@ export const superchatAmountSchema = v.picklist(
   "スパチャの金額が正しくありません",
 );
 
-/** コメント投稿リクエスト `{ body, direction, superchatAmount?, clientId }`。
- *  向きの省略時は既定の `rtl`、金額の省略時は通常コメントの `null`。 */
+export const flowSpeedSchema = v.custom<FlowSpeed>(isFlowSpeed, "コメントの速度が正しくありません");
+
+/** コメント投稿リクエスト `{ body, direction, superchatAmount?, flowSpeed?, clientId }`。
+ *  向きの省略時は既定の `rtl`、速度の省略時は `normal`、金額の省略時は通常コメントの `null`。 */
 export const createCommentRequestSchema = v.object({
   body: commentBodySchema,
   direction: v.optional(directionSchema, DEFAULT_DIRECTION),
   superchatAmount: v.optional(superchatAmountSchema),
+  flowSpeed: v.optional(flowSpeedSchema, DEFAULT_FLOW_SPEED),
   clientId: v.pipe(v.string(), v.uuid("clientId が正しくありません")),
 });
 
@@ -67,6 +76,7 @@ export const commentSchema = v.object({
   direction: directionSchema,
   // スパチャの金額。null なら通常のコメント。
   superchatAmount: v.nullable(superchatAmountSchema),
+  flowSpeed: flowSpeedSchema,
   seq: v.number(),
   createdAt: v.number(),
   user: commentUserSchema,

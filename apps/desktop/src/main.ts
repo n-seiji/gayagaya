@@ -1,13 +1,6 @@
 import { app, BrowserWindow, ipcMain } from "electron";
-import { DEFAULT_FLOW_SPEED, isFlowSpeed, type FlowSpeed } from "@nico-dou/shared";
 import { deleteHostComment, HostConnection } from "./main/connection";
-import {
-  getConnectionConfig,
-  getConnectionSettings,
-  getFlowSpeed,
-  saveConnectionSettings,
-  setFlowSpeed,
-} from "./main/secrets";
+import { getConnectionConfig, getConnectionSettings, saveConnectionSettings } from "./main/secrets";
 import { createControlWindow, createOverlayWindow } from "./main/windows";
 import type { ConnectionSettingsUpdate } from "./shared/types";
 
@@ -48,12 +41,6 @@ const connectIfConfigured = async (): Promise<void> => {
   if (config.serverUrl && config.hostToken) connection.start(config);
 };
 
-/** オーバーレイ窓に選ばれた速度を送る。窓が無いときは送らない。 */
-const sendFlowSpeed = (speed: FlowSpeed): void => {
-  if (overlayWindow && !overlayWindow.isDestroyed())
-    overlayWindow.webContents.send("nico-dou:flowSpeed", speed);
-};
-
 /** renderer からの接続設定の保存を受けて、接続し直す。 */
 const saveAndReconnect = async (update: ConnectionSettingsUpdate) => {
   const view = await saveConnectionSettings({
@@ -69,13 +56,6 @@ ipcMain.handle("nico-dou:setOverlayVisible", (_event, visible: boolean) =>
   setOverlayVisible(Boolean(visible)),
 );
 ipcMain.handle("nico-dou:getConnectionSettings", () => getConnectionSettings());
-ipcMain.handle("nico-dou:getFlowSpeed", () => getFlowSpeed());
-// IPC は境界。選択肢以外の値が来ても既定に落としてから保存し、窓へ送る。
-ipcMain.handle("nico-dou:setFlowSpeed", (_event, speed: unknown) => {
-  const saved = setFlowSpeed(isFlowSpeed(speed) ? speed : DEFAULT_FLOW_SPEED);
-  sendFlowSpeed(saved);
-  return saved;
-});
 ipcMain.handle("nico-dou:saveConnectionSettings", (_event, update: ConnectionSettingsUpdate) =>
   saveAndReconnect(update),
 );
@@ -93,7 +73,6 @@ ipcMain.handle("nico-dou:deleteComment", async (_event, id: string) => {
 
 const openOverlayWindow = (): void => {
   overlayWindow = createOverlayWindow();
-  overlayWindow.webContents.once("did-finish-load", () => sendFlowSpeed(getFlowSpeed()));
   if (overlayVisible) overlayWindow.showInactive();
 };
 

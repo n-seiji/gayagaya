@@ -10,6 +10,7 @@ const comment = (seq: number, body: string, user: User): Comment => ({
   body,
   direction: "rtl",
   superchatAmount: null,
+  flowSpeed: "normal",
   seq,
   createdAt: seq * 1000,
   user: { id: user.id, name: user.name, email: user.email },

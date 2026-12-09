@@ -1,6 +1,5 @@
 import {
   COMBO_TRIGGER_COUNT,
-  DEFAULT_FLOW_SPEED,
   HIGH_SUPERCHAT_DISPLAY_MS,
   HIGH_SUPERCHAT_MIN_AMOUNT_YEN,
   REACTION_IDS,
@@ -11,7 +10,6 @@ import {
   flowDurationMs,
   type Comment,
   type Direction,
-  type FlowSpeed,
   type ReactionCounts,
   type ReactionId,
 } from "@nico-dou/shared";
@@ -41,13 +39,6 @@ const MAX_REACTIONS_ON_SCREEN = 80;
 
 /** リアクションが浮いて消えるまでの時間 (ミリ秒、設計書 8.5)。 */
 const REACTION_FLOAT_DURATION_MS = 2500;
-
-/** 今のコメント速度。起動直後は既定を使い、main から届いた値で更新する。 */
-let flowSpeed: FlowSpeed = DEFAULT_FLOW_SPEED;
-
-window.nicoDou.onFlowSpeed((speed) => {
-  flowSpeed = speed;
-});
 
 const stage = document.getElementById("stage") as HTMLDivElement;
 
@@ -177,13 +168,13 @@ const flowComment = (comment: Comment): void => {
 
   commentsOnScreen += 1;
   // レーンの解放 (remove と commentsOnScreen の減少) はアニメーションの終了で行う。
-  // そのため選択した時間にそのまま追随し、別のタイマーは要らない。
+  // そのためコメントごとの時間にそのまま追随し、別のタイマーは要らない。
   const animation = node.animate(
     [
       { transform: `translate(${route.start.x}px, ${route.start.y}px)` },
       { transform: `translate(${route.end.x}px, ${route.end.y}px)` },
     ],
-    { duration: flowDurationMs(flowSpeed), easing: "linear" },
+    { duration: flowDurationMs(comment.flowSpeed), easing: "linear" },
   );
   let removed = false;
   const remove = (): void => {

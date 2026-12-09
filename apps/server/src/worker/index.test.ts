@@ -183,6 +183,77 @@ describe("POST /api/comments", () => {
   });
 });
 
+describe("コメントの速度", () => {
+  it("投稿した速度が 201 と WebSocket の comment に出る", async () => {
+    const user = makeUser("flow-speed-post");
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+
+    const res = await postComment(user, { body: "ゆっくり", flowSpeed: "slow" });
+    expect(res.status).toBe(201);
+    const data = (await res.json()) as CreateCommentResponse;
+    expect(data.comment.flowSpeed).toBe("slow");
+
+    await waitForCount(2);
+    const commentEvent = events.find((event) => event.type === "comment");
+    if (!commentEvent || commentEvent.type !== "comment") {
+      throw new Error("comment イベントが届かなかった");
+    }
+    expect(commentEvent.comment.id).toBe(data.comment.id);
+    expect(commentEvent.comment.flowSpeed).toBe("slow");
+    ws.close();
+  });
+
+  it("snapshot のコメントにも投稿時の速度が残り、省略時は normal になる", async () => {
+    const fast = await postComment(makeUser("flow-speed-fast"), {
+      body: "はやい",
+      flowSpeed: "fast",
+    });
+    expect(fast.status).toBe(201);
+    const fastData = (await fast.json()) as CreateCommentResponse;
+    const normal = await postComment(makeUser("flow-speed-default"), { body: "既定" });
+    expect(normal.status).toBe(201);
+    const normalData = (await normal.json()) as CreateCommentResponse;
+
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+    const snapshot = events[0];
+    if (!snapshot || snapshot.type !== "snapshot") throw new Error("snapshot が届かなかった");
+    const fastComment = snapshot.comments.find((c) => c.id === fastData.comment.id);
+    const normalComment = snapshot.comments.find((c) => c.id === normalData.comment.id);
+    if (!fastComment || !normalComment) throw new Error("投稿したコメントが snapshot に無い");
+    expect(fastComment.flowSpeed).toBe("fast");
+    expect(normalComment.flowSpeed).toBe("normal");
+    ws.close();
+  });
+
+  it("一覧外の速度は 400 で保存されない", async () => {
+    const user = makeUser("flow-speed-invalid");
+    for (const flowSpeed of ["very-fast", "", "SLOW", 1, null]) {
+      const res = await postComment(user, { flowSpeed });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("同じ clientId の再送では保存済みの速度が返る", async () => {
+    const user = makeUser("flow-speed-duplicate");
+    const clientId = crypto.randomUUID();
+    const first = await postComment(user, { clientId, flowSpeed: "slow" });
+    expect(first.status).toBe(201);
+    const firstData = (await first.json()) as CreateCommentResponse;
+
+    const second = await postComment(user, {
+      clientId,
+      body: "再送",
+      flowSpeed: "fast",
+    });
+    expect(second.status).toBe(201);
+    const secondData = (await second.json()) as CreateCommentResponse;
+    expect(secondData.comment.id).toBe(firstData.comment.id);
+    expect(secondData.comment.flowSpeed).toBe("slow");
+  });
+});
+
 describe("スパチャ", () => {
   it("金額付き投稿で合計が金額ぶん増え、comment と user が配信される", async () => {
     const user = makeUser("superchat");

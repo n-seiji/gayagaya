@@ -50,6 +50,7 @@ describe("parseServerEvent", () => {
         body: "やあ",
         direction: "rtl",
         superchatAmount: 500,
+        flowSpeed: "slow",
         seq: 1,
         createdAt: 1000,
         user: { id: "u-1", name: "Aさん", email: "a@example.com" },
@@ -79,6 +80,24 @@ describe("parseServerEvent", () => {
             body: "向きが不正",
             direction: "diagonal",
             superchatAmount: null,
+            seq: 1,
+            createdAt: 1000,
+            user: { id: "u-1", name: "Aさん", email: "a@example.com" },
+          },
+        }),
+      ),
+    ).toBeNull();
+    // 速度が選択肢外のコメントも捨てる。
+    expect(
+      parseServerEvent(
+        JSON.stringify({
+          type: "comment",
+          comment: {
+            id: "c-1",
+            body: "速度が不正",
+            direction: "rtl",
+            superchatAmount: null,
+            flowSpeed: "very-fast",
             seq: 1,
             createdAt: 1000,
             user: { id: "u-1", name: "Aさん", email: "a@example.com" },

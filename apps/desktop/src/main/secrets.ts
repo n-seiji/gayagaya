@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { app, safeStorage } from "electron";
-import { DEFAULT_FLOW_SPEED, isFlowSpeed, type FlowSpeed } from "@nico-dou/shared";
 import type { ConnectionSettingsUpdate, ConnectionSettingsView } from "../shared/types";
 import type { ConnectionConfig } from "./connection";
 
@@ -14,7 +13,6 @@ import type { ConnectionConfig } from "./connection";
 interface StoredSettings {
   serverUrl?: string;
   hostToken?: string; // base64 (暗号化済み)
-  flowSpeed?: FlowSpeed;
 }
 
 function settingsPath(): string {
@@ -27,7 +25,6 @@ function read(): StoredSettings {
     return {
       serverUrl: typeof parsed.serverUrl === "string" ? parsed.serverUrl : undefined,
       hostToken: typeof parsed.hostToken === "string" ? parsed.hostToken : undefined,
-      flowSpeed: isFlowSpeed(parsed.flowSpeed) ? parsed.flowSpeed : undefined,
     };
   } catch {
     return {};
@@ -76,17 +73,6 @@ export const saveConnectionSettings = async (
   }
   write(settings);
   return viewOf(settings);
-};
-
-/** 保存済みのコメント速度。壊れた値が入っていても既定の normal を返す。 */
-export const getFlowSpeed = (): FlowSpeed => read().flowSpeed ?? DEFAULT_FLOW_SPEED;
-
-/** コメント速度を保存する。トークンとサーバー URL はそのまま残す。 */
-export const setFlowSpeed = (speed: FlowSpeed): FlowSpeed => {
-  const settings = read();
-  settings.flowSpeed = speed;
-  write(settings);
-  return speed;
 };
 
 /** main の内部でだけ使う接続設定 (復号したトークンを含む)。renderer には渡さない。 */

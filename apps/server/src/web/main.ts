@@ -1,14 +1,18 @@
 import {
   DEFAULT_DIRECTION,
+  DEFAULT_FLOW_SPEED,
   DIRECTIONS,
+  FLOW_SPEEDS,
   MAX_COMMENT_BODY_CHARS,
   MAX_REACTIONS_PER_REQUEST,
   REACTIONS,
   SUPERCHATS,
   codePointLength,
   isDirection,
+  isFlowSpeed,
   isSuperchatAmount,
   type Direction,
+  type FlowSpeed,
   type ReactionId,
   type SuperchatAmount,
 } from "@nico-dou/shared";
@@ -28,6 +32,27 @@ const DIRECTION_LABELS: Readonly<Record<Direction, string>> = {
 type Me = Readonly<{ name: string; email: string; superchatTotal: number }>;
 
 const GENERIC_ERROR = "送信に失敗しました。もう一度お試しください";
+
+const FLOW_SPEED_STORAGE_KEY = "nico-dou:flowSpeed";
+
+/** ブラウザに保存した速度を読む。壊れた値や読めない環境では既定に落とす。 */
+const loadFlowSpeed = (): FlowSpeed => {
+  try {
+    const saved = localStorage.getItem(FLOW_SPEED_STORAGE_KEY);
+    return isFlowSpeed(saved) ? saved : DEFAULT_FLOW_SPEED;
+  } catch {
+    return DEFAULT_FLOW_SPEED;
+  }
+};
+
+/** 選び直した速度を保存する。保存できなくてもその投稿には効かせる。 */
+const saveFlowSpeed = (speed: FlowSpeed): void => {
+  try {
+    localStorage.setItem(FLOW_SPEED_STORAGE_KEY, speed);
+  } catch {
+    // 保存が失敗しても投稿は続けられる。
+  }
+};
 
 const root = document.getElementById("app");
 if (!root) throw new Error("app root element not found");
@@ -103,6 +128,25 @@ const renderPosting = (me: Me): void => {
   directionField.appendChild(directionLabel);
   directionField.appendChild(directionSelect);
 
+  // 速度は投稿ページの設定。保存した値を選んだままにし、投稿ごとに送る (設計書 4.4、7)。
+  const selectedFlowSpeed = loadFlowSpeed();
+  const flowSpeedLabel = element("label", undefined, "速度");
+  flowSpeedLabel.htmlFor = "comment-flow-speed";
+  const flowSpeedSelect = element("select");
+  flowSpeedSelect.id = "comment-flow-speed";
+  for (const [id, config] of Object.entries(FLOW_SPEEDS)) {
+    const option = element("option", undefined, config.label);
+    option.value = id;
+    option.selected = id === selectedFlowSpeed;
+    flowSpeedSelect.appendChild(option);
+  }
+  flowSpeedSelect.addEventListener("change", () => {
+    if (isFlowSpeed(flowSpeedSelect.value)) saveFlowSpeed(flowSpeedSelect.value);
+  });
+  const flowSpeedField = element("div", "field");
+  flowSpeedField.appendChild(flowSpeedLabel);
+  flowSpeedField.appendChild(flowSpeedSelect);
+
   const superchatLabel = element("label", undefined, "スパチャ");
   superchatLabel.htmlFor = "comment-superchat";
   const superchatSelect = element("select");
@@ -143,6 +187,7 @@ const renderPosting = (me: Me): void => {
 
   form.appendChild(bodyField);
   form.appendChild(directionField);
+  form.appendChild(flowSpeedField);
   form.appendChild(superchatField);
   form.appendChild(total);
   form.appendChild(errorEl);
@@ -157,12 +202,16 @@ const renderPosting = (me: Me): void => {
     const direction = isDirection(directionSelect.value)
       ? directionSelect.value
       : DEFAULT_DIRECTION;
+    const flowSpeed = isFlowSpeed(flowSpeedSelect.value)
+      ? flowSpeedSelect.value
+      : DEFAULT_FLOW_SPEED;
     const amount = Number(superchatSelect.value);
     const superchatAmount: SuperchatAmount | undefined =
       superchatSelect.value !== "" && isSuperchatAmount(amount) ? amount : undefined;
     const payload = {
       body: bodyInput.value,
       direction,
+      flowSpeed,
       clientId: crypto.randomUUID(),
       ...(superchatAmount === undefined ? {} : { superchatAmount }),
     };

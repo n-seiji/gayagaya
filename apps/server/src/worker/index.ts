@@ -136,6 +136,7 @@ export const createWorkerFetch =
         } catch {
           return errorResponse(400, "リクエストの形式が正しくありません");
         }
+        // flowSpeed もここで検証され、省略時は normal が補われる (設計書 4.4、6.1)。
         const result = v.safeParse(createCommentRequestSchema, body);
         if (!result.success) {
           return errorResponse(

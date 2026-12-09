@@ -1,4 +1,4 @@
-import type { FlowSpeed, ServerEvent } from "@nico-dou/shared";
+import type { ServerEvent } from "@nico-dou/shared";
 
 /** サーバーへの接続状態。操作窓にこのまま表示する。 */
 export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "auth-error";
@@ -25,9 +25,6 @@ export type NicoDouApi = Readonly<{
   deleteComment: (id: string) => Promise<void>;
   getOverlayVisible: () => Promise<boolean>;
   setOverlayVisible: (visible: boolean) => Promise<boolean>;
-  getFlowSpeed: () => Promise<FlowSpeed>;
-  setFlowSpeed: (speed: FlowSpeed) => Promise<FlowSpeed>;
-  onFlowSpeed: (listener: (speed: FlowSpeed) => void) => Unsubscribe;
   onServerEvent: (listener: (event: ServerEvent) => void) => Unsubscribe;
   onConnectionStatus: (listener: (status: ConnectionStatus) => void) => Unsubscribe;
 }>;

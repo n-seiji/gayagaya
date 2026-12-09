@@ -1,13 +1,16 @@
 import {
   COMMENT_POST_INTERVAL_MS,
   DEFAULT_DIRECTION,
+  DEFAULT_FLOW_SPEED,
   REACTION_POST_INTERVAL_MS,
   SNAPSHOT_COMMENT_LIMIT,
   isDirection,
+  isFlowSpeed,
   isSuperchatAmount,
   type Comment,
   type CreateCommentInput,
   type Direction,
+  type FlowSpeed,
   type ReactionCounts,
   type ServerEvent,
   type SuperchatAmount,
@@ -28,6 +31,7 @@ type CommentJoinRow = Readonly<{
   body: string;
   direction: string;
   superchat_amount: number | null;
+  flow_speed: string;
   seq: number;
   created_at: number;
   user_id: string;
@@ -46,7 +50,7 @@ export type PostReactionsResult =
   | Readonly<{ ok: false; reason: "rate_limited" }>;
 
 const COMMENT_JOIN_COLUMNS =
-  "c.id, c.body, c.direction, c.superchat_amount, c.seq, c.created_at, " +
+  "c.id, c.body, c.direction, c.superchat_amount, c.flow_speed, c.seq, c.created_at, " +
   "u.id AS user_id, u.name AS user_name, u.email AS user_email";
 
 const FROM_COMMENTS_JOIN = "FROM comments c JOIN users u ON u.id = c.user_id";
@@ -61,11 +65,14 @@ const rowToUser = (row: UserRow): User => ({
 const toSuperchatAmount = (value: number | null): SuperchatAmount | null =>
   value !== null && isSuperchatAmount(value) ? value : null;
 
+const toFlowSpeed = (value: string): FlowSpeed => (isFlowSpeed(value) ? value : DEFAULT_FLOW_SPEED);
+
 const rowToComment = (row: CommentJoinRow): Comment => ({
   id: row.id,
   body: row.body,
   direction: (isDirection(row.direction) ? row.direction : DEFAULT_DIRECTION) satisfies Direction,
   superchatAmount: toSuperchatAmount(row.superchat_amount),
+  flowSpeed: toFlowSpeed(row.flow_speed),
   seq: row.seq,
   createdAt: row.created_at,
   user: { id: row.user_id, name: row.user_name, email: row.user_email },
@@ -126,6 +133,16 @@ export class Room extends DurableObject<Env> {
         this.ctx.storage.sql.exec("INSERT INTO _sql_schema_migrations (id) VALUES (1)");
       });
     }
+
+    // 速度は投稿時に決まる。既存の行は normal として扱う。
+    if (currentVersion < 2) {
+      this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec(
+          "ALTER TABLE comments ADD COLUMN flow_speed TEXT NOT NULL DEFAULT 'normal'",
+        );
+        this.ctx.storage.sql.exec("INSERT INTO _sql_schema_migrations (id) VALUES (2)");
+      });
+    }
   }
 
   /** ユーザーを upsert する (初回は合計金額 0)。ログイン時と投稿時で共通に使う。 */
@@ -181,13 +198,14 @@ export class Room extends DurableObject<Env> {
       const seq = this.nextSeqLocked();
       const superchatAmount = input.superchatAmount ?? null;
       this.ctx.storage.sql.exec(
-        "INSERT INTO comments (id, client_id, user_id, body, direction, superchat_amount, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO comments (id, client_id, user_id, body, direction, superchat_amount, flow_speed, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         id,
         input.clientId,
         user.sub,
         input.body,
         input.direction,
         superchatAmount,
+        input.flowSpeed,
         seq,
         now,
       );
@@ -204,6 +222,7 @@ export class Room extends DurableObject<Env> {
         body: input.body,
         direction: input.direction,
         superchatAmount,
+        flowSpeed: input.flowSpeed,
         seq,
         createdAt: now,
         user: { id: user.sub, name: user.name, email: user.email },
