@@ -27,7 +27,7 @@ export const renderQr = (text: string): SVGSVGElement => {
   svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
   svg.setAttribute("shape-rendering", "crispEdges");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "参加用 URL の QR コード");
+  svg.setAttribute("aria-label", "QR code for the join link");
 
   const background = document.createElementNS(SVG_NS, "rect");
   background.setAttribute("width", String(size));

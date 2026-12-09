@@ -34,9 +34,7 @@ export const createRoomStore = (file: string): RoomStore => ({
 
   save: async ({ room, hostKey }) => {
     if (!(await safeStorage.isAsyncEncryptionAvailable())) {
-      throw new UserFacingError(
-        "この環境では OS の暗号化が使えないため、ルームの鍵を保存できません",
-      );
+      throw new UserFacingError("Can't save the room key: OS encryption isn't available here.");
     }
     const encrypted = (await safeStorage.encryptStringAsync(hostKey)).toString("base64");
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -57,17 +55,17 @@ export const createRoomStore = (file: string): RoomStore => ({
     try {
       json = JSON.parse(text);
     } catch {
-      throw new UserFacingError("保存されたルームの情報が壊れています");
+      throw new UserFacingError("The saved room data is damaged.");
     }
     const stored = v.safeParse(storedRoomSchema, json);
-    if (!stored.success) throw new UserFacingError("保存されたルームの情報が壊れています");
+    if (!stored.success) throw new UserFacingError("The saved room data is damaged.");
     const { hostKey, ...room } = stored.output;
     try {
       const decrypted = await safeStorage.decryptStringAsync(Buffer.from(hostKey, "base64"));
       return { room, hostKey: decrypted.result };
     } catch (error) {
       console.error(error);
-      throw new UserFacingError("保存されたルームの鍵を読み出せませんでした");
+      throw new UserFacingError("Couldn't read the saved room key.");
     }
   },
 

@@ -12,13 +12,20 @@ import { flyOff } from "./flyOff";
 import { reveal, shake } from "./motion";
 import { createFlowPreview } from "./preview";
 import type { FlowSettings } from "./settings";
+import {
+  COMMENT_ARIA_LABEL,
+  COMMENT_PLACEHOLDER,
+  FORM_TITLE,
+  SENT_LABEL,
+  SUBMIT_LABEL,
+  SUPERCHAT_GROUP_LABEL,
+  SUPERCHAT_NONE_LABEL,
+  charsLeftText,
+} from "./texts";
 
 /** 残りがこの文字数以下になったら、数字の色を変えて知らせる。 */
 const LOW_REMAINING_CHARS = 20;
 const SENT_LABEL_MS = 1400;
-const FORM_TITLE = "コメントを送る";
-const SUBMIT_LABEL = "送信";
-const SENT_LABEL = "送信しました";
 
 export type PostForm = Readonly<{
   element: HTMLFormElement;
@@ -31,9 +38,9 @@ const superchatColor = (amount: SuperchatAmount | undefined): string | undefined
 
 const createSuperchatGroup = (onChange: (amount: SuperchatAmount | undefined) => void) =>
   chipGroup<SuperchatAmount | undefined>({
-    label: "スパチャ",
+    label: SUPERCHAT_GROUP_LABEL,
     options: [
-      { value: undefined, label: "なし" },
+      { value: undefined, label: SUPERCHAT_NONE_LABEL },
       ...SUPERCHATS.map((superchat) => ({
         value: superchat.amount,
         label: formatGaya(superchat.amount),
@@ -51,15 +58,15 @@ const createComposer = (onInput: () => void) => {
   const input = element("textarea", "comment-body");
   input.id = "comment-body";
   input.maxLength = MAX_COMMENT_BODY_CHARS;
-  input.placeholder = "コメントを入力";
-  input.setAttribute("aria-label", "コメント本文");
+  input.placeholder = COMMENT_PLACEHOLDER;
+  input.setAttribute("aria-label", COMMENT_ARIA_LABEL);
   const counter = element("span", "counter");
   appendAll(box, input, counter);
 
   const remaining = (): number => MAX_COMMENT_BODY_CHARS - codePointLength(input.value);
   const refresh = (): void => {
     const left = remaining();
-    counter.textContent = `あと ${left} 文字`;
+    counter.textContent = charsLeftText(left);
     counter.classList.toggle("is-low", left <= LOW_REMAINING_CHARS);
   };
   input.addEventListener("input", () => {
@@ -84,7 +91,7 @@ const createComposer = (onInput: () => void) => {
 const isSendable = (body: string, remaining: number): boolean =>
   body.trim().length > 0 && remaining >= 0;
 
-/** 送信ボタンと、送れたときに「送信しました」へ一瞬変える動き。 */
+/** 送信ボタンと、送れたときに「Sent!」へ一瞬変える動き。 */
 const createSubmitButton = () => {
   const button = element("button", "submit-button", SUBMIT_LABEL);
   button.type = "submit";

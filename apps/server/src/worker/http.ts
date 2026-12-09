@@ -1,4 +1,4 @@
-import { MAX_REQUEST_BODY_BYTES } from "@gayagaya/shared";
+import { MAX_REQUEST_BODY_BYTES, ROOM_NOT_FOUND_MESSAGE } from "@gayagaya/shared";
 import * as v from "valibot";
 
 const encoder = new TextEncoder();
@@ -12,7 +12,6 @@ export const jsonResponse = (data: unknown, status = 200): Response =>
 export const errorResponse = (status: number, message: string): Response =>
   jsonResponse({ error: message }, status);
 
-export const ROOM_NOT_FOUND_MESSAGE = "このルームはありません";
 export const roomNotFound = (): Response => errorResponse(404, ROOM_NOT_FOUND_MESSAGE);
 
 /** Durable Object の上限エラー (メッセージに `exceeded` を含むもの) かどうか。 */
@@ -21,15 +20,29 @@ export const isLimitError = (error: unknown): boolean => {
   return /exceeded/i.test(message);
 };
 
+const FOREIGN_ORIGIN_MESSAGE = "Request blocked: the origin doesn't match.";
+
 /** cookie で認証する状態変更 API の CSRF 対策。Origin が自分のオリジンと一致することを確かめる。 */
 export const rejectForeignOrigin = (request: Request): Response | null => {
   const origin = request.headers.get("Origin");
   return origin && origin === new URL(request.url).origin
     ? null
-    : errorResponse(403, "Origin が一致しません");
+    : errorResponse(403, FOREIGN_ORIGIN_MESSAGE);
 };
 
-const INVALID_BODY_MESSAGE = "リクエストの形式が正しくありません";
+/**
+ * Origin があるときだけ、自分のオリジンと一致することを確かめる。ホストアプリの fetch や curl は
+ * Origin を付けないので通す。ブラウザは必ず付けるので、別のページが訪問者のブラウザからルームを作らせて
+ * そのネットワークの作成枠を使い切らせることは防げる。
+ */
+export const rejectForeignOriginIfPresent = (request: Request): Response | null => {
+  const origin = request.headers.get("Origin");
+  return origin === null || origin === new URL(request.url).origin
+    ? null
+    : errorResponse(403, FOREIGN_ORIGIN_MESSAGE);
+};
+
+const INVALID_BODY_MESSAGE = "The request isn't valid.";
 
 /** サイズ上限つきで JSON を読み、スキーマで検証する。失敗したら返すべき 4xx の Response を返す。 */
 export const parseJsonBody = async <T extends v.GenericSchema>(
@@ -40,7 +53,7 @@ export const parseJsonBody = async <T extends v.GenericSchema>(
 > => {
   const tooLarge = (): Readonly<{ ok: false; response: Response }> => ({
     ok: false,
-    response: errorResponse(400, "リクエストが大きすぎます"),
+    response: errorResponse(400, "The request is too large."),
   });
   const contentLength = request.headers.get("Content-Length");
   if (contentLength && Number(contentLength) > MAX_REQUEST_BODY_BYTES) return tooLarge();

@@ -53,7 +53,7 @@ export const createReactionLayer = (
     deps.renderGauges(result.gauges);
     if (result.jumbo) {
       for (const reaction of REACTION_IDS) playEffectByReaction[reaction](stage);
-      deps.playCenterText("大盛り上がり！", 3000);
+      deps.playCenterText("ON FIRE!", 3000);
     } else {
       for (const effect of result.effects) playEffectByReaction[effect](stage);
     }

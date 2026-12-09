@@ -17,7 +17,7 @@ describe("resolveServerUrl", () => {
     const result = resolveServerUrl({ packaged: true, configured: "  " });
     expect(result).toEqual({
       ok: false,
-      message: "接続先が設定されていません。GAYAGAYA_SERVER_URL を指定してビルドしてください",
+      message: "No server is set. Build the app with GAYAGAYA_SERVER_URL set.",
     });
   });
 

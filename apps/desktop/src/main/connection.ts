@@ -132,7 +132,7 @@ export class HostConnection {
         this.handlers.onGone();
         return null;
       }
-      if (!response.ok) throw new Error(`ws-ticket の取得に失敗しました: HTTP ${response.status}`);
+      if (!response.ok) throw new Error(`Getting the ws-ticket failed: HTTP ${response.status}`);
       return v.parse(wsTicketResponseSchema, await response.json()).ticket;
     } catch (error) {
       if (generation !== this.generation) return null;

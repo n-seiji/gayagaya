@@ -13,39 +13,42 @@ export const NICKNAME_MAX_CHARS = 20;
 /** ルームが作成から消えるまでの時間 (ミリ秒)。クラウドに残す時間を短くするため 24 時間で固定する。 */
 export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 // IP ごとの上限 (設計書 4.4、4.6)。IP は Cloudflare の `CF-Connecting-IP` から取る。
-// 同じ Wi-Fi の人は同じ IP になるので、1 人ぶんの上限より高い予算にしてある。
+// 同じ Wi-Fi の人は同じ IP になる。100〜200 人の会場が 1 つの NAT の内側にいても通るよう、
+// 1 人ぶんの上限よりずっと高い予算にしてある。
 
 /** ルームを数える時間の窓 (時間)。 */
 export const ROOM_CREATION_WINDOW_HOURS = 24;
+/** 存在しない、または期限切れのルームに対する利用者向けの文 (404)。ページとサーバーで同じ文を使う。 */
+export const ROOM_NOT_FOUND_MESSAGE = `This room doesn't exist. Rooms disappear ${ROOM_CREATION_WINDOW_HOURS} hours after they're created.`;
 /** ルームの作成を数える時間の窓 (ミリ秒)。ルームの寿命と同じ長さだが、別の決まりなので別の定数にする。 */
 export const ROOM_CREATION_WINDOW_MS = ROOM_CREATION_WINDOW_HOURS * 60 * 60 * 1000;
 /** 同じ IP がルームの窓の間に作れるルームの数。無料枠を 1 台のマシンで使い切られないための上限。 */
 export const ROOM_CREATIONS_PER_IP = 3;
 /** ルームを作れなかったときの利用者向けの文 (429)。 */
-export const ROOM_CREATION_LIMIT_MESSAGE = `ルームを作れるのは ${ROOM_CREATION_WINDOW_HOURS} 時間に ${ROOM_CREATIONS_PER_IP} つまでです`;
+export const ROOM_CREATION_LIMIT_MESSAGE = `You can create up to ${ROOM_CREATIONS_PER_IP} rooms per ${ROOM_CREATION_WINDOW_HOURS} hours.`;
 
 /** IP ごとの投稿とリアクションを数える時間の窓 (ミリ秒)。 */
 export const IP_POST_WINDOW_MS = 10_000;
 /**
  * 同じ IP が 1 つのルームで 10 秒に送れるコメントの数。
- * 1 人の上限 (1 秒に 1 件) の 4 倍。同じ Wi-Fi の 50 人が 15 秒に 1 件ずつ投稿すると 10 秒に約 33 件で、これは通す。
- * スクリプトが 1 秒に 10 件 (10 秒に 100 件) 送れば止まる。
+ * 同じ Wi-Fi の 100 人が 10 秒に 1 件ずつ投稿すると 10 秒に 100 件。ここに山場の集中 (1.5 倍) を見込んで 150 件にした。
+ * 1 人の上限 (1 秒に 1 件) で 200 人が一斉に送れば 2000 件になるので、スクリプトの連投は止まる。
  */
-export const COMMENTS_PER_IP_PER_10S = 40;
+export const COMMENTS_PER_IP_PER_10S = 150;
 /**
  * 同じ IP が 1 つのルームで 10 秒に送れるリアクションのリクエスト数。
- * 投稿ページは連打中の 1 人につき 1 秒に 1 リクエストを送るので、同じ Wi-Fi の 30 人が連打し続けても 10 秒に 300 件。
- * 参加の上限 (1 分に 60 人) で作れる ID を使って 1 台が送れる量も、この数で頭打ちにする。
+ * 投稿ページは連打中の 1 人につき 1 秒に 1 リクエストを送るので、同じ Wi-Fi の 150 人が連打し続けても 10 秒に 1500 件。
+ * 参加の上限 (1 分に 300 人) で作れる ID を使って 1 台が送れる量も、この数で頭打ちにする。
  */
-export const REACTION_REQUESTS_PER_IP_PER_10S = 300;
+export const REACTION_REQUESTS_PER_IP_PER_10S = 1500;
 
 /** 参加の回数を数える時間の窓 (ミリ秒)。 */
 export const IP_JOIN_WINDOW_MS = 60_000;
 /**
  * 同じ IP が 1 つのルームに 1 分に参加できる回数。参加のたびに新しい ID ができるので、作り直しで 1 人の上限を避けられないようにする。
- * 同じ Wi-Fi の 50 人が会場で一斉に QR を読んでも通るよう、50 人より多くした。
+ * 同じ Wi-Fi の 200 人が会場で一斉に QR を読んでも通るよう、200 人に再読み込みの余裕を足して 300 回にした。
  */
-export const JOINS_PER_IP_PER_MINUTE = 60;
+export const JOINS_PER_IP_PER_MINUTE = 300;
 
 /** ホストアプリが受け取り確認 (ack) をするまでルームに預かるコメントの最大件数。超えたら古い順に捨てる。 */
 export const MAX_QUEUED_COMMENTS = 2000;
@@ -53,9 +56,9 @@ export const MAX_QUEUED_COMMENTS = 2000;
  * 投稿ページで選べるコメントの流れる速度。3 つだけ置き、自動では変えない (設計書 4.4)。
  */
 export const FLOW_SPEEDS = {
-  slow: { label: "🐢 亀", durationMs: 9000 },
-  normal: { label: "🐇 うさぎ", durationMs: 6000 },
-  fast: { label: "🐆 豹", durationMs: 4000 },
+  slow: { label: "🐢 Slow", durationMs: 9000 },
+  normal: { label: "🐇 Normal", durationMs: 6000 },
+  fast: { label: "🐆 Fast", durationMs: 4000 },
 } as const;
 
 /** 投稿ページで選ぶコメントの流れる速度。 */

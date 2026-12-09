@@ -1,12 +1,11 @@
 /** パッケージ前 (`electron-forge start`) の既定の接続先。サーバーの開発ポートと同じ。 */
 const DEV_SERVER_ORIGIN = "http://localhost:5180";
 
-const MISSING_MESSAGE =
-  "接続先が設定されていません。GAYAGAYA_SERVER_URL を指定してビルドしてください";
+const MISSING_MESSAGE = "No server is set. Build the app with GAYAGAYA_SERVER_URL set.";
 const INVALID_MESSAGE =
-  "GAYAGAYA_SERVER_URL が正しくありません。http(s) の URL (例: https://gayagaya.example.workers.dev) を指定してビルドしてください";
+  "GAYAGAYA_SERVER_URL is not valid. Use an http(s) URL such as https://gayagaya.example.workers.dev and rebuild.";
 const INSECURE_MESSAGE =
-  "GAYAGAYA_SERVER_URL は https:// で始まる URL にしてください。http ではホストの鍵が暗号化されずに送られます (手元で動かす開発中だけ http://localhost を使えます)";
+  "GAYAGAYA_SERVER_URL must start with https://. With http the host key is sent unencrypted. Only http://localhost works, and only during development.";
 /** 開発中に限って http を許す、自分の Mac を指すホスト名。 */
 const LOCAL_HOSTNAMES: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
 

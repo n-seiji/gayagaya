@@ -3,7 +3,7 @@ import { hostKeyFromRequest, issueWsTicket, verifyWsTicket } from "./host-auth";
 import { requireRoom, roomStub } from "./roomRoutes";
 import { sha256Hex } from "./tokens";
 
-const UNAUTHORIZED_MESSAGE = "認証が必要です";
+const UNAUTHORIZED_MESSAGE = "Authentication is required.";
 
 /** ホストキーを確かめ、WebSocket 接続用の短命チケットを返す。 */
 export const issueHostTicket = async (

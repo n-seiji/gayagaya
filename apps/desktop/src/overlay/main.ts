@@ -71,7 +71,7 @@ let milestoneTrackingState = baselineMilestoneState([]);
 
 const celebrateMilestone = (milestone: number): void => {
   playClapCrackers(stage);
-  playCenterText(stage, `合計 ${formatGaya(milestone)} 突破`, SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS);
+  playCenterText(stage, `${formatGaya(milestone)} total!`, SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS);
 };
 
 window.gayagaya.onOverlayEvent((event) => {

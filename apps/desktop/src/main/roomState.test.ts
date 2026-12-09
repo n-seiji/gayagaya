@@ -106,7 +106,7 @@ describe("ルームの状態機械", () => {
     expect(state).toEqual({
       kind: "error",
       reason: "unauthorized",
-      message: "このルームのホスト用の鍵が合いません",
+      message: "This room's host key doesn't match.",
       room,
     });
     expect(run(state, { type: "socket-closed" })).toEqual(state);

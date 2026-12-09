@@ -2,8 +2,8 @@ import { DIRECTION_SHAPES, flowDurationMs } from "@gayagaya/shared";
 import { element, prefersReducedMotion } from "./dom";
 import { crossingEndpoints, pathPoints } from "./flowPath";
 import type { FlowSettings } from "./settings";
+import { PREVIEW_PLACEHOLDER } from "./texts";
 
-const PLACEHOLDER_TEXT = "こんな風に流れます";
 const PREVIEW_STEPS = 24;
 const PREVIEW_AMPLITUDE = 14;
 /** 文字が見えなくなってから次の周回に入るまでの間を、周期のこの割合だけ置く。 */
@@ -40,7 +40,7 @@ const keyframesFor = (flow: FlowSettings, box: DOMRect, item: DOMRect): Keyframe
 export const createFlowPreview = (initial: FlowSettings): FlowPreview => {
   const strip = element("div", "flow-preview");
   strip.setAttribute("aria-hidden", "true");
-  const label = element("span", "flow-preview-text", PLACEHOLDER_TEXT);
+  const label = element("span", "flow-preview-text", PREVIEW_PLACEHOLDER);
   strip.appendChild(label);
 
   let flow = initial;
@@ -74,7 +74,7 @@ export const createFlowPreview = (initial: FlowSettings): FlowPreview => {
       restart();
     },
     setText: (text) => {
-      label.textContent = text.split("\n")[0]?.trim() || PLACEHOLDER_TEXT;
+      label.textContent = text.split("\n")[0]?.trim() || PREVIEW_PLACEHOLDER;
       window.clearTimeout(restartTimer);
       restartTimer = window.setTimeout(restart, TEXT_RESTART_DELAY_MS);
     },

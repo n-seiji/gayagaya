@@ -36,7 +36,7 @@ const setOverlayVisible = (visible: boolean): boolean => {
 /** 保存先を選ばせて、ルームのコメントを JSON で書き出す。 */
 const exportComments = async (): Promise<ExportResult> => {
   const source = controller.exportSource();
-  if (!source) throw new Error("書き出すルームがありません");
+  if (!source) throw new Error("There is no room to export.");
   const now = new Date();
   const options = {
     defaultPath: path.join(app.getPath("documents"), exportFileName(source.room.roomId, now)),

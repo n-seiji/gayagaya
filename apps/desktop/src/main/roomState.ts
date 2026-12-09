@@ -3,7 +3,7 @@ import type { RoomSession, RoomState } from "../shared/types";
 
 export const initialRoomState: RoomState = { kind: "no-room" };
 
-const UNAUTHORIZED_MESSAGE = "このルームのホスト用の鍵が合いません";
+const UNAUTHORIZED_MESSAGE = "This room's host key doesn't match.";
 
 export type RoomEvent = Readonly<
   | { type: "config-invalid"; message: string }

@@ -243,7 +243,7 @@ describe("RoomController", () => {
   });
 
   it("ルームの作成が上限で断られたら、サーバーの文を操作窓に出す", async () => {
-    const message = "ルームを作れるのは 24 時間に 3 つまでです";
+    const message = "You can create up to 3 rooms per 24 hours.";
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json({ error: message }, { status: 429 })),

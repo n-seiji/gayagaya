@@ -1,5 +1,10 @@
 import { SELF, env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { ROOM_TTL_MS, meResponseSchema, roomInfoSchema } from "@gayagaya/shared";
+import {
+  ROOM_NOT_FOUND_MESSAGE,
+  ROOM_TTL_MS,
+  meResponseSchema,
+  roomInfoSchema,
+} from "@gayagaya/shared";
 import * as v from "valibot";
 import { describe, expect, it, vi } from "vitest";
 import { CONFIG_KEY } from "./roomConfig";
@@ -14,7 +19,7 @@ import {
   postJson,
 } from "./test-helpers";
 
-const NOT_FOUND_MESSAGE = "このルームはありません";
+const NOT_FOUND_MESSAGE = ROOM_NOT_FOUND_MESSAGE;
 
 describe("POST /api/rooms", () => {
   it("ルームを作ると 201 で roomId・hostKey・joinUrl・expiresAt を返す", async () => {
@@ -86,7 +91,7 @@ describe("参加", () => {
     const room = await createRoom();
     const res = await postJson(`/api/rooms/${room.roomId}/join`, { nickname });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toContain("ニックネーム");
+    expect(((await res.json()) as { error: string }).error).toMatch(/characters/);
   });
 
   it("JSON でない本文は 400、Origin が違えば 403", async () => {
@@ -239,7 +244,9 @@ describe("Durable Object の上限エラー", () => {
       });
       const limited = await SELF.fetch(`${ORIGIN}/api/rooms`, { method: "POST" });
       expect(limited.status).toBe(503);
-      expect(((await limited.json()) as { error: string }).error).toBe("本日の上限に達しました");
+      expect(((await limited.json()) as { error: string }).error).toBe(
+        "Today's limit has been reached. Try again tomorrow.",
+      );
 
       spy.mockImplementationOnce(() => {
         throw new Error("boom");

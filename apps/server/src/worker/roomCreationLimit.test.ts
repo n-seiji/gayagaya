@@ -8,15 +8,26 @@ import { describe, expect, it, vi } from "vitest";
 import { clientIpKey } from "./clientIp";
 import { CREATIONS_KEY } from "./limiter";
 import * as tokens from "./tokens";
-import { IP_HEADER, ORIGIN, createRoom, randomIp } from "./test-helpers";
+import {
+  IP_HEADER,
+  LOCAL_ORIGIN,
+  ORIGIN,
+  createRoom,
+  randomIp,
+  requestRoomAt,
+} from "./test-helpers";
 
 const requestRoom = (ip: string): Promise<Response> =>
   SELF.fetch(`${ORIGIN}/api/rooms`, { method: "POST", headers: { [IP_HEADER]: ip } });
 
-const limiterFor = async (ip: string) =>
-  env.LIMITER.getByName(
-    await clientIpKey(new Request(ORIGIN, { headers: { [IP_HEADER]: ip } }), env.SESSION_SECRET),
+const limiterFor = async (ip: string) => {
+  const key = await clientIpKey(
+    new Request(ORIGIN, { headers: { [IP_HEADER]: ip } }),
+    env.SESSION_SECRET,
   );
+  if (key === null) throw new Error("IP の鍵が作られなかった");
+  return env.LIMITER.getByName(key);
+};
 
 const storedCreations = async (ip: string): Promise<readonly number[]> =>
   runInDurableObject(
@@ -46,6 +57,42 @@ describe("POST /api/rooms の IP 制限", () => {
     expect(limited.status).toBe(429);
     expect(((await limited.json()) as { error: string }).error).toBe(ROOM_CREATION_LIMIT_MESSAGE);
     expect((await requestRoom(randomIp())).status).toBe(201);
+  });
+
+  it("ローカルのホスト名 (localhost) では、ヘッダーが無くても上限を超えて作れる", async () => {
+    const statuses = await Promise.all(
+      Array.from(
+        { length: ROOM_CREATIONS_PER_IP + 1 },
+        async () => (await requestRoomAt(LOCAL_ORIGIN)).status,
+      ),
+    );
+    expect(statuses).toEqual(Array.from({ length: ROOM_CREATIONS_PER_IP + 1 }, () => 201));
+    for (const host of ["http://127.0.0.1", "http://[::1]"]) {
+      expect((await requestRoomAt(host, { [IP_HEADER]: randomIp() })).status).toBe(201);
+    }
+  });
+
+  it("ローカルでないホストでヘッダーが無いときは、全員で 1 つの区画を共有して上限が掛かる", async () => {
+    for (let i = 0; i < ROOM_CREATIONS_PER_IP; i += 1) {
+      expect((await requestRoomAt(ORIGIN)).status).toBe(201);
+    }
+    const limited = await requestRoomAt(ORIGIN);
+    expect(limited.status).toBe(429);
+    expect(((await limited.json()) as { error: string }).error).toBe(ROOM_CREATION_LIMIT_MESSAGE);
+  });
+
+  it("Origin が別なら 403 で、枠を使わない。同じ Origin と Origin 無し (アプリ、curl) は作れる", async () => {
+    const ip = randomIp();
+    const foreign = await requestRoomAt(ORIGIN, { [IP_HEADER]: ip, Origin: "http://evil.example" });
+    expect(foreign.status).toBe(403);
+    expect(((await foreign.json()) as { error: string }).error).toBe(
+      "Request blocked: the origin doesn't match.",
+    );
+    expect((await requestRoomAt(ORIGIN, { [IP_HEADER]: ip, Origin: "null" })).status).toBe(403);
+    expect(await storedCreations(ip)).toEqual([]);
+    expect((await requestRoomAt(ORIGIN, { [IP_HEADER]: ip, Origin: ORIGIN })).status).toBe(201);
+    expect((await requestRoomAt(ORIGIN, { [IP_HEADER]: ip })).status).toBe(201);
+    expect(await storedCreations(ip)).toHaveLength(2);
   });
 
   it("窓から出た分だけ空き、新しい分は残る", async () => {

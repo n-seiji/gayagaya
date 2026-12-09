@@ -29,22 +29,19 @@ const commentBodySchema = v.pipe(
   v.trim(),
   v.check(
     (value) => codePointLength(value) >= 1 && codePointLength(value) <= MAX_COMMENT_BODY_CHARS,
-    `コメントは 1〜${MAX_COMMENT_BODY_CHARS} 文字で入力してください`,
+    `Use 1–${MAX_COMMENT_BODY_CHARS} characters.`,
   ),
   v.check(
     (value) => !CONTROL_CHARS.test(value) && !BIDI_CONTROL_CHARS.test(value),
-    "コメントに使えない文字が含まれています",
+    "That comment has characters that can't be used.",
   ),
 );
 
-export const directionSchema = v.picklist(DIRECTIONS, "向きの指定が正しくありません");
+export const directionSchema = v.picklist(DIRECTIONS, "Pick a valid direction.");
 
-export const superchatAmountSchema = v.picklist(
-  SUPERCHAT_AMOUNTS,
-  "スパチャの金額が正しくありません",
-);
+export const superchatAmountSchema = v.picklist(SUPERCHAT_AMOUNTS, "Pick a valid ｶﾞﾔ amount.");
 
-export const flowSpeedSchema = v.custom<FlowSpeed>(isFlowSpeed, "コメントの速度が正しくありません");
+export const flowSpeedSchema = v.custom<FlowSpeed>(isFlowSpeed, "Pick a valid speed.");
 
 /** コメント投稿リクエスト `{ body, direction, superchatAmount?, flowSpeed?, clientId }`。
  *  向きの省略時は既定の `rtl`、速度の省略時は `normal`、金額の省略時は通常コメントの `null`。 */
@@ -53,24 +50,24 @@ export const createCommentRequestSchema = v.object({
   direction: v.optional(directionSchema, DEFAULT_DIRECTION),
   superchatAmount: v.optional(superchatAmountSchema),
   flowSpeed: v.optional(flowSpeedSchema, DEFAULT_FLOW_SPEED),
-  clientId: v.pipe(v.string(), v.uuid("clientId が正しくありません")),
+  clientId: v.pipe(v.string(), v.uuid("Invalid comment ID.")),
 });
 
 const reactionCountSchema = v.pipe(
   v.number(),
-  v.integer("リアクションの回数は整数で指定してください"),
-  v.minValue(1, "リアクションの回数は 1 以上で指定してください"),
+  v.integer("Reaction counts must be whole numbers."),
+  v.minValue(1, "Reaction counts must be at least 1."),
 );
 
 /** リアクションの回数 (種類 → 回数)。空、合計の上限超え、一覧にない種類は検証で落ちる。 */
 export const reactionCountsSchema = v.pipe(
-  v.record(v.picklist(REACTION_IDS, "リアクションの種類が正しくありません"), reactionCountSchema),
-  v.check((counts) => Object.keys(counts).length > 0, "リアクションを 1 つ以上指定してください"),
+  v.record(v.picklist(REACTION_IDS, "Unknown reaction."), reactionCountSchema),
+  v.check((counts) => Object.keys(counts).length > 0, "Send at least one reaction."),
   v.check(
     (counts) =>
       Object.values(counts).reduce<number>((sum, count) => sum + (count ?? 0), 0) <=
       MAX_REACTIONS_PER_REQUEST,
-    `リアクションは合計 ${MAX_REACTIONS_PER_REQUEST} 回まで送れます`,
+    `You can send up to ${MAX_REACTIONS_PER_REQUEST} reactions at once.`,
   ),
 );
 
@@ -104,7 +101,7 @@ export const createCommentResponseSchema = v.object({
 /** URL に載せるルーム ID。推測されない長さのランダム文字列 (URL-safe) だけを受け付ける。 */
 export const roomIdSchema = v.pipe(
   v.string(),
-  v.regex(/^[A-Za-z0-9_-]{16,64}$/, "ルーム ID が正しくありません"),
+  v.regex(/^[A-Za-z0-9_-]{16,64}$/, "Invalid room ID."),
 );
 
 /** `POST /api/rooms` の応答。`hostKey` はこの応答でしか渡さない。 */
@@ -128,11 +125,11 @@ export const joinRequestSchema = v.object({
     v.trim(),
     v.check(
       (value) => codePointLength(value) >= 1 && codePointLength(value) <= NICKNAME_MAX_CHARS,
-      `ニックネームは 1〜${NICKNAME_MAX_CHARS} 文字で入力してください`,
+      `Use 1–${NICKNAME_MAX_CHARS} characters.`,
     ),
     v.check(
       (value) => !CONTROL_CHARS.test(value) && !FORMAT_CHARS.test(value),
-      "ニックネームに使えない文字が含まれています",
+      "That name has characters that can't be used.",
     ),
   ),
 });

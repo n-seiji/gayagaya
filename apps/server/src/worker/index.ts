@@ -38,7 +38,7 @@ const routeRoomApi = (request: Request, env: Env, match: RegExpMatchArray): Prom
   const handler = ROOM_ROUTES[`${request.method} ${suffix}`];
   return handler
     ? handler(request, env, roomId)
-    : Promise.resolve(errorResponse(404, "見つかりません"));
+    : Promise.resolve(errorResponse(404, "Not found."));
 };
 
 /** どのルーム ID でも同じ HTML を返す。ルームがあるかどうかはページが API に聞く。 */
@@ -55,12 +55,12 @@ const handleFetch = async (request: Request, env: Env): Promise<Response> => {
     if (ROOM_PAGE_PATH.test(pathname) && request.method === "GET") {
       return await serveRoomPage(request, env);
     }
-    return errorResponse(404, "見つかりません");
+    return errorResponse(404, "Not found.");
   } catch (error) {
     console.error(error);
     return isLimitError(error)
-      ? errorResponse(503, "本日の上限に達しました")
-      : errorResponse(500, "サーバーエラーが発生しました");
+      ? errorResponse(503, "Today's limit has been reached. Try again tomorrow.")
+      : errorResponse(500, "Something went wrong on the server. Try again.");
   }
 };
 

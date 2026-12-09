@@ -17,14 +17,14 @@ const DIRECTION_ARROWS: Readonly<Record<Direction, readonly string[]>> = {
 
 /** 読み上げ用の向きの名前。画面には出さない。 */
 export const DIRECTION_ARIA: Readonly<Record<Direction, string>> = {
-  rtl: "右から左へ流れる",
-  ltr: "左から右へ流れる",
-  ttb: "上から下へ流れる",
-  btt: "下から上へ流れる",
-  "tl-br": "左上から右下へ流れる",
-  "tr-bl": "右上から左下へ流れる",
-  "bl-tr": "左下から右上へ流れる",
-  "br-tl": "右下から左上へ流れる",
+  rtl: "Flows right to left",
+  ltr: "Flows left to right",
+  ttb: "Flows top to bottom",
+  btt: "Flows bottom to top",
+  "tl-br": "Flows top left to bottom right",
+  "tr-bl": "Flows top right to bottom left",
+  "bl-tr": "Flows bottom left to top right",
+  "br-tl": "Flows bottom right to top left",
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";

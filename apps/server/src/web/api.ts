@@ -10,8 +10,7 @@ import {
 } from "@gayagaya/shared";
 import * as v from "valibot";
 import type { ReactionCounts } from "./reactionBatch";
-
-export const GENERIC_ERROR = "送信に失敗しました。もう一度お試しください";
+import { GENERIC_ERROR } from "./texts";
 
 export type ApiResult<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; error: string }>;
 

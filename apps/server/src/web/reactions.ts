@@ -2,11 +2,11 @@ import { MAX_REACTIONS_PER_REQUEST, REACTIONS, type Reaction } from "@gayagaya/s
 import { postReactions } from "./api";
 import { element, prefersReducedMotion } from "./dom";
 import { createReactionBatch } from "./reactionBatch";
+import { REACTION_FULL_HINT } from "./texts";
 
 const FLUSH_INTERVAL_MS = 1000;
 const VIBRATE_MS = 10;
 const FULL_HINT_MS = 900;
-const FULL_HINT_TEXT = "連打しすぎです。少し待ってね";
 
 const PRESS_KEYFRAMES: Keyframe[] = [
   { transform: "scale(0.8)" },
@@ -63,7 +63,7 @@ export type ReactionBar = Readonly<{ element: HTMLElement; stop: () => void }>;
 /** リアクションのボタン 7 つ。押された回数は 1 秒ごとにまとめて送る (設計書 4.5)。 */
 export const createReactionBar = (roomId: string): ReactionBar => {
   const bar = element("div", "reaction-bar");
-  const hint = element("span", "reaction-full-hint", FULL_HINT_TEXT);
+  const hint = element("span", "reaction-full-hint", REACTION_FULL_HINT);
   bar.appendChild(hint);
   const batch = createReactionBatch(MAX_REACTIONS_PER_REQUEST);
   let hintTimer: number | undefined;

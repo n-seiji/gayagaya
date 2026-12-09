@@ -24,27 +24,27 @@ const run = (task: () => Promise<unknown>, failure: string): void => {
 };
 
 const CONFIRM_END_ROOM =
-  "このルームを終了しますか？\nサーバーに残っているコピーは期限で消えます。この Mac に保存したコメントは残ります。";
+  "End this room?\nThe copy on the server disappears when the room expires. Comments saved on this Mac stay.";
 
 const actions: RoomActions = {
-  create: () => run(() => window.gayagaya.createRoom(), "ルームを作れませんでした"),
+  create: () => run(() => window.gayagaya.createRoom(), "Couldn't create the room"),
   end: () => {
     if (window.confirm(CONFIRM_END_ROOM)) {
-      run(() => window.gayagaya.endRoom(), "ルームを終了できませんでした");
+      run(() => window.gayagaya.endRoom(), "Couldn't end the room");
     }
   },
-  copy: () => run(() => window.gayagaya.copyJoinUrl(), "コピーできませんでした"),
+  copy: () => run(() => window.gayagaya.copyJoinUrl(), "Couldn't copy the link"),
   exportJson: () =>
     run(async () => {
       const result = await window.gayagaya.exportComments();
-      if (result.status === "saved") message.textContent = `書き出しました: ${result.path}`;
-    }, "書き出せませんでした"),
+      if (result.status === "saved") message.textContent = `Exported to ${result.path}`;
+    }, "Couldn't export"),
 };
 
 const overlayCheckbox = el("input");
 overlayCheckbox.type = "checkbox";
 overlayCheckbox.checked = true;
-const overlayLabel = el("label", "overlay-toggle", "オーバーレイを表示");
+const overlayLabel = el("label", "overlay-toggle", "Show overlay");
 overlayLabel.prepend(overlayCheckbox);
 overlayCheckbox.addEventListener("change", () => {
   const visible = overlayCheckbox.checked;
@@ -55,12 +55,12 @@ overlayCheckbox.addEventListener("change", () => {
     })
     .catch((error: unknown) => {
       overlayCheckbox.checked = !visible;
-      showError("オーバーレイを切り替えられませんでした")(error);
+      showError("Couldn't switch the overlay")(error);
     });
 });
 
 const lists = createLists((id) =>
-  window.gayagaya.deleteComment(id).catch(showError("削除できませんでした")),
+  window.gayagaya.deleteComment(id).catch(showError("Couldn't delete the comment")),
 );
 
 app.append(el("h1", undefined, "gayagaya"), roomSlot, message, overlayLabel, lists.element);
@@ -75,7 +75,7 @@ window.gayagaya.onControlEvent((event) => {
   render();
 });
 
-void window.gayagaya.ready().catch(showError("状態を読み込めませんでした"));
+void window.gayagaya.ready().catch(showError("Couldn't load the state"));
 
 void window.gayagaya.getOverlayVisible().then((visible) => {
   overlayCheckbox.checked = visible;

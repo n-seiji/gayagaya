@@ -43,3 +43,23 @@ describe("SlidingWindowLimiter", () => {
     expect(limiter.tryAcquire("a", 1000)).toBe(true);
   });
 });
+
+describe("isOpen と record", () => {
+  it("IntervalLimiter: 見るだけでは記録せず、record したときだけ間隔の起点になる", () => {
+    const limiter = new IntervalLimiter(1000);
+    expect(limiter.isOpen("a", 0)).toBe(true);
+    expect(limiter.isOpen("a", 0)).toBe(true);
+    limiter.record("a", 0);
+    expect(limiter.isOpen("a", 999)).toBe(false);
+    expect(limiter.isOpen("a", 1000)).toBe(true);
+  });
+
+  it("SlidingWindowLimiter: 見るだけでは数えず、record した分だけ窓を埋める", () => {
+    const limiter = new SlidingWindowLimiter(1, 1000);
+    expect(limiter.isOpen("a", 0)).toBe(true);
+    expect(limiter.isOpen("a", 0)).toBe(true);
+    limiter.record("a", 0);
+    expect(limiter.isOpen("a", 500)).toBe(false);
+    expect(limiter.isOpen("a", 1000)).toBe(true);
+  });
+});

@@ -27,6 +27,15 @@ const IP_RANDOM_BYTES = 3;
 export const randomIp = (): string =>
   `10.${Array.from(crypto.getRandomValues(new Uint8Array(IP_RANDOM_BYTES))).join(".")}`;
 
+/** ローカルの開発と同じホスト名。IP ごとの上限を掛けない。 */
+export const LOCAL_ORIGIN = "http://localhost";
+
+/** `POST /api/rooms` を、任意のオリジンとヘッダー (`CF-Connecting-IP`、`Origin` など) で送る。 */
+export const requestRoomAt = (
+  origin: string,
+  headers: Record<string, string> = {},
+): Promise<Response> => SELF.fetch(`${origin}/api/rooms`, { method: "POST", headers });
+
 export const createRoom = async (ip: string = randomIp()): Promise<RoomCreated> => {
   const res = await SELF.fetch(`${ORIGIN}/api/rooms`, {
     method: "POST",
@@ -63,10 +72,11 @@ export const postJson = (
   path: string,
   body: unknown,
   headers: Record<string, string> = {},
+  origin: string = ORIGIN,
 ): Promise<Response> =>
-  SELF.fetch(`${ORIGIN}${path}`, {
+  SELF.fetch(`${origin}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: ORIGIN, ...headers },
+    headers: { "Content-Type": "application/json", Origin: origin, ...headers },
     body: JSON.stringify(body),
   });
 

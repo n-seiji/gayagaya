@@ -7,6 +7,7 @@ import {
   MAX_QUEUED_COMMENTS,
   REACTION_POST_INTERVAL_MS,
   REACTION_REQUESTS_PER_IP_PER_10S,
+  ROOM_NOT_FOUND_MESSAGE,
   hostMessageSchema,
   type Comment,
   type CreateCommentInput,
@@ -17,7 +18,7 @@ import {
 import { DurableObject } from "cloudflare:workers";
 import * as v from "valibot";
 import { CommentQueue } from "./commentQueue";
-import { ROOM_NOT_FOUND_MESSAGE, errorResponse } from "./http";
+import { errorResponse } from "./http";
 import { IntervalLimiter, SlidingWindowLimiter } from "./rateLimit";
 import { CONFIG_KEY, expiresAtOf, isExpired, type RoomConfig } from "./roomConfig";
 import { timingSafeEqual } from "./tokens";
@@ -45,6 +46,7 @@ const WS_CLOSE_POLICY_VIOLATION = 1008;
  * 1 ルーム = 1 インスタンスの Durable Object。保存するのは設定 (作成時刻とホストキーのハッシュ) と、
  * ホストアプリが受け取り確認していないコメントだけ。作成から ROOM_TTL_MS 後のアラームで全部消える。
  * 投稿と参加の IP ごとの上限は、この中のメモリだけで数える (休止して忘れても、上限が緩むだけ)。
+ * IP の鍵が null (Cloudflare の外) のときは IP ごとの上限を掛けず、ユーザーごとの上限だけ見る。
  */
 export class Room extends DurableObject<Env> {
   private readonly queue: CommentQueue;
@@ -88,10 +90,10 @@ export class Room extends DurableObject<Env> {
   }
 
   /** 参加してよいかを 1 回の呼び出しで答える。ルームの期限は cookie の期限に使う。 */
-  async admitJoin(ipKey: string): Promise<AdmitJoinResult> {
+  async admitJoin(ipKey: string | null): Promise<AdmitJoinResult> {
     const config = this.activeConfig();
     if (!config) return { ok: false, reason: "not_found" };
-    if (!this.joinIpLimiter.tryAcquire(ipKey, Date.now())) {
+    if (ipKey !== null && !this.joinIpLimiter.tryAcquire(ipKey, Date.now())) {
       return { ok: false, reason: "ip_rate_limited" };
     }
     return { ok: true, expiresAt: expiresAtOf(config) };
@@ -110,20 +112,22 @@ export class Room extends DurableObject<Env> {
   async postComment(
     user: SessionUser,
     input: CreateCommentInput,
-    ipKey: string,
+    ipKey: string | null,
   ): Promise<PostCommentResult> {
     if (!this.activeConfig()) return { ok: false, reason: "not_found" };
     const existing = this.queue.findByClientId(input.clientId);
     if (existing) return { ok: true, comment: existing };
 
     const now = Date.now();
-    // ユーザーを先に見る。断られた分が IP の予算を食うと、1 人の連投で同じ Wi-Fi の人が投稿できなくなる。
-    if (!this.commentLimiter.tryAcquire(user.id, now)) {
-      return { ok: false, reason: "rate_limited" };
-    }
-    if (!this.commentIpLimiter.tryAcquire(ipKey, now)) {
+    // 両方を見てから、両方通ったときだけ記録する。ユーザーの断りが IP の予算を食うと、1 人の連投で
+    // 同じ Wi-Fi の人が投稿できなくなる。IP の断りがユーザーの間隔を食うと、断られた直後の再送が
+    // 「間隔が短い」と誤って返る。
+    if (!this.commentLimiter.isOpen(user.id, now)) return { ok: false, reason: "rate_limited" };
+    if (ipKey !== null && !this.commentIpLimiter.isOpen(ipKey, now)) {
       return { ok: false, reason: "ip_rate_limited" };
     }
+    this.commentLimiter.record(user.id, now);
+    if (ipKey !== null) this.commentIpLimiter.record(ipKey, now);
     const comment = this.queue.enqueue(user, input, now);
     this.broadcast({ type: "comment", comment });
     return { ok: true, comment };
@@ -133,16 +137,17 @@ export class Room extends DurableObject<Env> {
   async postReactions(
     user: SessionUser,
     counts: ReactionCounts,
-    ipKey: string,
+    ipKey: string | null,
   ): Promise<PostReactionsResult> {
     if (!this.activeConfig()) return { ok: false, reason: "not_found" };
     const now = Date.now();
-    if (!this.reactionLimiter.tryAcquire(user.id, now)) {
-      return { ok: false, reason: "rate_limited" };
-    }
-    if (!this.reactionIpLimiter.tryAcquire(ipKey, now)) {
+    // コメントと同じく、両方を見てから両方に記録する。
+    if (!this.reactionLimiter.isOpen(user.id, now)) return { ok: false, reason: "rate_limited" };
+    if (ipKey !== null && !this.reactionIpLimiter.isOpen(ipKey, now)) {
       return { ok: false, reason: "ip_rate_limited" };
     }
+    this.reactionLimiter.record(user.id, now);
+    if (ipKey !== null) this.reactionIpLimiter.record(ipKey, now);
     this.broadcast({ type: "reaction", counts });
     return { ok: true };
   }
@@ -150,7 +155,7 @@ export class Room extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     if (!this.activeConfig()) return errorResponse(404, ROOM_NOT_FOUND_MESSAGE);
     if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
-      return errorResponse(426, "WebSocket で接続してください");
+      return errorResponse(426, "Connect with a WebSocket.");
     }
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];

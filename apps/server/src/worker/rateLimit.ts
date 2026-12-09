@@ -10,12 +10,21 @@ export class IntervalLimiter {
 
   constructor(private readonly intervalMs: number) {}
 
-  /** 通してよければ今の時刻を記録して true、間隔が短ければ記録せず false。 */
-  tryAcquire(key: string, now: number): boolean {
+  /** 通してよいかを、記録せずに答える。複数の制限を見てから、全部通ったときだけ `record` するために分けてある。 */
+  isOpen(key: string, now: number): boolean {
     const last = this.lastAt.get(key);
-    if (last !== undefined && now - last < this.intervalMs) return false;
+    return last === undefined || now - last >= this.intervalMs;
+  }
+
+  record(key: string, now: number): void {
     this.lastAt.set(key, now);
     if (this.lastAt.size > PRUNE_THRESHOLD) this.prune(now);
+  }
+
+  /** 通してよければ今の時刻を記録して true、間隔が短ければ記録せず false。 */
+  tryAcquire(key: string, now: number): boolean {
+    if (!this.isOpen(key, now)) return false;
+    this.record(key, now);
     return true;
   }
 
@@ -38,12 +47,24 @@ export class SlidingWindowLimiter {
     private readonly windowMs: number,
   ) {}
 
+  private live(key: string, now: number): readonly number[] {
+    return (this.hits.get(key) ?? []).filter((at) => now - at < this.windowMs);
+  }
+
+  /** 窓に空きがあるかを、記録せずに答える。 */
+  isOpen(key: string, now: number): boolean {
+    return this.live(key, now).length < this.limit;
+  }
+
+  record(key: string, now: number): void {
+    this.hits.set(key, [...this.live(key, now), now]);
+    if (this.hits.size > PRUNE_THRESHOLD) this.prune(now);
+  }
+
   /** 窓に空きがあれば今の時刻を記録して true、無ければ記録せず false。 */
   tryAcquire(key: string, now: number): boolean {
-    const live = (this.hits.get(key) ?? []).filter((at) => now - at < this.windowMs);
-    if (live.length >= this.limit) return false;
-    this.hits.set(key, [...live, now]);
-    if (this.hits.size > PRUNE_THRESHOLD) this.prune(now);
+    if (!this.isOpen(key, now)) return false;
+    this.record(key, now);
     return true;
   }
 

@@ -11,16 +11,15 @@ export type RoomActions = Readonly<{
 }>;
 
 const STATUS_LABEL = {
-  connecting: "接続中…",
-  connected: "接続済み",
-  disconnected: "切断中 (つなぎ直しています)",
+  connecting: "Connecting…",
+  connected: "Connected",
+  disconnected: "Disconnected (reconnecting…)",
 } as const;
 
-const ROOM_LIFETIME_NOTE =
-  "ルームは作ってから 24 時間で終わります。コメントはこの Mac にだけ保存されます。";
+const ROOM_LIFETIME_NOTE = "Rooms last 24 hours. Comments are saved only on this Mac.";
 
 const createButton = (actions: RoomActions, disabled = false): HTMLElement => {
-  const create = button("ルームを作る", actions.create, "primary");
+  const create = button("Create room", actions.create, "primary");
   create.disabled = disabled;
   const box = el("div", "create");
   box.append(create, el("p", "note", ROOM_LIFETIME_NOTE));
@@ -29,8 +28,8 @@ const createButton = (actions: RoomActions, disabled = false): HTMLElement => {
 
 const roomActions = (actions: RoomActions, withEnd: boolean): HTMLElement => {
   const row = el("div", "actions");
-  row.append(button("書き出す (JSON)", actions.exportJson));
-  if (withEnd) row.append(button("ルームを終了", actions.end));
+  row.append(button("Export (JSON)", actions.exportJson));
+  if (withEnd) row.append(button("End room", actions.end));
   return row;
 };
 
@@ -39,8 +38,8 @@ const joinCard = (room: RoomSession, actions: RoomActions): HTMLElement => {
   const card = el("div", "join-card");
   const info = el("div", "join-info");
   const copy = el("div", "join-url-row");
-  copy.append(el("p", "join-url", room.joinUrl), button("コピー", actions.copy));
-  info.append(copy, el("p", "note", `${formatTime(room.expiresAt)} まで`));
+  copy.append(el("p", "join-url", room.joinUrl), button("Copy", actions.copy));
+  info.append(copy, el("p", "note", `Until ${formatTime(room.expiresAt)}`));
   const qr = el("div", "qr");
   qr.append(renderQr(room.joinUrl));
   card.append(qr, info);
@@ -66,11 +65,11 @@ export const renderRoomPanel = (state: RoomState | null, actions: RoomActions): 
       panel.append(createButton(actions));
       break;
     case "creating":
-      panel.append(el("p", "status", "ルームを作っています…"), createButton(actions, true));
+      panel.append(el("p", "status", "Creating room…"), createButton(actions, true));
       break;
     case "expired":
       panel.append(
-        el("p", "status error", "ルームの期限が切れました"),
+        el("p", "status error", "This room has expired"),
         createButton(actions),
         roomActions(actions, true),
       );

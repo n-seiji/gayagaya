@@ -10,10 +10,10 @@ import { joinUrlFor, type ServerUrlResolution } from "./serverUrl";
 import { UserFacingError } from "./userFacingError";
 
 const CREATE_FAILED_MESSAGE =
-  "ルームを作れませんでした。サーバーに接続できるか確かめて、もう一度お試しください";
-const LOAD_FAILED_MESSAGE = "保存されたルームを読み込めませんでした。新しいルームを作ってください";
+  "Couldn't create the room. Check that the server is reachable, then try again.";
+const LOAD_FAILED_MESSAGE = "Couldn't load the saved room. Create a new one.";
 const WRITE_FAILED_MESSAGE =
-  "コメントをこの Mac に保存できませんでした。空き容量を確かめて、アプリを開き直してください";
+  "Couldn't save comments on this Mac. Check your free disk space and reopen the app.";
 const SOCKET_EVENT = {
   connecting: "socket-connecting",
   connected: "socket-open",
@@ -95,9 +95,7 @@ export class RoomController {
     if (this.state.kind !== "creating") return;
     try {
       if (!(await this.deps.store.canPersist())) {
-        throw new UserFacingError(
-          "この環境では OS の暗号化が使えないため、ルームの鍵を保存できません",
-        );
+        throw new UserFacingError("Can't save the room key: OS encryption isn't available here.");
       }
       const created = await createRoomOnServer(this.deps.server.origin);
       const stored: StoredRoom = {

@@ -17,11 +17,12 @@ export const createRoomOnServer = async (serverUrl: string): Promise<CreatedRoom
   const response = await fetch(new URL("/api/rooms", serverUrl), { method: "POST" });
   if (response.status === HTTP_TOO_MANY_REQUESTS) throw await tooManyRequests(response);
   if (response.status !== HTTP_CREATED) {
-    throw new Error(`ルームの作成に失敗しました: HTTP ${response.status}`);
+    throw new Error(`Creating the room failed: HTTP ${response.status}`);
   }
   const parsed = v.safeParse(createdRoomSchema, await response.json());
   // 検証エラーは入力値を含みうるので、鍵を載せないよう中身は出さない。
-  if (!parsed.success) throw new Error("ルーム作成の応答の形が正しくありません");
+  if (!parsed.success)
+    throw new Error("The server's reply to creating a room has an unexpected shape.");
   return parsed.output;
 };
 
@@ -31,5 +32,5 @@ const tooManyRequests = async (response: Response): Promise<Error> => {
   const message = parsed.success ? parsed.output.error : "";
   return message.length > 0 && message.length <= MAX_SERVER_MESSAGE_CHARS
     ? new UserFacingError(message)
-    : new Error(`ルームの作成に失敗しました: HTTP ${response.status}`);
+    : new Error(`Creating the room failed: HTTP ${response.status}`);
 };

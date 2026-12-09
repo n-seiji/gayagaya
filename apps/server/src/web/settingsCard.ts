@@ -3,6 +3,7 @@ import { chipGroup } from "./chips";
 import { arrowIcon, DIRECTION_ARIA } from "./directions";
 import { appendAll, element } from "./dom";
 import { saveFlowSettings, type FlowSettings } from "./settings";
+import { DIRECTION_GROUP_LABEL, SETTINGS_NOTE, SETTINGS_TITLE, SPEED_GROUP_LABEL } from "./texts";
 
 const DIRECTION_COLUMNS = 4;
 const SPEED_COLUMNS = 3;
@@ -13,7 +14,7 @@ const speedIds = (): readonly FlowSpeed[] => Object.keys(FLOW_SPEEDS) as FlowSpe
 const renderSummaryValues = (target: HTMLElement, flow: FlowSettings): void => {
   target.replaceChildren(
     arrowIcon(flow.direction),
-    document.createTextNode(`・${FLOW_SPEEDS[flow.flowSpeed].label}`),
+    document.createTextNode(` · ${FLOW_SPEEDS[flow.flowSpeed].label}`),
   );
 };
 
@@ -25,7 +26,7 @@ export const createSettingsCard = (
   let current = initial;
   const card = element("details", "card settings-card");
   const summary = element("summary", "settings-summary");
-  summary.appendChild(element("span", "settings-title", "流れの設定"));
+  summary.appendChild(element("span", "settings-title", SETTINGS_TITLE));
   const values = element("span", "settings-values");
   summary.appendChild(values);
   renderSummaryValues(values, current);
@@ -38,7 +39,7 @@ export const createSettingsCard = (
   };
 
   const directionGroup = chipGroup<Direction>({
-    label: "向き",
+    label: DIRECTION_GROUP_LABEL,
     options: DIRECTIONS.map((direction) => ({
       value: direction,
       label: DIRECTION_ARIA[direction],
@@ -49,7 +50,7 @@ export const createSettingsCard = (
     onChange: (direction) => update({ ...current, direction }),
   });
   const speedGroup = chipGroup<FlowSpeed>({
-    label: "速度",
+    label: SPEED_GROUP_LABEL,
     options: speedIds().map((id) => ({ value: id, label: FLOW_SPEEDS[id].label })),
     initial: initial.flowSpeed,
     columns: SPEED_COLUMNS,
@@ -59,7 +60,7 @@ export const createSettingsCard = (
   const body = element("div", "settings-body");
   appendAll(
     body,
-    element("p", "card-note", "向きと速度は次回も引き継がれます"),
+    element("p", "card-note", SETTINGS_NOTE),
     directionGroup.element,
     speedGroup.element,
   );

@@ -23,7 +23,7 @@ const commentMeta = (comment: Comment): HTMLElement => {
 const commentRow = (comment: Comment, onDelete: (id: string) => Promise<void>): HTMLElement => {
   const row = el("li", "comment-row");
   const deleteButton = button(
-    "削除",
+    "Delete",
     () => {
       deleteButton.disabled = true;
       void onDelete(comment.id).finally(() => {
@@ -45,9 +45,9 @@ export const createLists = (
   const commentsList = el("ul", "comments");
   const usersList = el("ul", "users");
   const commentsSection = el("section", "panel");
-  commentsSection.append(el("h2", undefined, "コメント"), commentsList);
+  commentsSection.append(el("h2", undefined, "Comments"), commentsList);
   const usersSection = el("section", "panel");
-  usersSection.append(el("h2", undefined, "ユーザー"), usersList);
+  usersSection.append(el("h2", undefined, "People"), usersList);
   const element = el("main", "lists");
   element.append(commentsSection, usersSection);
 

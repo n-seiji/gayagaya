@@ -2,11 +2,8 @@ import { NICKNAME_MAX_CHARS, type MeResponse } from "@gayagaya/shared";
 import { join } from "./api";
 import { appendAll, element } from "./dom";
 import { loadNickname, saveNickname } from "./settings";
-import { TAGLINE } from "./texts";
+import { JOIN_LABEL, NICKNAME_LABEL, TAGLINE } from "./texts";
 import { wordmark } from "./wordmark";
-
-const NICKNAME_LABEL = "ニックネーム";
-const JOIN_LABEL = "参加する";
 
 /** 参加前の画面。ニックネームを入れて参加する。入れたニックネームは次回のために覚えておく。 */
 export const renderJoin = (
