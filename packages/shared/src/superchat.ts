@@ -1,7 +1,7 @@
 /** スパチャの金額と色の定義 (設計書 4.3)。色は金額で決まり、`color` は画面表示用の 16 進値。 */
 export const SUPERCHATS = [
-  { amount: 100, colorName: "青", color: "#0000ff" },
-  { amount: 500, colorName: "緑", color: "#008000" },
+  { amount: 100, colorName: "青", color: "#4a9bff" },
+  { amount: 500, colorName: "緑", color: "#3ddc84" },
   { amount: 1000, colorName: "黄", color: "#ffff00" },
   { amount: 5000, colorName: "橙", color: "#ffa500" },
   { amount: 10000, colorName: "赤", color: "#ff0000" },

@@ -1,12 +1,7 @@
 import { DIRECTIONS, type Direction } from "@nico-dou/shared";
 import { describe, expect, it } from "vitest";
-import {
-  allocateLane,
-  computeFlowRoute,
-  flowFrames,
-  laneCountFor,
-  type FlowPosition,
-} from "./flow";
+import { computeFlowRoute, flowFrames, type FlowPosition } from "./flow";
+import { laneGridFor, laneRequestFor } from "./lanes";
 
 type Size = Readonly<{ width: number; height: number }>;
 
@@ -148,7 +143,7 @@ describe("computeFlowRoute", () => {
   it("レーン番号が大きくても画面の中に収まるレーンへ寄せる", () => {
     const { screen, text } = SCREENS_AND_TEXTS[0] as { screen: Size; text: Size };
     for (const direction of DIRECTIONS) {
-      const count = laneCountFor(direction, screen.width, screen.height, text.width, text.height);
+      const { count } = laneGridFor(direction, screen.width, screen.height);
       expect(count).toBeGreaterThan(0);
       const route = routeFor(direction, screen, text, count * 10 + 3);
       expect(isOutside(route.start, text, screen)).toBe(true);
@@ -157,68 +152,75 @@ describe("computeFlowRoute", () => {
   });
 });
 
-describe("allocateLane", () => {
-  it("古いほうの半分のレーンから選ぶ", () => {
-    // 古い順は lane 2 (未使用), lane 0 (1000), lane 1 (5000)。前半 2 本が候補。
-    expect(allocateLane([1000, 5000], 3, 9000, () => 0).lane).toBe(2);
-    expect(allocateLane([1000, 5000], 3, 9000, () => 0.99).lane).toBe(0);
-  });
-
-  it("まだ使っていないレーンばかりのときは全レーンから選ぶ (上から順にならない)", () => {
-    const picked = [0.1, 0.4, 0.6, 0.9].map((roll) => allocateLane([], 4, 1000, () => roll).lane);
-    expect([...new Set(picked)].sort()).toEqual([0, 1, 2, 3]);
-  });
-
-  it("直前に使ったレーンは続けて選ばない", () => {
-    for (const roll of [0, 0.5, 0.99]) {
-      const first = allocateLane([], 3, 1000, () => roll);
-      expect(allocateLane(first.lastUsedAt, 3, 2000, () => roll).lane).not.toBe(first.lane);
+describe("レーンの位置", () => {
+  it("最後のレーンに置いたコメントも、下端・右端が画面からはみ出さない", () => {
+    const tall = { width: 400, height: 62 };
+    for (const { screen } of SCREENS_AND_TEXTS) {
+      for (const direction of ["rtl", "ltr", "ttb", "btt"] as const) {
+        const { count } = laneGridFor(direction, screen.width, screen.height);
+        const { span } = laneRequestFor(direction, {
+          screenWidth: screen.width,
+          screenHeight: screen.height,
+          textWidth: tall.width,
+          textHeight: tall.height,
+          now: 0,
+          durationMs: 6000,
+        });
+        const lastLane = count - span;
+        const { start } = routeFor(direction, screen, tall, lastLane);
+        if (direction === "rtl" || direction === "ltr") {
+          expect(start.y + tall.height).toBeLessThanOrEqual(screen.height);
+        } else {
+          expect(start.x + tall.width).toBeLessThanOrEqual(screen.width);
+        }
+      }
     }
   });
 
-  it("選んだレーンだけを now で更新し、元の配列は変えない", () => {
-    const input = [1000, 5000, 3000];
-    const result = allocateLane(input, 3, 9000, () => 0);
-    // 古い順は lane 0 (1000), lane 2 (3000), lane 1 (5000)。前半 2 本の先頭は lane 0。
-    expect(result.lane).toBe(0);
-    expect(result.lastUsedAt).toEqual([9000, 5000, 3000]);
-    expect(input).toEqual([1000, 5000, 3000]);
+  it("横のレーンはコメントの大きさでなくレーン番号で位置が決まる", () => {
+    const { screen } = SCREENS_AND_TEXTS[0] as { screen: Size };
+    const small = routeFor("rtl", screen, { width: 100, height: 34 }, 3).start.y;
+    const big = routeFor("rtl", screen, { width: 300, height: 62 }, 3).start.y;
+    expect(big).toBe(small);
   });
 });
 
 describe("flowFrames", () => {
   const { screen, text } = SCREENS_AND_TEXTS[0] as { screen: Size; text: Size };
 
-  it("最初と最後は開始位置と終了位置そのもの", () => {
-    for (const direction of DIRECTIONS) {
-      const route = routeFor(direction, screen, text, 2);
-      const frames = flowFrames(direction, route, 24);
-      expect(frames[0]).toEqual({ offset: 0, x: route.start.x, y: route.start.y });
-      expect(frames.at(-1)).toEqual({ offset: 1, x: route.end.x, y: route.end.y });
-    }
-  });
-
   it("まっすぐの向きは直線のまま", () => {
     const route = routeFor("rtl", screen, text, 0);
-    expect(flowFrames("rtl", route, 24)).toHaveLength(2);
+    for (const frame of flowFrames("rtl", route, 24)) expect(frame.y).toBe(route.start.y);
   });
 
-  it("カーブとジグザグは進行方向と直角にずれる", () => {
-    // ttb は真下への移動なので、ずれは横 (x) だけ。
-    const down = routeFor("ttb", screen, text, 0);
-    const zigzag = flowFrames("ttb", down, 20);
-    expect(zigzag.map((frame) => frame.offset)).toEqual([0, 0.25, 0.5, 0.75, 1]);
-    for (const frame of zigzag) {
-      expect(frame.y).toBeCloseTo(down.start.y + (down.end.y - down.start.y) * frame.offset);
+  it("カーブとジグザグは進行方向と直角にだけ、振幅の範囲でずれる", () => {
+    const amplitude = 20;
+    // ttb は真下、btt は真上へ進むので、ずれは横 (x) だけに出る。
+    for (const direction of ["ttb", "btt"] as const) {
+      const route = routeFor(direction, screen, text, 0);
+      const frames = flowFrames(direction, route, amplitude);
+      const shifts = frames.map((frame) => frame.x - route.start.x);
+      for (const frame of frames) {
+        expect(frame.y).toBeCloseTo(route.start.y + (route.end.y - route.start.y) * frame.offset);
+      }
+      for (const shift of shifts) expect(Math.abs(shift)).toBeLessThanOrEqual(amplitude + 1e-9);
+      expect(Math.max(...shifts.map(Math.abs))).toBeGreaterThan(amplitude * 0.9);
+      expect(frames.length).toBeGreaterThan(8);
     }
-    expect(zigzag[1]?.x).not.toBe(zigzag[2]?.x);
-    expect(zigzag[1]?.x).not.toBe(down.start.x + (down.end.x - down.start.x) * 0.25);
+  });
 
-    // btt は真上への移動で、真ん中だけ横に膨らむカーブ。
-    const up = routeFor("btt", screen, text, 0);
-    const curve = flowFrames("btt", up, 20);
-    expect(curve.map((frame) => frame.offset)).toEqual([0, 0.5, 1]);
-    expect(Math.abs((curve[1]?.x ?? 0) - up.start.x)).toBeCloseTo(20);
+  it("どの向きでも offset は増える一方で、最初と最後は開始位置と終了位置に一致する", () => {
+    for (const direction of DIRECTIONS) {
+      const route = routeFor(direction, screen, text, 1);
+      const frames = flowFrames(direction, route, 20);
+      frames
+        .slice(1)
+        .forEach((frame, i) => expect(frame.offset).toBeGreaterThan(frames[i]!.offset));
+      expect(frames[0]?.x).toBeCloseTo(route.start.x);
+      expect(frames[0]?.y).toBeCloseTo(route.start.y);
+      expect(frames.at(-1)?.x).toBeCloseTo(route.end.x);
+      expect(frames.at(-1)?.y).toBeCloseTo(route.end.y);
+    }
   });
 
   it("振幅が 0 や壊れた値なら直線の上を通る", () => {

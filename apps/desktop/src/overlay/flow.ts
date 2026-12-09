@@ -1,4 +1,5 @@
 import type { Direction } from "@nico-dou/shared";
+import { laneGridFor } from "./lanes";
 
 /** 要素の左上座標。画面の左上を (0, 0) とする。 */
 export type FlowPosition = Readonly<{ x: number; y: number }>;
@@ -15,11 +16,6 @@ export type FlowInput = Readonly<{
   lane: number;
 }>;
 
-export type LaneAllocation = Readonly<{
-  lane: number;
-  lastUsedAt: readonly number[];
-}>;
-
 const positiveOr = (value: number, fallback: number): number =>
   Number.isFinite(value) && value > 0 ? value : fallback;
 
@@ -30,78 +26,6 @@ const clamp = (value: number, min: number, max: number): number =>
 const normalizeLane = (lane: number, count: number): number => {
   const raw = Number.isFinite(lane) ? Math.floor(lane) : 0;
   return ((raw % count) + count) % count;
-};
-
-/**
- * 向きごとのレーンの総数。
- * 横方向は行、縦方向は列。斜めは入ってくる側の 2 辺に並ぶ開始位置のぶん。
- */
-export const laneCountFor = (
-  direction: Direction,
-  screenWidth: number,
-  screenHeight: number,
-  textWidth: number,
-  textHeight: number,
-): number => {
-  const width = positiveOr(screenWidth, 1);
-  const height = positiveOr(screenHeight, 1);
-  const textW = positiveOr(textWidth, 1);
-  const textH = positiveOr(textHeight, 1);
-  switch (direction) {
-    case "rtl":
-    case "ltr":
-      return Math.max(1, Math.floor(height / textH));
-    case "ttb":
-    case "btt":
-      return Math.max(1, Math.floor(width / textW));
-    default:
-      return Math.max(1, Math.floor(width / textW)) + Math.max(1, Math.floor(height / textH));
-  }
-};
-
-/**
- * 最後に使った時刻。未使用や壊れた値は一番古いものとして扱う。
- */
-const lastUsedTime = (lastUsedAt: readonly number[], lane: number): number => {
-  const usedAt = lastUsedAt[lane];
-  return usedAt === undefined || !Number.isFinite(usedAt) ? Number.NEGATIVE_INFINITY : usedAt;
-};
-
-/**
- * 置くレーンを選ぶ。最後に使った時刻が古いほうの半分のレーンからランダムに選ぶ。
- * 順番に選ぶとコメントが上から順に流れてしまうため、画面の上・中・下に散らばるようにする。
- * 使って間もないレーンは候補から外れるので、同じレーンに重なりにくい。元の配列は変えない。
- */
-export const allocateLane = (
-  lastUsedAt: readonly number[],
-  laneCount: number,
-  now: number,
-  random: () => number = Math.random,
-): LaneAllocation => {
-  const count = Math.max(1, Number.isFinite(laneCount) ? Math.floor(laneCount) : 1);
-  const at = Number.isFinite(now) ? now : 0;
-  const lanes = Array.from({ length: count }, (_, lane) => lane);
-  // 古い順に並べる。同時刻どうしは番号で区切って順序を安定させる。
-  lanes.sort((a, b) => lastUsedTime(lastUsedAt, a) - lastUsedTime(lastUsedAt, b) || a - b);
-
-  // 前半を候補にする。境界と同じ時刻のレーンは全部入れる
-  // (まだ使っていないレーンばかりのときは全レーンが候補になり、最初から散らばる)。
-  const half = Math.max(1, Math.ceil(count / 2));
-  const boundary = lastUsedTime(lastUsedAt, lanes[half - 1] as number);
-  const candidates = lanes.filter((lane) => lastUsedTime(lastUsedAt, lane) <= boundary);
-
-  const roll = random();
-  const index = Math.min(
-    candidates.length - 1,
-    Math.max(0, Math.floor((Number.isFinite(roll) ? roll : 0) * candidates.length)),
-  );
-  const lane = candidates[index] as number;
-
-  const next: number[] = [];
-  const length = Math.max(lastUsedAt.length, count);
-  for (let i = 0; i < length; i += 1) next[i] = lastUsedAt[i] ?? 0;
-  next[lane] = at;
-  return { lane, lastUsedAt: next };
 };
 
 type Diagonal = Readonly<{
@@ -128,48 +52,45 @@ export const computeFlowRoute = (input: FlowInput): FlowRoute => {
   const screenH = positiveOr(input.screenHeight, 1);
   const textW = positiveOr(input.textWidth, 1);
   const textH = positiveOr(input.textHeight, 1);
-  const lane = normalizeLane(
-    input.lane,
-    laneCountFor(input.direction, screenW, screenH, textW, textH),
-  );
+  const grid = laneGridFor(input.direction, screenW, screenH);
+  const lane = normalizeLane(input.lane, grid.count);
 
   switch (input.direction) {
     case "rtl":
     case "ltr": {
-      const y = lane * textH;
+      // コメントの下端が画面からはみ出さないように寄せる。
+      const y = clamp(lane * grid.pitch, 0, Math.max(0, screenH - textH));
       return input.direction === "rtl"
         ? { start: { x: screenW, y }, end: { x: -textW, y } }
         : { start: { x: -textW, y }, end: { x: screenW, y } };
     }
     case "ttb":
     case "btt": {
-      const x = lane * textW;
+      const x = clamp(lane * grid.pitch, 0, Math.max(0, screenW - textW));
       return input.direction === "ttb"
         ? { start: { x, y: -textH }, end: { x, y: screenH } }
         : { start: { x, y: screenH }, end: { x, y: -textH } };
     }
     default: {
       const diagonal = DIAGONALS[input.direction] as Diagonal;
-      const slotsOnHorizontal = Math.max(1, Math.floor(screenW / textW));
-      const slotsOnVertical = Math.max(1, Math.floor(screenH / textH));
-      const slot = normalizeLane(lane, slotsOnHorizontal + slotsOnVertical);
+      const slotsOnHorizontal = Math.max(1, Math.floor(screenW / grid.pitch));
       let start: FlowPosition;
-      if (slot < slotsOnHorizontal) {
+      if (lane < slotsOnHorizontal) {
         // 上辺または下辺から入る。入ってくる角に近い側から順に並べる。
         const maxX = Math.max(0, screenW - textW);
         const x =
           diagonal.verticalEdge === "left"
-            ? clamp(slot * textW, 0, maxX)
-            : clamp(maxX - slot * textW, 0, maxX);
+            ? clamp(lane * grid.pitch, 0, maxX)
+            : clamp(maxX - lane * grid.pitch, 0, maxX);
         start = { x, y: diagonal.horizontalEdge === "top" ? -textH : screenH };
       } else {
         // 左辺または右辺から入る。入ってくる角に近い側から順に並べる。
-        const offset = slot - slotsOnHorizontal;
+        const offset = lane - slotsOnHorizontal;
         const maxY = Math.max(0, screenH - textH);
         const y =
           diagonal.horizontalEdge === "top"
-            ? clamp(offset * textH, 0, maxY)
-            : clamp(maxY - offset * textH, 0, maxY);
+            ? clamp(offset * grid.pitch, 0, maxY)
+            : clamp(maxY - offset * grid.pitch, 0, maxY);
         start = { x: diagonal.verticalEdge === "left" ? -textW : screenW, y };
       }
       // 対角の向きへ、どちらかの軸で画面を完全に出るまで十分に動かす。
@@ -202,9 +123,20 @@ export const FLOW_PATH_STYLES: Readonly<Record<Direction, FlowPathStyle>> = {
 /** アニメーションの 1 フレーム。offset は 0〜1 の進み具合。 */
 export type FlowFrame = Readonly<{ offset: number; x: number; y: number }>;
 
+/** 曲がる道を何分割して描くか。折れ線に見えない細かさにする。 */
+const WAVE_SEGMENTS = 24;
+/** ジグザグの波の数。 */
+const ZIGZAG_PERIODS = 2;
+
+/** 進み具合 0〜1 に対する、進行方向と直角のずれ (-1〜1)。両端は 0。 */
+const WAVES: Readonly<Record<Exclude<FlowPathStyle, "straight">, (t: number) => number>> = {
+  curve: (t) => Math.sin(Math.PI * t),
+  zigzag: (t) => Math.sin(2 * Math.PI * ZIGZAG_PERIODS * t),
+};
+
 /**
  * start から end へ進む途中のフレーム。道の形に合わせて、
- * 進行方向と直角に少しずれる (ジグザグ・カーブ)。最初と最後はずれない。
+ * 進行方向と直角に滑らかにずれる (ジグザグ・カーブ)。最初と最後はずれない。
  * ずれは振幅 amplitude (px) で決める。
  */
 export const flowFrames = (
@@ -220,28 +152,16 @@ export const flowFrames = (
   const perpY = dx / length;
   const amount = Number.isFinite(amplitude) && amplitude > 0 ? amplitude : 0;
   const style = FLOW_PATH_STYLES[direction] ?? "straight";
-  const pattern: ReadonlyArray<readonly [number, number]> =
-    style === "curve"
-      ? [
-          [0, 0],
-          [0.5, 1],
-          [1, 0],
-        ]
-      : style === "zigzag"
-        ? [
-            [0, 0],
-            [0.25, 1],
-            [0.5, -1],
-            [0.75, 1],
-            [1, 0],
-          ]
-        : [
-            [0, 0],
-            [1, 0],
-          ];
-  return pattern.map(([offset, wave]) => ({
-    offset,
-    x: route.start.x + dx * offset + perpX * amount * wave,
-    y: route.start.y + dy * offset + perpY * amount * wave,
-  }));
+  const offsets =
+    style === "straight"
+      ? [0, 1]
+      : Array.from({ length: WAVE_SEGMENTS + 1 }, (_, i) => i / WAVE_SEGMENTS);
+  return offsets.map((offset) => {
+    const wave = style === "straight" ? 0 : WAVES[style](offset);
+    return {
+      offset,
+      x: route.start.x + dx * offset + perpX * amount * wave,
+      y: route.start.y + dy * offset + perpY * amount * wave,
+    };
+  });
 };

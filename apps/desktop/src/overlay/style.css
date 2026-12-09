@@ -19,22 +19,40 @@ body {
   left: 0;
   top: 0;
   white-space: nowrap;
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
   font-size: 28px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.4;
   color: #fff;
-  /* 黒の縁取り。スパチャは文字の色だけが変わり、縁取りは黒のまま (設計書 4.3)。 */
-  text-shadow:
-    2px 0 0 #000,
-    -2px 0 0 #000,
-    0 2px 0 #000,
-    0 -2px 0 #000,
-    2px 2px 0 #000,
-    -2px 2px 0 #000,
-    2px -2px 0 #000,
-    -2px -2px 0 #000;
+  /* 黒の縁取り。スパチャは文字の色だけが変わり、縁取りは黒のまま (設計書 4.3)。
+     stroke は文字の内側にも食い込むので、paint-order で文字を上に重ねて字形を痩せさせない。 */
+  -webkit-text-stroke: 0.16em #000;
+  paint-order: stroke fill;
+  text-shadow: 0 0.06em 0.18em rgba(0, 0, 0, 0.55);
   will-change: transform;
   pointer-events: none;
+}
+
+.comment--kusa {
+  color: #8dff5c;
+}
+
+.comment--clap {
+  color: #ffc933;
+}
+
+/* transform は移動に使っているので、出現の勢いは独立した scale で付ける。 */
+.comment--shout {
+  animation: comment-punch 280ms ease-out;
+}
+
+@keyframes comment-punch {
+  from {
+    scale: 1.4;
+  }
+  to {
+    scale: 1;
+  }
 }
 
 .reaction-emoji {
