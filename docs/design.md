@@ -32,7 +32,7 @@
 データの流れ:
 
 1. アプリが `POST /api/rooms` を呼ぶ。Worker がルーム ID とホスト用の鍵を乱数で作り、Durable Object に鍵のハッシュだけを渡す。
-   Durable Object は設定を保存し、作成の 24 時間後にアラームを 1 つ仕掛ける。応答 (`roomId`、`hostKey`、`joinUrl`、`expiresAt`) に鍵が載るのはこの 1 回だけ
+   Durable Object は設定を保存し、作成の 24 時間後にアラームを 1 つ仕掛ける。応答 (`roomId`、`hostKey`、`joinUrl`、`expiresAt`) に鍵が載るのはこの 1 回だけ。アプリは `joinUrl` を使わず、参加用 URL を接続先と `roomId` から自分で組み立てる (→ 6.1)
 2. アプリは鍵を暗号化して保存し、`ws-ticket` で取ったチケットで WebSocket をつなぐ。つなぐとすぐ、ack されていないコメントが `snapshot` で届く
 3. 参加者が参加用 URL を開き、ニックネームを入れて参加する。Worker がルームごとの署名付き cookie を発行する
 4. 参加者がコメントを投稿する。Worker が cookie と入力を検証し、Durable Object がキュー (SQLite) に入れて、接続中のアプリへ `comment` を送る
@@ -140,6 +140,7 @@ tsconfig.json
 .oxlintrc.json / .oxfmtrc.json
 .github/workflows/ci.yml
 docs/design.md            この文書
+docs/assets/              README 用の画像: `gaya-dark.gif` / `gaya-light.gif` (動くアイコン)、`icon-dark.svg` / `icon-light.svg` (その元の絵)
 packages/shared/
   src/index.ts            全部をまとめて export する
   src/schemas.ts          valibot のスキーマ (API の入出力、WebSocket のイベントとメッセージ)
@@ -154,6 +155,7 @@ apps/server/              conf-board と同じ形
   vite.config.ts
   vitest.config.ts
   index.html              投稿ページ
+  public/favicon.svg      投稿ページの favicon (`index.html` から `/favicon.svg` で読む)
   .dev.vars.example       ローカルの secret の雛形 (SESSION_SECRET だけ)
   worker-configuration.d.ts  `pnpm run types` が作る Env の型 (整形の対象外)
   src/worker/index.ts     ルーティング (パスとメソッドの表)
@@ -191,22 +193,24 @@ apps/server/              conf-board と同じ形
     wordmark.ts           ブランド表示
     style.css
 apps/desktop/             twin と同じ形
-  forge.config.mts
+  forge.config.mts        Electron Forge の設定 (`packagerConfig.icon` は `./assets/icon`)
+  assets/icon.icns        アプリのアイコン (macOS 用)。元の絵は `assets/appicon-1024.svg`
   vite.main.config.mts    main への GAYA_SERVER_URL の埋め込み (→ 9)
   vite.preload.config.mts / vite.renderer.config.mts
   src/main.ts             窓、IPC、RoomController の組み立て
   src/preload.ts          renderer に出す API (→ 8.1)
   src/declarations.d.ts   Forge Vite plugin と GAYA_SERVER_URL の定数の宣言
   src/shared/types.ts     main と renderer の間で共有する型 (ルームの状態、イベント、API)
+  src/shared/canCreateRoom.ts  今の状態から新しいルームを作ってよいかの判定 (純粋関数。main の状態機械と操作窓のボタンが同じものを使う。→ 8.3)
   src/main/windows.ts     オーバーレイ窓と操作窓の生成
   src/main/roomController.ts  ルームの状態・記録・接続を持つ main の唯一の持ち主 (→ 8.3、8.4)
   src/main/roomState.ts   ルームの状態機械 (純粋関数、テスト対象。→ 8.3)
-  src/main/roomApi.ts     `POST /api/rooms` の呼び出し
+  src/main/roomApi.ts     `POST /api/rooms` の呼び出し (応答の `joinUrl` は読まない)
   src/main/roomStore.ts   今のルームと鍵の保存 (safeStorage)
-  src/main/commentLog.ts  コメントの記録 (ndjson) と、ack する seq の決め方
+  src/main/commentLog.ts  コメントの記録 (ndjson)、削除した id の記録 (`.deleted`)、ack する seq の決め方
   src/main/exportRoom.ts  JSON の書き出し
   src/main/connection.ts  チケットの取得、WebSocket 接続と再接続
-  src/main/serverUrl.ts   接続先 (ビルド時の GAYA_SERVER_URL) の解決
+  src/main/serverUrl.ts   接続先 (ビルド時の GAYA_SERVER_URL) の解決と、参加用 URL の組み立て (`joinUrlFor`)
   src/main/userFacingError.ts  利用者に見せてよいエラーの印
   src/overlay/            オーバーレイ窓の renderer
     main.ts               イベントを各層へ振り分ける
@@ -235,6 +239,10 @@ apps/desktop/             twin と同じ形
     dom.ts                DOM の小道具と、金額・時刻の表示
     index.html / style.css
 ```
+
+アイコン: アプリのアイコン (`apps/desktop/assets/icon.icns`) は静止画。macOS のアプリのアイコンは動かせないため。
+動くのは README の GIF (`docs/assets/gaya-*.gif`) だけで、ダーク / ライトの配色に合わせて `<picture>` で切り替える。
+投稿ページの favicon は `apps/server/public/favicon.svg`。
 
 既存実装に合わせる点:
 
@@ -339,8 +347,8 @@ CREATE TABLE comments (
 
 | 項目 | 値 |
 | --- | --- |
-| コメント本文 | 1〜140 文字 (コードポイント単位。conf-board の `codePointLength` と同じ数え方。前後の空白は取り除いてから数える) |
-| ニックネーム | 1〜20 文字 (コードポイント単位。前後の空白は取り除いてから数える) |
+| コメント本文 | 1〜140 文字 (コードポイント単位。conf-board の `codePointLength` と同じ数え方。前後の空白は取り除いてから数える)。制御文字 (`\p{Cc}`) と、表示の向きを上書きする文字 (U+202A–U+202E、U+2066–U+2069) は 400。絵文字の連結 (ZWJ) と異体字セレクタは通す |
+| ニックネーム | 1〜20 文字 (コードポイント単位。前後の空白は取り除いてから数える)。制御文字 (`\p{Cc}`) と書式文字 (`\p{Cf}`。ゼロ幅スペースや向きの制御など) は 400 |
 | リクエスト本文 | 4096 バイト。超えたら 400 |
 | コメントの投稿間隔 | 同じ参加者 (cookie の ID) は 1 秒に 1 件まで。超えたら 429 |
 | リアクションの間隔 | 同じ参加者は 1 秒に 1 リクエストまで。超えたら 429。1 リクエストに合計 10 回ぶんまで |
@@ -461,7 +469,7 @@ conf-board と違い、WebSocket を公開しない。コメントに参加者�
 
 | メソッド | パス | 入力 | 成功 | 失敗 (評価の順) |
 | --- | --- | --- | --- | --- |
-| POST | `/api/rooms` | なし (認証も無い) | 201 `{ roomId, hostKey, joinUrl, expiresAt }` (`Cache-Control: no-store`)。`joinUrl` は `<リクエストのオリジン>/r/<roomId>` | 500、503 |
+| POST | `/api/rooms` | なし (認証も無い) | 201 `{ roomId, hostKey, joinUrl, expiresAt }` (`Cache-Control: no-store`)。`joinUrl` は `<リクエストのオリジン>/r/<roomId>`。アプリはこの値を使わず、読みも保存もしない (参加用 URL は接続先と `roomId` から組み立てる) | 500、503 |
 | GET | `/api/rooms/<id>` | なし | 200 `{ roomId, expiresAt }` | 404 (ルームが無い、期限切れ) |
 | POST | `/api/rooms/<id>/join` | `{ nickname }` | 200 `{ user: { id, name }, expiresAt }` と `Set-Cookie` | 403 (Origin) → 404 → 400 (ニックネームの検証) |
 | GET | `/api/rooms/<id>/me` | cookie | 200 `{ user: { id, name }, expiresAt }` | 404 → 401 (参加していない) |
@@ -593,7 +601,7 @@ main から窓へ送るイベント (`src/shared/types.ts`):
 | オーバーレイ窓 | `comment` | 今届いた新しいコメント 1 件。これだけを流す |
 | オーバーレイ窓 | `reaction` | リアクションの回数 (→ 8.5) |
 
-どのイベントにも鍵は含めない (テストで確かめる)。ルームの情報として窓に見せるのは `roomId`、`joinUrl`、`expiresAt` だけ。
+どのイベントにも鍵は含めない (テストで確かめる)。ルームの情報として窓に見せるのは `roomId`、`joinUrl` (アプリが接続先と `roomId` から組み立てたもの)、`expiresAt` だけ。
 
 macOS では窓を全部閉じてもアプリは終わらず、コメントの受け取りと保存を続ける (終わるのは Cmd + Q のとき)。
 アプリを開き直す (Dock のアイコン) と、閉じた窓を作り直す。
@@ -669,7 +677,7 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 | `connected` | 接続している | 状態「接続済み」、同上 |
 | `disconnected` | 切れて、つなぎ直す待ち | 状態「切断中 (つなぎ直しています)」、同上 |
 | `expired` | 期限が切れた | 「ルームの期限が切れました」、「ルームを作る」、書き出し、終了 |
-| `error` | 理由 (`reason`) 付きの失敗。メッセージを出す | メッセージ。`config` 以外なら「ルームを作る」。ルームがあれば書き出しと終了 |
+| `error` | 理由 (`reason`) 付きの失敗。メッセージを出す | メッセージ。「ルームを作る」は `canCreateRoom` が許すときだけ (下)。ルームがあれば書き出しと終了 |
 
 `error` の理由:
 
@@ -686,15 +694,26 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 | --- | --- | --- | --- |
 | `config-invalid` | 起動時に接続先が使えない | どこからでも | `error` (`config`、ルーム無し) |
 | `restore` | 起動時に、保存されたルームがある | 起動直後 | 期限内なら `connecting`、期限が過ぎていれば `expired` |
-| `create-requested` | 「ルームを作る」 | `no-room`、`expired`、`error` (`config` 以外) | `creating` (それ以外では何もしない) |
+| `create-requested` | 「ルームを作る」 | `no-room`、`expired`、`error` のうち `canCreateRoom` が許すもの | `creating` (それ以外では何もしない) |
 | `created` | サーバーがルームを作り、鍵を保存し終えた | `creating` | `connecting` |
 | `create-failed` | 作成に失敗 | `creating` | `error` (`create`) |
 | `socket-connecting` / `socket-open` / `socket-closed` | 接続の変化 | `connecting`、`connected`、`disconnected` | `connecting` / `connected` / `disconnected` |
 | `unauthorized` | `ws-ticket` が 401 | 上の 3 つ | `error` (`unauthorized`、ルームは残す) |
 | `gone` | `ws-ticket` が 404、または 1001 で閉じられた | ルームがあり、`error` でない状態 | `expired` |
 | `tick` | 期限の時刻 (タイマー) | 上の 3 つ | 期限を過ぎていれば `expired` |
-| `storage-failed` | 記録の読み書きに失敗 | どこからでも | `error` (`storage`、ルームがあれば残す) |
+| `storage-failed` | 記録の読み書きに失敗 | どこからでも | `error` (`storage`、ルームがあれば残す。→ 作れるかは上の表) |
 | `end` | 「ルームを終了」 | どこからでも | `no-room` |
+
+新しいルームを作ってよいか (`src/shared/canCreateRoom.ts`。状態機械と操作窓が同じ関数を使う)。作ると保存済みのルームと鍵を上書きするので、まだ使えるものがあるあいだは作らせない:
+
+| 状態 | 作れるか |
+| --- | --- |
+| `no-room`、`expired` | 作れる |
+| `error` (`config`) | 作れない (接続先が使えない) |
+| `error` (`storage`、ルームあり) | 作れない。作ると前のルームの鍵が消え、まだ受け取っていないコメントを取り出せなくなる。空き容量を空けてアプリを開き直せば受け取れる。操作窓はエラーだけを出し、「ルームを作る」を置かない |
+| `error` (`storage`、ルームなし = 保存したルームを読めなかった) | 作れる (守る鍵が手元に無い) |
+| `error` (`unauthorized`、`create`) | 作れる (鍵がもう使えない、または作成に失敗しただけ) |
+| `creating`、`connecting`、`connected`、`disconnected` | 作れない |
 
 接続を保つのは `connecting`、`connected`、`disconnected` の間だけ。それ以外の状態に移ると、接続も期限のタイマーも止める。
 起動時は、保存されたルームを読み、記録のファイルを開き、期限内なら接続する。
@@ -715,14 +734,17 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 - 追記は、まだ記録に無い `id` のコメントだけを書く (二重に届いても二重に書かない)
 - 削除は、一時ファイルに書いてから置き換える (書き途中で落ちても元のファイルが残る)。書き込みは 1 本の列に並べ、追記と書き直しが入り混じって行が壊れないようにする
 - 読むときは 1 行ずつ検証し、壊れた行は記録して読み飛ばす
-- 今のルームの情報 (`roomId`、`joinUrl`、`expiresAt`) と暗号化した鍵は、データフォルダの `room.json` (権限 0600)。ルームを手放すと消す。コメントの記録は消さない。アプリが古い記録を消すことは無い
+- 開くとき、最後の改行より後ろに書きかけの断片が残っていれば捨てる (落ちた拍子に切れた行。直さずに追記すると次のコメントが断片に続いて読めなくなり、ack で既にサーバーから消えた後なので失う)。一時ファイルに書いて置き換える
+- 手元で削除したコメントの `id` は、同じ場所の `rooms/<ルーム ID>.ndjson.deleted` (1 行 1 id、追記専用) に覚える。削除したコメントが、ack が届く前の再接続の `snapshot` で戻ってくるのを防ぐため。
+  書き込みは先頭にも改行を置き、前回が途中で切れていても次の id とつながらない。開くときに読み、記録からもその `id` を除く (削除の途中で落ちても、開き直せば消えた状態になる)。削除した `id` のコメントは記録に足さない
+- 今のルームの情報 (`roomId`、`expiresAt`) と暗号化した鍵は、データフォルダの `room.json` (権限 0600)。ルームを手放すと消す。参加用 URL (`joinUrl`) は保存せず、読み込むたびに接続先と `roomId` から組み立てる。コメントの記録は消さない。アプリが古い記録を消すことは無い
 
 届いたコメントの扱い:
 
-1. 届いた順に 1 件ずつ (`snapshot` は 1 回ぶんをまとめて) 記録に書く。書き終えるまで次を処理しない
+1. 届いた順に 1 件ずつ (`snapshot` は 1 回ぶんをまとめて) 記録に書く。書き終えるまで次を処理しない。1 回の処理が失敗しても (窓が閉じていて送れない、など) 列は止めず、ログに残して次へ進む
 2. 今届いた `comment` は、操作窓の一覧とオーバーレイの両方へ送る。流すのはこの経路だけ
 3. `snapshot` で届いた分 (繋がっていなかったあいだの分) は、記録に足して一覧に出すが、画面には流さない (オーバーレイには `history` として合計の基準だけを渡す)
-4. 書き終えてから、保存した中で最大の `seq` を `ack` で送る。保存していない `seq` は送らない。
+4. 書き終えてから、保存した中で最大の `seq` を `ack` で送る。手元で削除済みで記録に足さなかったコメントの `seq` も、受け取った扱いで ack に含める。保存していない `seq` は送らない。
    つながっていなくて送れなかったときは、次の接続の `snapshot` で再び届く (記録は `id` で重複を弾く)。再接続のたびに、送った `seq` の記憶は 0 に戻す
 5. サーバーは `ack` の `seq` 以下を消す。`seq` は再利用されないので、伝えた値以下のコメントは、もう届かないと言える
 
@@ -861,15 +883,17 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
   | 埋め込まれた値 | パッケージしていない (`start`) | パッケージ済み |
   | --- | --- | --- |
   | 未指定 (空、空白だけ) | `http://localhost:5180` (サーバーの開発ポート) | 接続先が無いエラー。推測で別のサーバーへつながない |
-  | `http(s)` の origin (パス・クエリ・認証情報・ハッシュ無し。末尾の `/` は可) | その origin | その origin |
-  | それ以外 | 正しくないというエラー | 同左 |
+  | `https` の origin (パス・クエリ・認証情報・ハッシュ無し。末尾の `/` は可) | その origin | その origin |
+  | `http` の origin で、ホストが `localhost`、`127.0.0.1`、`[::1]` | その origin | https ではないというエラー |
+  | `http` の origin で、それ以外のホスト | https ではないというエラー | 同左 |
+  | それ以外 (形が正しくない) | 正しくないというエラー | 同左 |
 
-  エラーのときは、操作窓に `config` の理由で表示し、ルームは作れない (→ 8.3)
+  パッケージ済みのアプリが https だけなのは、ホスト用の鍵が暗号化されずに流れるのを避けるため。エラーのときは、操作窓に `config` の理由で表示し、ルームは作れない (→ 8.3)
 - デプロイ先に繋ぐアプリは、`GAYA_SERVER_URL=https://gaya.<サブドメイン>.workers.dev pnpm --filter @gaya/desktop run make` で作る
 - 接続先を変えるときは、作り直す。アプリが保存するのは、ルームの情報とコメントの記録だけで、接続先は保存しない
 - 未確認: 実際に `make` で作ったアプリが、デプロイ先につながること。このリポジトリでは、デプロイも、パッケージしたアプリの起動も、まだ確かめていない
 
-アプリのデータ (アプリのデータフォルダ。→ 8.4): `room.json` (今のルーム。鍵は `safeStorage` で暗号化)、`rooms/<ルーム ID>.ndjson` (コメントの記録)。
+アプリのデータ (アプリのデータフォルダ。→ 8.4): `room.json` (今のルーム。鍵は `safeStorage` で暗号化)、`rooms/<ルーム ID>.ndjson` (コメントの記録)、`rooms/<ルーム ID>.ndjson.deleted` (手元で削除したコメントの id)。
 
 ## 10. 実装の順番
 

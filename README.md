@@ -1,5 +1,7 @@
 # gaya
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/gaya-dark.gif"><img src="docs/assets/gaya-light.gif" alt="gaya" width="120"></picture>
+
 画面の上をコメントが流れるアプリ。ホストが Mac のデスクトップアプリで 24 時間のルームを作り、
 参加者はそのルームの URL からニックネームだけで入って投稿する。コメントはホストの Mac の透明なウィンドウに流れる。
 
@@ -57,6 +59,7 @@ pnpm --filter @gaya/desktop run start
 コメントのデータは、アプリのデータフォルダ (macOS では通常 `~/Library/Application Support/gaya`) に置く。
 
 - `rooms/<ルーム ID>.ndjson`: コメントの記録。1 行が 1 コメント。コメントが届くと、ここに書いてからサーバーへ「受け取った」と返し、サーバーはその分を消す
+- `rooms/<ルーム ID>.ndjson.deleted`: この Mac で削除したコメントの ID。削除したコメントが、再接続のときにサーバーから戻ってこないように覚えておく
 - `room.json`: 今のルームの情報。ホスト用の鍵は OS の暗号化 (Electron の safeStorage) を通して保存する
 
 終わったルームの記録は、アプリは消さない。要らなければ自分で消す。
@@ -143,11 +146,12 @@ GAYA_SERVER_URL=https://gaya.<サブドメイン>.workers.dev pnpm --filter @gay
 `apps/desktop/out/make/zip/darwin/arm64/` に zip ができる。これを使う Mac に移して展開すると `gaya.app` が得られる。
 署名・公証はしていないので、初回起動時に macOS の警告が出る場合がある。
 
-- `GAYA_SERVER_URL` は `https://` か `http://` で始まる、パスもクエリも付かない URL にする。違うと、アプリは起動時に
-  「GAYA_SERVER_URL が正しくありません」と出し、ルームを作れない
+- `GAYA_SERVER_URL` は、パスもクエリも付かない `https://` の URL にする。パッケージしたアプリは `http://` を受け付けない
+  (ホスト用の鍵が暗号化されずに流れるため)。違うと、アプリは起動時にエラー (形が正しくないとき「GAYA_SERVER_URL が正しくありません」、
+  http のとき「https:// で始まる URL にしてください」) を出し、ルームを作れない
 - 指定せずにビルドしたアプリ (パッケージ済み) は、起動時に「接続先が設定されていません」と出し、ルームを作れない。
   別のサーバーに黙って繋がないための挙動で、`localhost` には落ちない
-- `localhost:5180` が既定になるのは、パッケージしていない `start` のときだけ
+- `localhost:5180` が既定になるのは、パッケージしていない `start` のときだけ。`start` では `http://localhost` (`127.0.0.1`、`[::1]` も) を指定してもよい
 
 接続先を変えるときは、`GAYA_SERVER_URL` を変えて作り直す。
 

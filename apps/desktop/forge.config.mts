@@ -7,6 +7,8 @@ import { FuseV1Options, FuseVersion } from "@electron/fuses";
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
+    // 拡張子なしで渡す (Forge が OS ごとに .icns / .ico を選ぶ)。
+    icon: "./assets/icon",
   },
   rebuildConfig: {},
   // Mac アプリとして配布する (署名・公証はしない。設計書2.5)
