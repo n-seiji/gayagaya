@@ -419,6 +419,23 @@ describe("POST /api/reactions", () => {
     ws.close();
   });
 
+  it("rocket を受け付けて接続中の WebSocket に配信する", async () => {
+    const user = makeUser("reaction-rocket");
+    const { ws, events, waitForCount } = await connectHostWs();
+    await waitForCount(1);
+
+    const res = await postReaction(user, { rocket: 2 });
+    expect(res.status).toBe(204);
+
+    await waitForCount(2);
+    const reactionEvent = events[1];
+    if (!reactionEvent || reactionEvent.type !== "reaction") {
+      throw new Error("reaction イベントが届かなかった");
+    }
+    expect(reactionEvent.counts).toEqual({ rocket: 2 });
+    ws.close();
+  });
+
   it("セッションが無ければ 401", async () => {
     const res = await SELF.fetch(`${ORIGIN}/api/reactions`, {
       method: "POST",

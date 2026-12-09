@@ -98,7 +98,8 @@ body {
   white-space: nowrap;
 }
 
-.effect-heart {
+.effect-heart,
+.effect-rocket {
   position: absolute;
   line-height: 1;
   will-change: transform, opacity;

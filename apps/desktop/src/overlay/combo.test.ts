@@ -80,6 +80,21 @@ describe("advanceCombo のコンボ判定", () => {
     expect(result.effects).toEqual(["heart"]);
   });
 
+  it("rocket は他の種類と別に数えられ、コンボが出る", () => {
+    let state = createComboState();
+    for (let i = 0; i < 9; i += 1) {
+      state = add(state, "clap", i * 100).state;
+      state = add(state, "rocket", i * 100 + 50).state;
+    }
+    expect(advanceCombo(state, null, 900).effects).toEqual([]);
+    const result = add(state, "rocket", 950);
+    expect(result.effects).toEqual(["rocket"]);
+    expect(result.gauges).toEqual([
+      { reaction: "clap", count: 9 },
+      { reaction: "rocket", count: 10 },
+    ]);
+  });
+
   it("3 回からゲージが出て、回数が減ったら消える", () => {
     const two = addMany(createComboState(), "clap", 2, 0);
     expect(two.gauges).toEqual([]);

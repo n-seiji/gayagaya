@@ -6,6 +6,7 @@ export const REACTIONS = [
   { id: "heart", emoji: "❤️", meaning: "いいね" },
   { id: "wow", emoji: "😮", meaning: "驚き" },
   { id: "thumbsup", emoji: "👍", meaning: "賛成" },
+  { id: "rocket", emoji: "🚀", meaning: "打ち上げ" },
 ] as const;
 
 export type Reaction = (typeof REACTIONS)[number];

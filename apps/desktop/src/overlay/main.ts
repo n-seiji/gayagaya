@@ -23,6 +23,7 @@ import { playClapCrackers } from "./effects/clap";
 import { playHeartEffect } from "./effects/heart";
 import { playLaughEffect } from "./effects/laugh";
 import { playPartyConfetti } from "./effects/party";
+import { playRocketEffect } from "./effects/rocket";
 import { playThumbsupEffect } from "./effects/thumbsup";
 import { playWowEffect } from "./effects/wow";
 import { allocateLane, computeFlowRoute, laneCountFor } from "./flow";
@@ -52,6 +53,7 @@ const playEffectByReaction: Record<ReactionId, (host: HTMLElement) => void> = {
   heart: playHeartEffect,
   wow: playWowEffect,
   thumbsup: playThumbsupEffect,
+  rocket: playRocketEffect,
 };
 
 const playEffect = (reaction: ReactionId): void => {
