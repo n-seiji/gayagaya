@@ -129,10 +129,10 @@ describe("POST /api/comments", () => {
     expect(res.status).toBe(400);
   });
 
-  it("本文はコードポイント単位で数える (絵文字 80 個は 201、81 個は 400)", async () => {
-    const ok = await postComment(makeUser("emoji-ok"), { body: "🎉".repeat(80) });
+  it("本文はコードポイント単位で数える (絵文字 140 個は 201、141 個は 400)", async () => {
+    const ok = await postComment(makeUser("emoji-ok"), { body: "🎉".repeat(140) });
     expect(ok.status).toBe(201);
-    const tooLong = await postComment(makeUser("emoji-ng"), { body: "🎉".repeat(81) });
+    const tooLong = await postComment(makeUser("emoji-ng"), { body: "🎉".repeat(141) });
     expect(tooLong.status).toBe(400);
   });
 

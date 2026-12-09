@@ -1,5 +1,5 @@
 /** コメント本文の最大文字数 (コードポイント単位)。 */
-export const MAX_COMMENT_BODY_CHARS = 80;
+export const MAX_COMMENT_BODY_CHARS = 140;
 /** リクエスト本文の最大バイト数。 */
 export const MAX_REQUEST_BODY_BYTES = 4096;
 /** 同じユーザーが投稿できる間隔 (ミリ秒)。 */
@@ -14,9 +14,9 @@ export const SNAPSHOT_COMMENT_LIMIT = 200;
  * 投稿ページで選べるコメントの流れる速度。3 つだけ置き、自動では変えない (設計書 4.4)。
  */
 export const FLOW_SPEEDS = {
-  slow: { label: "遅い", durationMs: 9000 },
-  normal: { label: "標準", durationMs: 6000 },
-  fast: { label: "速い", durationMs: 4000 },
+  slow: { label: "🐢 亀", durationMs: 9000 },
+  normal: { label: "🐎 馬", durationMs: 6000 },
+  fast: { label: "🐇 うさぎ", durationMs: 4000 },
 } as const;
 
 /** 投稿ページで選ぶコメントの流れる速度。 */

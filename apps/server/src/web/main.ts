@@ -10,7 +10,6 @@ import {
   codePointLength,
   isDirection,
   isFlowSpeed,
-  isSuperchatAmount,
   type Direction,
   type FlowSpeed,
   type ReactionId,
@@ -19,21 +18,32 @@ import {
 import "./style.css";
 
 const DIRECTION_LABELS: Readonly<Record<Direction, string>> = {
-  rtl: "右 → 左",
-  ltr: "左 → 右",
-  ttb: "上 → 下",
-  btt: "下 → 上",
-  "tl-br": "左上 → 右下",
-  "tr-bl": "右上 → 左下",
-  "bl-tr": "左下 → 右上",
-  "br-tl": "右下 → 左上",
+  rtl: "夕暮れ",
+  ltr: "夜明け",
+  ttb: "滝",
+  btt: "泡",
+  "tl-br": "流れ星",
+  "tr-bl": "木の葉",
+  "bl-tr": "花火",
+  "br-tl": "鳩",
 };
 
 type Me = Readonly<{ name: string; email: string; superchatTotal: number }>;
 
 const GENERIC_ERROR = "送信に失敗しました。もう一度お試しください";
 
+const DIRECTION_STORAGE_KEY = "nico-dou:direction";
 const FLOW_SPEED_STORAGE_KEY = "nico-dou:flowSpeed";
+
+/** ブラウザに保存した向きを読む。壊れた値や読めない環境では既定に落とす。 */
+const loadDirection = (): Direction => {
+  try {
+    const saved = localStorage.getItem(DIRECTION_STORAGE_KEY) ?? "";
+    return isDirection(saved) ? saved : DEFAULT_DIRECTION;
+  } catch {
+    return DEFAULT_DIRECTION;
+  }
+};
 
 /** ブラウザに保存した速度を読む。壊れた値や読めない環境では既定に落とす。 */
 const loadFlowSpeed = (): FlowSpeed => {
@@ -45,10 +55,10 @@ const loadFlowSpeed = (): FlowSpeed => {
   }
 };
 
-/** 選び直した速度を保存する。保存できなくてもその投稿には効かせる。 */
-const saveFlowSpeed = (speed: FlowSpeed): void => {
+/** 選び直した設定を保存する。保存できなくてもその投稿には効かせる。 */
+const saveSetting = (key: string, value: string): void => {
   try {
-    localStorage.setItem(FLOW_SPEED_STORAGE_KEY, speed);
+    localStorage.setItem(key, value);
   } catch {
     // 保存が失敗しても投稿は続けられる。
   }
@@ -67,6 +77,64 @@ const element = <K extends keyof HTMLElementTagNameMap>(
   // 投稿やサーバーの文字列は必ず textContent で描く。
   if (text !== undefined) el.textContent = text;
   return el;
+};
+
+type ChipOption<T> = Readonly<{ value: T; label: string; color?: string }>;
+type ChipGroup<T> = Readonly<{
+  element: HTMLElement;
+  get: () => T;
+  set: (value: T) => void;
+}>;
+
+/** 選択肢をボタンで並べ、選んだ値だけを状態として持つ。 */
+const chipGroup = <T>(
+  labelText: string,
+  options: readonly ChipOption<T>[],
+  initial: T,
+  onChange?: (value: T) => void,
+): ChipGroup<T> => {
+  const group = element("div", "field chip-field");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", labelText);
+  group.appendChild(element("span", "field-label", labelText));
+  const row = element("div", "chip-row");
+  group.appendChild(row);
+
+  let selected = initial;
+  const buttons: HTMLButtonElement[] = [];
+  const paint = (): void => {
+    for (const [index, button] of buttons.entries()) {
+      const active = options[index]?.value === selected;
+      button.classList.toggle("is-selected", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+  };
+
+  for (const option of options) {
+    const button = element("button", "chip", option.label);
+    button.type = "button";
+    if (option.color) {
+      button.style.setProperty("--chip-color", option.color);
+      button.dataset.color = option.color;
+    }
+    button.addEventListener("click", () => {
+      selected = option.value;
+      paint();
+      onChange?.(option.value);
+    });
+    buttons.push(button);
+    row.appendChild(button);
+  }
+  paint();
+
+  return {
+    element: group,
+    get: () => selected,
+    set: (value: T): void => {
+      selected = value;
+      paint();
+    },
+  };
 };
 
 /** サーバーが返した `{ error }` の文を取り出す。読めなければ汎用文を返す。 */
@@ -93,11 +161,12 @@ const renderLogin = (errorText = ""): void => {
 const renderPosting = (me: Me): void => {
   const container = element("div", "app");
 
-  const form = element("form");
+  // 投稿のカード。本文、残り文字数、エラー、送信ボタンをまとめる。
+  const form = element("form", "card post-card");
 
-  const bodyLabel = element("label", undefined, "コメント");
+  const bodyLabel = element("label", "field-label", "コメント");
   bodyLabel.htmlFor = "comment-body";
-  const bodyInput = element("textarea");
+  const bodyInput = element("textarea", "comment-body");
   bodyInput.id = "comment-body";
   bodyInput.maxLength = MAX_COMMENT_BODY_CHARS;
   bodyInput.placeholder = "コメントを入力";
@@ -109,89 +178,53 @@ const renderPosting = (me: Me): void => {
   bodyInput.addEventListener("input", updateCounter);
   updateCounter();
 
-  const bodyField = element("div", "field");
-  bodyField.appendChild(bodyLabel);
-  bodyField.appendChild(bodyInput);
-  bodyField.appendChild(counter);
-
-  const directionLabel = element("label", undefined, "向き");
-  directionLabel.htmlFor = "comment-direction";
-  const directionSelect = element("select");
-  directionSelect.id = "comment-direction";
-  for (const direction of DIRECTIONS) {
-    const option = element("option", undefined, DIRECTION_LABELS[direction]);
-    option.value = direction;
-    option.selected = direction === DEFAULT_DIRECTION;
-    directionSelect.appendChild(option);
-  }
-  const directionField = element("div", "field");
-  directionField.appendChild(directionLabel);
-  directionField.appendChild(directionSelect);
-
-  // 速度は投稿ページの設定。保存した値を選んだままにし、投稿ごとに送る (設計書 4.4、7)。
-  const selectedFlowSpeed = loadFlowSpeed();
-  const flowSpeedLabel = element("label", undefined, "速度");
-  flowSpeedLabel.htmlFor = "comment-flow-speed";
-  const flowSpeedSelect = element("select");
-  flowSpeedSelect.id = "comment-flow-speed";
-  for (const [id, config] of Object.entries(FLOW_SPEEDS)) {
-    const option = element("option", undefined, config.label);
-    option.value = id;
-    option.selected = id === selectedFlowSpeed;
-    flowSpeedSelect.appendChild(option);
-  }
-  flowSpeedSelect.addEventListener("change", () => {
-    if (isFlowSpeed(flowSpeedSelect.value)) saveFlowSpeed(flowSpeedSelect.value);
-  });
-  const flowSpeedField = element("div", "field");
-  flowSpeedField.appendChild(flowSpeedLabel);
-  flowSpeedField.appendChild(flowSpeedSelect);
-
-  const superchatLabel = element("label", undefined, "スパチャ");
-  superchatLabel.htmlFor = "comment-superchat";
-  const superchatSelect = element("select");
-  superchatSelect.id = "comment-superchat";
-  const noneOption = element("option", undefined, "なし");
-  noneOption.value = "";
-  noneOption.selected = true;
-  superchatSelect.appendChild(noneOption);
-  for (const superchat of SUPERCHATS) {
-    const option = element("option", undefined, `${superchat.amount}円 (${superchat.colorName})`);
-    option.value = String(superchat.amount);
-    superchatSelect.appendChild(option);
-  }
-  const superchatChip = element("span", "superchat-chip");
-  superchatChip.style.backgroundColor = "transparent";
-  const updateSuperchatChip = (): void => {
-    const amount = Number(superchatSelect.value);
-    const selected = SUPERCHATS.find((superchat) => superchat.amount === amount);
-    superchatChip.style.backgroundColor = selected ? selected.color : "transparent";
-  };
-  superchatSelect.addEventListener("change", updateSuperchatChip);
-  updateSuperchatChip();
-
-  const superchatRow = element("div", "superchat-row");
-  superchatRow.appendChild(superchatSelect);
-  superchatRow.appendChild(superchatChip);
-  const superchatField = element("div", "field");
-  superchatField.appendChild(superchatLabel);
-  superchatField.appendChild(superchatRow);
-
-  const total = element("p", "total", `あなたのスパチャ合計金額: ${me.superchatTotal} 円`);
-
   const errorEl = element("p", "error");
   errorEl.setAttribute("role", "alert");
 
   const submitButton = element("button", "submit-button", "送信");
   submitButton.type = "submit";
 
-  form.appendChild(bodyField);
-  form.appendChild(directionField);
-  form.appendChild(flowSpeedField);
-  form.appendChild(superchatField);
-  form.appendChild(total);
+  form.appendChild(bodyLabel);
+  form.appendChild(bodyInput);
+  form.appendChild(counter);
   form.appendChild(errorEl);
   form.appendChild(submitButton);
+
+  // 設定のカード。向きと速度は投稿ごとに保ち、前回の値を localStorage から読む (設計書 4.4、7)。
+  const settings = element("section", "card settings-card");
+  const directionGroup = chipGroup<Direction>(
+    "向き",
+    DIRECTIONS.map((direction) => ({ value: direction, label: DIRECTION_LABELS[direction] })),
+    loadDirection(),
+    (value) => saveSetting(DIRECTION_STORAGE_KEY, value),
+  );
+  const flowSpeedGroup = chipGroup<FlowSpeed>(
+    "速度",
+    (Object.keys(FLOW_SPEEDS) as FlowSpeed[]).map((id) => ({
+      value: id,
+      label: FLOW_SPEEDS[id].label,
+    })),
+    loadFlowSpeed(),
+    (value) => saveSetting(FLOW_SPEED_STORAGE_KEY, value),
+  );
+  const superchatGroup = chipGroup<SuperchatAmount | undefined>(
+    "スパチャ",
+    [
+      { value: undefined, label: "なし" },
+      ...SUPERCHATS.map((superchat) => ({
+        value: superchat.amount,
+        label: `${superchat.amount}円`,
+        color: superchat.color,
+      })),
+    ],
+    undefined,
+  );
+  const total = element("p", "total", `あなたのスパチャ合計金額: ${me.superchatTotal} 円`);
+
+  settings.appendChild(directionGroup.element);
+  settings.appendChild(flowSpeedGroup.element);
+  settings.appendChild(superchatGroup.element);
+  settings.appendChild(total);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -199,19 +232,11 @@ const renderPosting = (me: Me): void => {
   });
 
   const submitComment = async (): Promise<void> => {
-    const direction = isDirection(directionSelect.value)
-      ? directionSelect.value
-      : DEFAULT_DIRECTION;
-    const flowSpeed = isFlowSpeed(flowSpeedSelect.value)
-      ? flowSpeedSelect.value
-      : DEFAULT_FLOW_SPEED;
-    const amount = Number(superchatSelect.value);
-    const superchatAmount: SuperchatAmount | undefined =
-      superchatSelect.value !== "" && isSuperchatAmount(amount) ? amount : undefined;
+    const superchatAmount = superchatGroup.get();
     const payload = {
       body: bodyInput.value,
-      direction,
-      flowSpeed,
+      direction: directionGroup.get(),
+      flowSpeed: flowSpeedGroup.get(),
       clientId: crypto.randomUUID(),
       ...(superchatAmount === undefined ? {} : { superchatAmount }),
     };
@@ -230,8 +255,7 @@ const renderPosting = (me: Me): void => {
       const data = (await response.json()) as { superchatTotal: number };
       bodyInput.value = "";
       updateCounter();
-      superchatSelect.value = "";
-      updateSuperchatChip();
+      superchatGroup.set(undefined);
       total.textContent = `あなたのスパチャ合計金額: ${data.superchatTotal} 円`;
     } catch {
       errorEl.textContent = GENERIC_ERROR;
@@ -317,7 +341,7 @@ const renderPosting = (me: Me): void => {
           errorEl.textContent = await errorMessageFrom(response);
           return;
         }
-        // ログアウトしたら定期送信を止める。
+        // ログアウトしたら定期送信を止める。設定は localStorage に残す。
         window.clearInterval(reactionTimer);
         window.location.href = "/";
       } catch {
@@ -327,8 +351,9 @@ const renderPosting = (me: Me): void => {
   });
 
   container.appendChild(form);
-  container.appendChild(reactionBar);
+  container.appendChild(settings);
   container.appendChild(logoutButton);
+  container.appendChild(reactionBar);
   root.replaceChildren(container);
 };
 

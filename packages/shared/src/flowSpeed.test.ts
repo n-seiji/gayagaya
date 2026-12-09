@@ -19,9 +19,9 @@ describe("コメントの流れる速度", () => {
 
   it("選べるのは 3 つだけ", () => {
     expect(Object.keys(FLOW_SPEEDS)).toEqual(["slow", "normal", "fast"]);
-    expect(FLOW_SPEEDS.slow.label).toBe("遅い");
-    expect(FLOW_SPEEDS.normal.label).toBe("標準");
-    expect(FLOW_SPEEDS.fast.label).toBe("速い");
+    expect(FLOW_SPEEDS.slow.label).toBe("🐢 亀");
+    expect(FLOW_SPEEDS.normal.label).toBe("🐎 馬");
+    expect(FLOW_SPEEDS.fast.label).toBe("🐇 うさぎ");
   });
 
   it("一覧にない値は選択肢として受け付けない", () => {

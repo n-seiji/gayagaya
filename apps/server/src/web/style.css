@@ -1,111 +1,182 @@
 body {
   margin: 0;
   font-family: system-ui, sans-serif;
-  background: #111;
+  background: radial-gradient(circle at 50% 0%, #1e1e26 0%, #111 60%);
   color: #f5f5f5;
+  min-height: 100vh;
 }
 
 .app {
   max-width: 480px;
   margin: 0 auto;
   /* 下に固定するリアクション欄に隠れないよう、下の余白を広く取る。 */
-  padding: 16px 16px 96px;
+  padding: 24px 16px 96px;
   box-sizing: border-box;
 }
 
 .login-button {
   display: block;
   text-align: center;
-  padding: 12px;
-  border-radius: 8px;
+  padding: 14px;
+  border-radius: 999px;
   background: #fff;
   color: #111;
   text-decoration: none;
   font-weight: 600;
 }
 
+/* 投稿と設定を「触れるオブジェクト」として角丸のカードにまとめる。 */
+.card {
+  background: #1b1b21;
+  border: 1px solid #2c2c35;
+  border-radius: 20px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
 .field {
   margin-bottom: 16px;
 }
 
-.field label {
-  display: block;
-  margin-bottom: 6px;
-  font-weight: 600;
+.field:last-child {
+  margin-bottom: 0;
 }
 
-textarea,
-select {
+.field-label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: #b8b8c4;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+
+/* 本文は大きく、枠を感じさせずカードに直接書く。 */
+.comment-body {
   width: 100%;
   box-sizing: border-box;
-  padding: 10px;
-  border-radius: 8px;
-  border: 1px solid #555;
-  background: #222;
+  min-height: 120px;
+  padding: 4px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   color: #f5f5f5;
-  font-size: 16px;
+  font-size: 24px;
+  line-height: 1.45;
+  font-family: inherit;
+  resize: vertical;
 }
 
-textarea {
-  min-height: 96px;
+.comment-body:focus {
+  outline: none;
+}
+
+.comment-body::placeholder {
+  color: #55555f;
 }
 
 .counter {
   display: block;
   text-align: right;
   margin-top: 4px;
-  color: #aaa;
+  color: #8a8a96;
   font-size: 14px;
 }
 
-.superchat-row {
+/* 向き・速度・スパチャなどの選択肢は、押せるチップを並べる。 */
+.chip-row {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.superchat-row select {
-  flex: 1;
+.chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid #3a3a44;
+  background: #26262e;
+  color: #d8d8e0;
+  font-size: 15px;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.1s ease;
 }
 
-.superchat-chip {
-  width: 24px;
-  height: 24px;
+.chip:hover {
+  border-color: #6a6a78;
+}
+
+.chip:active {
+  transform: scale(0.96);
+}
+
+.chip.is-selected {
+  background: #f5f5f5;
+  color: #111;
+  border-color: #f5f5f5;
+  font-weight: 600;
+}
+
+/* スパチャのチップは金額の色を点で示す。 */
+.chip[data-color]::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
   border-radius: 50%;
-  border: 1px solid #888;
-  flex: none;
+  background: var(--chip-color, #888);
 }
 
 .total {
+  margin: 16px 0 0;
   font-weight: 600;
+  color: #b8b8c4;
+  font-size: 14px;
 }
 
 .error {
   color: #ff8a80;
   min-height: 1.4em;
+  margin: 8px 0;
 }
 
 .submit-button,
 .logout-button {
-  padding: 12px 16px;
-  border-radius: 8px;
+  border-radius: 999px;
   border: none;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
   cursor: pointer;
+  font-family: inherit;
 }
 
 .submit-button {
   background: #fff;
   color: #111;
   width: 100%;
+  padding: 14px 16px;
+  margin-top: 8px;
+}
+
+.submit-button:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .logout-button {
   background: transparent;
-  color: #aaa;
-  border: 1px solid #555;
-  margin-top: 16px;
+  color: #8a8a96;
+  border: 1px solid #3a3a44;
+  padding: 10px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  margin-top: 8px;
 }
 
 .reaction-bar {
