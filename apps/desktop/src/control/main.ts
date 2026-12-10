@@ -75,7 +75,10 @@ const lists = createLists((id) =>
   window.gayagaya.deleteComment(id).catch(showError("Couldn't delete the comment")),
 );
 
-app.append(el("h1", undefined, "gayagaya"), roomSlot, message, overlayLabel, lists.element);
+// 左は参加の案内と操作、右はコメントと人。右だけが長くなるので、列を分けて右を中で流す。
+const side = el("div", "side");
+side.append(el("h1", undefined, "gayagaya"), roomSlot, message, overlayLabel);
+app.append(side, lists.element);
 
 // ルーム欄は、ルームの状態が変わったときだけ作り直す。コメントが届くたびに作り直すと、入力中の欄が消える。
 let renderedRoom: ControlState["room"] | undefined;

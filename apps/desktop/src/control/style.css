@@ -1,56 +1,212 @@
-body {
-  margin: 0;
-  font-family: system-ui, sans-serif;
-  color: #1a1a1a;
-  background: #fafafa;
+:root {
+  color-scheme: dark;
+
+  /* 参加者のページ (apps/server/src/web/style.css) と同じトークン。別のバンドルなので、値を写して持つ。 */
+  --bg: #0d0e12;
+  --surface: #16181d;
+  --surface-2: #1d2027;
+  --surface-3: #272a33;
+  --line: #2c303a;
+  --line-strong: #444958;
+  --text: #f3f4f7;
+  --text-muted: #a3a7b5;
+  --text-faint: #8a8f9e;
+  --accent: #ffcb3d;
+  --accent-ink: #1f1600;
+  --danger: #ff8a80;
+  --warn: #ff9a4a;
+  --ok: #4fd1a0;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-pill: 999px;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+
+  --side-width: 384px;
+  --font:
+    system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
+    "Yu Gothic", sans-serif;
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 画面は 2 列。左は参加の案内と操作、右はコメントと人で、右だけが中で流れる。 */
 #app {
-  padding: 16px;
+  display: grid;
+  grid-template-columns: var(--side-width) minmax(0, 1fr);
+  gap: var(--space-6);
+  height: 100vh;
+  padding: var(--space-5) var(--space-6);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
 }
 
 h1 {
-  margin: 0 0 12px;
-  font-size: 22px;
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
 }
 
+/* ボタン。既定は面を 1 段上げた副ボタンで、主操作だけが強調色。 */
 button {
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
   font: inherit;
-  padding: 6px 14px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+
+button:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 button.primary {
-  padding: 10px 24px;
-  font-size: 16px;
-  font-weight: 600;
+  min-height: 48px;
+  padding: 0 var(--space-5);
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, white);
+}
+
+/* 取り返しのつかない操作。普段は目立たせず、触れたときに危険と分かる色にする。 */
+button.danger,
+button.delete-button {
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+button.danger:hover:not(:disabled),
+button.delete-button:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+input[type="text"] {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+input[type="text"]::placeholder {
+  color: var(--text-faint);
+}
+
+input:disabled {
+  opacity: 0.4;
+}
+
+/* ルーム欄。中身が無い (状態待ち) あいだは枠も出さない。 */
+.room {
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.room:empty {
+  display: none;
 }
 
 .create {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: stretch;
+  gap: var(--space-4);
 }
 
 .create-google {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 14px;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
 }
 
 .create-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
+  min-height: 32px;
 }
 
 .create-domains {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: #555;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 
 .create-domains[hidden] {
@@ -59,36 +215,58 @@ button.primary {
 
 .note {
   margin: 0;
-  font-size: 13px;
-  color: #555;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 
+/* 状態は見出しではなく、小さな点と一行の文字。 */
 .status {
-  margin: 0 0 8px;
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
-.status[data-status="connected"] {
-  color: #0a6d2e;
+.status::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.status[data-status="connected"]::before {
+  background: var(--ok);
 }
 
 .status.error,
 .status[data-status="error"] {
-  color: #b00020;
+  color: var(--danger);
 }
 
+.status.error::before,
+.status[data-status="error"]::before {
+  background: var(--danger);
+}
+
+/* 参加用の QR と URL。会場で映すので、一番大きく置く。 */
 .join-card {
   display: flex;
-  gap: 20px;
-  align-items: center;
-  margin-bottom: 12px;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .qr {
-  flex: none;
-  width: 168px;
-  height: 168px;
-  border: 1px solid #ddd;
+  align-self: center;
+  width: 100%;
+  max-width: 280px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: #fff;
 }
 
 .qr svg {
@@ -100,73 +278,121 @@ button.primary {
 .join-info {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .join-url-row {
   display: flex;
-  gap: 12px;
-  align-items: center;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: flex-start;
 }
 
 .join-url {
+  min-width: 0;
   margin: 0;
-  font-size: 22px;
+  font-size: var(--text-lg);
   font-weight: 600;
+  line-height: 1.4;
   overflow-wrap: anywhere;
   user-select: text;
 }
 
 .actions {
   display: flex;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.actions .danger {
+  margin-left: auto;
 }
 
 .message {
-  color: #555;
-  min-height: 1em;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
+}
+
+.message:empty {
+  display: none;
 }
 
 .overlay-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 8px 0 16px;
-  font-size: 14px;
+  gap: var(--space-2);
+  min-height: 32px;
+  margin-top: auto;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
+/* コメントと人。数百行になっても読めるよう、列の中で流し、画面外の行は描画を省く。 */
 .lists {
   display: grid;
   grid-template-columns: 2fr 1fr;
-  gap: 16px;
-  align-items: start;
+  gap: var(--space-4);
+  min-height: 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
 }
 
 .panel h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-md);
+  font-weight: 600;
 }
 
 .panel ul {
-  list-style: none;
+  flex: 1;
+  min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: var(--space-2);
+  list-style: none;
+  overflow-y: auto;
+}
+
+.comment-row,
+.user-row {
+  content-visibility: auto;
+  border-radius: var(--radius-sm);
+}
+
+.comment-row:hover,
+.user-row:hover {
+  background: var(--surface-2);
 }
 
 .comment-row {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
-  gap: 2px 12px;
-  padding: 8px;
-  border-bottom: 1px solid #ddd;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3);
+  contain-intrinsic-size: auto 68px;
 }
 
 .comment-body {
   margin: 0;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 
@@ -174,28 +400,75 @@ button.primary {
 .user-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  font-size: 13px;
-  color: #444;
+  gap: 0 var(--space-3);
   margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* 区切りの記号は付けない。折り返したとき行頭に残るため。名前だけ明るくして区別する。 */
+.comment-meta span:first-child {
+  color: var(--text);
 }
 
 .superchat {
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .delete-button {
   grid-column: 2;
   grid-row: 1 / span 2;
+  min-height: 32px;
+  padding: 0 var(--space-3);
 }
 
 .user-row {
-  padding: 6px 8px;
-  border-bottom: 1px solid #ddd;
-  color: inherit;
+  align-items: center;
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text);
+  contain-intrinsic-size: auto 44px;
+}
+
+.user-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .user-total {
   margin-left: auto;
-  font-weight: 700;
+  color: var(--text-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 狭い窓では 1 列に積み、ページ全体を流す。 */
+@media (max-width: 880px) {
+  #app {
+    display: block;
+    height: auto;
+  }
+
+  .side {
+    margin-bottom: var(--space-5);
+    overflow: visible;
+  }
+
+  .lists {
+    grid-template-columns: 1fr;
+  }
+
+  .panel ul {
+    max-height: 60vh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

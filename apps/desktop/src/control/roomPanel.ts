@@ -71,7 +71,7 @@ const createButton = (
 const roomActions = (actions: RoomActions, withEnd: boolean): HTMLElement => {
   const row = el("div", "actions");
   row.append(button("Export (JSON)", actions.exportJson));
-  if (withEnd) row.append(button("End room", actions.end));
+  if (withEnd) row.append(button("End room", actions.end, "danger"));
   return row;
 };
 

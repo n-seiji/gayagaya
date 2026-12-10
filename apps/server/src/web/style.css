@@ -10,7 +10,7 @@
   --line-strong: #444958;
   --text: #f3f4f7;
   --text-muted: #a3a7b5;
-  --text-faint: #6f7483;
+  --text-faint: #8a8f9e;
   --accent: #ffcb3d;
   --accent-ink: #1f1600;
   --danger: #ff8a80;
@@ -150,8 +150,17 @@ a {
 }
 
 .entry-input:focus-visible {
-  outline: 2px solid var(--text);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* 参加前の画面のエラーは、フォームの上下に揺れないよう枠で目立たせる。 */
+.entry > .error:not(:empty),
+.entry-form > .error:not(:empty) {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
 }
 
 .primary-button {
@@ -209,6 +218,12 @@ a {
   font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
+}
+
+.leave-button {
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .leave-button:hover {
@@ -354,6 +369,13 @@ a {
   background: var(--surface-3);
 }
 
+@media (hover: hover) {
+  .chip:not(.is-selected):hover {
+    border-color: var(--line-strong);
+    color: var(--text);
+  }
+}
+
 .chip.is-selected {
   border-color: var(--accent);
   background: var(--accent);
@@ -405,6 +427,7 @@ a {
 
 .composer:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 /* スパチャを選ぶと、枠と地がその色になり、流れる色を先に見せる。 */
