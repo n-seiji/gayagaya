@@ -4,12 +4,12 @@ import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import worker from "./index";
 import { CONFIG_KEY, type RoomConfig } from "./roomConfig";
-import { createGoogleRoom, requestRoomWith } from "./google-test-helpers";
+import { createGoogleRoom, envWith, requestRoomWith } from "./google-test-helpers";
 import { IP_HEADER, ORIGIN, createRoom, randomIp, requestRoomAt } from "./test-helpers";
 
 /** Google の資格情報が無いデプロイ。 */
 const withoutGoogle = (request: Request): Promise<Response> =>
-  worker.fetch(request, { ...env, GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "" });
+  worker.fetch(request, envWith({ GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "" }));
 
 const infoOf = async (roomId: string) =>
   v.parse(roomInfoSchema, await (await SELF.fetch(`${ORIGIN}/api/rooms/${roomId}`)).json());
@@ -26,7 +26,7 @@ describe("GET /api/config", () => {
     ["secret だけ無い", { GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "" }],
     ["ID だけ無い", { GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "secret" }],
   ])("%s なら googleSignIn: false で、secret を載せない", async (_label, overrides) => {
-    const res = await worker.fetch(new Request(`${ORIGIN}/api/config`), { ...env, ...overrides });
+    const res = await worker.fetch(new Request(`${ORIGIN}/api/config`), envWith(overrides));
     const text = await res.text();
     expect(JSON.parse(text)).toEqual({ googleSignIn: false });
     expect(text).not.toContain("secret");

@@ -1,4 +1,4 @@
-import { SELF } from "cloudflare:test";
+import { SELF, env } from "cloudflare:test";
 import { exportJWK, generateKeyPair, SignJWT, type JWK, type CryptoKey } from "jose";
 import { vi } from "vitest";
 import { ORIGIN, IP_HEADER, randomIp } from "./test-helpers";
@@ -85,6 +85,11 @@ export const tokenResponseWith =
       access_token: "ya29.secret",
       token_type: "Bearer",
     });
+
+/** テストの Env の Google の資格情報だけを差し替える。生成された型は空文字の型 (`""`) なので、型を広げる。 */
+export const envWith = (
+  overrides: Partial<Record<"GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET", string>>,
+): Env => ({ ...env, ...overrides }) as Env;
 
 /** 302 を追わずに GET する。 */
 export const getManually = (

@@ -7,6 +7,9 @@
   "secrets": {
     "required": ["SESSION_SECRET"],
   },
+  // 任意の secret。ここに空で宣言しておかないと、ローカルの開発 (.dev.vars) では secrets.required に無い名前が読まれない。
+  // デプロイでは --secrets-file の値が、同じ名前のこの空の値を置き換える。
+  "vars": { "GOOGLE_CLIENT_ID": "", "GOOGLE_CLIENT_SECRET": "" },
   "assets": {
     "directory": "./dist/client",
     "not_found_handling": "none",

@@ -548,7 +548,8 @@ secret は応答にも、ログにも出さない。
      投稿ページが、コードごとの英語の文を出す (Google やサーバーの文は出さない)。`state` の cookie が無い、または切れていて、戻す先のルームが分からないときだけ 400「This sign-in expired. …」
 - 参加: google のルームの `POST .../join` は、そのルームの「確認済み」cookie が無いと 403。あれば、いつもどおりのセッション (乱数の ID とニックネーム。5.2) を発行し、「確認済み」cookie を消す。
   Google のアカウントと参加者の ID は結びつかない。投稿ページは `GET .../me` の 401 の本文 `{ error, verified }` で、ログイン済みか (あとはニックネームだけか) を知る。ルーム情報は cookie を見ない
-- 同じ `SESSION_SECRET` で署名するトークン (セッション、ホストのチケット、state、確認済み) は、取り違えないよう用途ごとの `aud` を付けて検証する。state と確認済みの cookie を、他の用途に使うことはできない
+- 同じ `SESSION_SECRET` で署名するトークン (セッション、ホストのチケット、state、確認済み) は、取り違えないようにする。ホストのチケット (`host-ws`)、state、確認済みには用途ごとの `aud` を付け、検証で必ず確かめる。
+  セッションには `aud` が無く、`sub` と `nickname` を必須にして区別する (state と確認済みにはどちらも入らない)。state と確認済みの cookie を、他の用途に使うことはできない
 - IP ごとの上限 (→ 4.6): 開始と完了に、ルームごと・IP ごとに 1 分 300 回ずつを別の予算で持つ (参加の予算とも別。1 人が 3 つの予算を食うと、会場の人数が通らなくなるため)
 - **メールアドレスと Google の `sub` は、保存せず、cookie にも、ログにも、エラーメッセージにも出さない**。ID トークンの検証は `googleClient.ts` の関数の中で終わらせ、呼び出し側には合否だけを返す。
   ログに出すのは、失敗の種類 (jose のエラーコードや、トークンエンドポイントの HTTP ステータスなどの数字) だけ
@@ -986,7 +987,10 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 | `GOOGLE_CLIENT_ID` | secret (任意) | Google の OAuth クライアントの ID。`GOOGLE_CLIENT_SECRET` と両方があるときだけ、Google ログイン必須のルームを作れる (→ 5.4) |
 | `GOOGLE_CLIENT_SECRET` | secret (任意) | 同じクライアントの secret。応答にもログにも出さない |
 
-必須の secret は `SESSION_SECRET` だけ。Google の 2 つは任意で、`wrangler.jsonc` の `secrets.required` には並べない (型は `src/worker/env.d.ts` で足す)。
+必須の secret は `SESSION_SECRET` だけ。Google の 2 つは任意で、`secrets.required` には並べない (並べると、設定していないデプロイが断られる)。
+かわりに `wrangler.jsonc` の `vars` に空文字で宣言する。`secrets.required` を定義すると、`.dev.vars` と環境変数からは、`vars` に無い名前と必須でない名前が読まれず、ローカルの開発では Google ログインを有効にできないため
+(開発サーバーで確かめた)。デプロイでは `--secrets-file` の値が、同じ名前の空の値を置き換える (wrangler のコードで確かめたが、実際のデプロイは未確認)。
+生成される `Env` の型は、この 2 つを空文字の型 (`""`) にする。`src/worker/googleConfig.ts` が `string` として読む
 Google の Cloud Console で OAuth クライアント (ウェブアプリケーション) を作り、承認済みのリダイレクト URI に `<デプロイ先のオリジン>/api/auth/google/callback` を登録する。
 
 - 必須の secret は `wrangler.jsonc` の `secrets.required` に並べ、無ければ起動しないようにする

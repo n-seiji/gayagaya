@@ -36,8 +36,9 @@ export const SIGN_IN_REQUIRED_MESSAGE =
 export type GoogleCredentials = Readonly<{ clientId: string; clientSecret: string }>;
 
 export const googleCredentials = (env: Env): GoogleCredentials | null => {
-  const clientId = env.GOOGLE_CLIENT_ID;
-  const clientSecret = env.GOOGLE_CLIENT_SECRET;
+  // 生成された Env の型は、wrangler.jsonc の vars の空文字の型 (`""`) になっている。実際の値は文字列。
+  const clientId: string = env.GOOGLE_CLIENT_ID;
+  const clientSecret: string = env.GOOGLE_CLIENT_SECRET;
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 };
 

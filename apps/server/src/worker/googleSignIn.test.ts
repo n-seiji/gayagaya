@@ -17,6 +17,7 @@ import {
   cookieNamed,
   createGoogleRoom,
   decodePayload,
+  envWith,
   getManually,
   signIdToken,
   startPath,
@@ -103,7 +104,7 @@ describe("GET /api/rooms/<id>/auth/google (開始)", () => {
     const roomId = await createGoogleRoom();
     const res = await worker.fetch(
       new Request(`${ORIGIN}${startPath(roomId)}`, { redirect: "manual" }),
-      { ...env, GOOGLE_CLIENT_SECRET: "" },
+      envWith({ GOOGLE_CLIENT_SECRET: "" }),
     );
     expect(res.headers.get("Location")).toBe(`/r/${roomId}?error=failed`);
   });

@@ -1,4 +1,5 @@
 SESSION_SECRET=
 # 任意。両方を入れたときだけ、ルームの作成で「Google ログイン必須」を選べる (README の Google ログインの節を参照)。
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
+# 空のまま送らないよう、使うときだけコメントを外す。
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
