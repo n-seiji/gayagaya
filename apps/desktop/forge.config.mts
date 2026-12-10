@@ -4,14 +4,40 @@ import { VitePlugin } from "@electron-forge/plugin-vite";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 
+// 署名と公証は環境変数があるときだけ行う。無ければ署名なしでビルドできる (ローカルの make)。
+// リリースは .github/workflows/release.yml が全部を渡し、署名と公証の結果をそこで検証する。
+const { CODESIGN_IDENTITY, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 } = process.env;
+const notarizeSettings = [ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8];
+const notarize = notarizeSettings.every(Boolean);
+if (!notarize && notarizeSettings.some(Boolean)) {
+  throw new Error("Notarization needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 together.");
+}
+if (notarize && !CODESIGN_IDENTITY) {
+  throw new Error("Notarization needs CODESIGN_IDENTITY: only a signed app can be notarized.");
+}
+
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
     // 拡張子なしで渡す (Forge が OS ごとに .icns / .ico を選ぶ)。
     icon: "./assets/icon",
+    // Hardened Runtime と Electron に要る entitlements は osx-sign の既定に任せる。
+    // continueOnError は既定が true で、署名に失敗しても署名なしのアプリを出してしまうので false にする。
+    // 署名は fuses を書き換えた後に走る (FusesPlugin は packageAfterCopy、署名はその後)。
+    ...(CODESIGN_IDENTITY && {
+      osxSign: { identity: CODESIGN_IDENTITY, continueOnError: false },
+    }),
+    // notarize が成功すると、アプリへの staple まで済む (zip にはその後のアプリが入る)。
+    ...(notarize && {
+      osxNotarize: {
+        appleApiKey: ASC_KEY_P8!,
+        appleApiKeyId: ASC_KEY_ID!,
+        appleApiIssuer: ASC_ISSUER_ID!,
+      },
+    }),
   },
   rebuildConfig: {},
-  // Mac アプリとして配布する (署名・公証はしない。設計書2.5)
+  // Mac アプリとして配布する。arm64 と x64 を別々の zip にする (--arch で選ぶ)
   makers: [new MakerZIP({}, ["darwin"])],
   plugins: [
     new VitePlugin({

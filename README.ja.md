@@ -132,5 +132,14 @@ zip は `apps/desktop/out/make/zip/darwin/arm64/` にできます。
 
 ## 現状
 
-リリース前です。macOS のみ。アプリは署名・公証していないので、使う Mac でビルドします。
+リリース前です。macOS のみ。リリースは Developer ID で署名して Apple の公証を受けています (「リリース」を参照)。使う Mac で署名なしでビルドすることもできます。
 容量: 見るべきは無料枠の 1 日の上限です。100 人が 10 秒に 1 件ずつ投稿すると、1 日 10 万行の書き込みを約 80 分で使い切ります。ネットワークごとの上限は、この枠を守りません (詳しくは設計書)。
+
+## リリース
+
+リリースは GitHub Actions (`.github/workflows/release.yml`) がビルド・署名・公証・公開します。zip は 2 つ (Apple シリコン用と Intel 用) で、チェックサムが付きます。
+
+1. リポジトリごとに 1 回: `scripts/setup-release-env.sh` を実行します。`signing` と `release` の environment (どちらも `main` からだけデプロイできる) を作ります。そのあと、スクリプトが表示する secret と variable を設定します。Developer ID の証明書と App Store Connect の API キー (`signing` の secret)、`GAYAGAYA_SERVER_URL` (アプリに埋め込まれるので secret ではなく repository variable) です。
+2. `apps/desktop/package.json` の `version` を上げて、`main` に push します。`v<version>` の release・draft・tag が既にあれば何もしません。
+3. ワークフローが draft の release を作り、`release` environment の承認を待ちます。
+4. 承認すると、ビルドのチェックサムと draft を照合し、attestation を付けて公開します。

@@ -133,5 +133,14 @@ The design document is [docs/design.md](docs/design.md). It is written in Japane
 
 ## Status
 
-Pre-release. macOS only. The app is not signed or notarized, so build it on the Mac you use it on.
+Pre-release. macOS only. Releases are signed with a Developer ID and notarized by Apple (see Releasing); you can also build the app yourself, unsigned, on the Mac you use it on.
 Capacity: the free plan's daily quota is the limit to watch. 100 people posting once every 10 seconds would use up the day's 100,000 row writes in about 80 minutes, and the per-network limits don't protect that quota (details in the design document).
+
+## Releasing
+
+A release is built, signed, notarized and published by GitHub Actions (`.github/workflows/release.yml`), as two zips (Apple silicon and Intel) with checksums.
+
+1. Once per repository: run `scripts/setup-release-env.sh`. It creates the `signing` and `release` environments, deployable from `main` only. Then set the secrets and the variable it prints: the Developer ID certificate and App Store Connect API key (secrets of `signing`), and `GAYAGAYA_SERVER_URL` (a repository variable, since it ends up in the app).
+2. Raise `version` in `apps/desktop/package.json` and push to `main`. A tag `v<version>` that already has a release, draft or tag is skipped.
+3. The workflow builds a draft release, then waits for your approval of the `release` environment.
+4. Approve it. The workflow checks the draft against the build's checksums, attests it and publishes it.
