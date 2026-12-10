@@ -1,4 +1,4 @@
-import { ROOM_TTL_MS } from "@gayagaya/shared";
+import { DEFAULT_ROOM_ACCESS, ROOM_TTL_MS, type RoomAccess } from "@gayagaya/shared";
 
 /** ルームの設定を置く Durable Object の KV のキー。 */
 export const CONFIG_KEY = "config";
@@ -8,7 +8,13 @@ export type RoomConfig = Readonly<{
   createdAt: number;
   /** ホストキーの SHA-256 (hex)。キー自体は保存しない。 */
   hostKeyHash: string;
+  /** 参加方法。このフィールドが入る前に作られたルームには無く、ニックネームだけのルームとして扱う。 */
+  access?: RoomAccess;
+  /** `access` が google のときの許可ドメイン (小文字、重複なし)。空なら、どの Google アカウントでもよい。メールアドレスは保存しない。 */
+  allowedDomains?: readonly string[];
 }>;
+
+export const accessOf = (config: RoomConfig): RoomAccess => config.access ?? DEFAULT_ROOM_ACCESS;
 
 export const expiresAtOf = (config: RoomConfig): number => config.createdAt + ROOM_TTL_MS;
 

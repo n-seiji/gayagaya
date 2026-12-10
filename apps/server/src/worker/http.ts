@@ -44,10 +44,14 @@ export const rejectForeignOriginIfPresent = (request: Request): Response | null 
 
 const INVALID_BODY_MESSAGE = "The request isn't valid.";
 
-/** サイズ上限つきで JSON を読み、スキーマで検証する。失敗したら返すべき 4xx の Response を返す。 */
+/**
+ * サイズ上限つきで JSON を読み、スキーマで検証する。失敗したら返すべき 4xx の Response を返す。
+ * `emptyBodyAs` を渡すと、本文が空のときはその値を本文として検証する (本文を省略できる API 用)。
+ */
 export const parseJsonBody = async <T extends v.GenericSchema>(
   request: Request,
   schema: T,
+  emptyBodyAs?: unknown,
 ): Promise<
   Readonly<{ ok: true; value: v.InferOutput<T> }> | Readonly<{ ok: false; response: Response }>
 > => {
@@ -62,7 +66,7 @@ export const parseJsonBody = async <T extends v.GenericSchema>(
 
   let body: unknown;
   try {
-    body = JSON.parse(rawText);
+    body = rawText === "" && emptyBodyAs !== undefined ? emptyBodyAs : JSON.parse(rawText);
   } catch {
     return { ok: false, response: errorResponse(400, INVALID_BODY_MESSAGE) };
   }

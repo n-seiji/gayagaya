@@ -1,3 +1,5 @@
+import { completeGoogleSignIn, getServerConfig, startGoogleSignIn } from "./googleRoutes";
+import { GOOGLE_CALLBACK_PATH } from "./googleConfig";
 import { connectHostSocket, issueHostTicket } from "./hostRoutes";
 import { errorResponse, isLimitError, roomNotFound } from "./http";
 import { Limiter } from "./limiter";
@@ -28,6 +30,7 @@ const ROOM_ROUTES: Readonly<Record<string, RoomHandler>> = {
   "POST /leave": leaveRoom,
   "POST /comments": postComment,
   "POST /reactions": postReactions,
+  "GET /auth/google": startGoogleSignIn,
   "POST /host/ws-ticket": issueHostTicket,
   "GET /host/ws": connectHostSocket,
 };
@@ -50,6 +53,10 @@ const handleFetch = async (request: Request, env: Env): Promise<Response> => {
   try {
     if (pathname === "/api/rooms" && request.method === "POST")
       return await createRoom(request, env);
+    if (pathname === "/api/config" && request.method === "GET") return getServerConfig(env);
+    if (pathname === GOOGLE_CALLBACK_PATH && request.method === "GET") {
+      return await completeGoogleSignIn(request, env);
+    }
     const roomApi = ROOM_API_PATH.exec(pathname);
     if (roomApi) return await routeRoomApi(request, env, roomApi);
     if (ROOM_PAGE_PATH.test(pathname) && request.method === "GET") {

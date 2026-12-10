@@ -9,6 +9,7 @@ import {
 } from "./constants";
 import { DEFAULT_DIRECTION, DIRECTIONS } from "./directions";
 import { REACTION_IDS } from "./reactions";
+import { roomAccessSchema } from "./roomAccess";
 import { SUPERCHAT_AMOUNTS } from "./superchat";
 
 /** コードポイント単位での文字数 (サロゲートペア絵文字等を1文字として数える)。 */
@@ -116,6 +117,8 @@ export const roomCreatedSchema = v.object({
 export const roomInfoSchema = v.object({
   roomId: roomIdSchema,
   expiresAt: v.number(),
+  // どの参加画面を出すかを決めるだけ。許可ドメインは載せない。
+  access: roomAccessSchema,
 });
 
 /** 参加リクエスト `{ nickname }`。前後の空白は取り除いてから文字数を数える。 */

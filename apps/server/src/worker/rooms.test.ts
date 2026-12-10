@@ -47,6 +47,7 @@ describe("GET /api/rooms/<roomId>", () => {
     expect(v.parse(roomInfoSchema, await res.json())).toEqual({
       roomId: room.roomId,
       expiresAt: room.expiresAt,
+      access: "nickname",
     });
   });
 });

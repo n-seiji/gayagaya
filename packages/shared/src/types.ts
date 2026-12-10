@@ -1,4 +1,5 @@
 import type * as v from "valibot";
+import type { meSignedOutSchema } from "./roomAccess";
 import type {
   commentSchema,
   createCommentRequestSchema,
@@ -26,3 +27,4 @@ export type RoomCreated = Readonly<v.InferOutput<typeof roomCreatedSchema>>;
 export type RoomInfo = Readonly<v.InferOutput<typeof roomInfoSchema>>;
 /** 参加と `me` の応答。worker が組み立て、投稿ページが検証して読む。 */
 export type MeResponse = Readonly<v.InferOutput<typeof meResponseSchema>>;
+export type MeSignedOutResponse = Readonly<v.InferOutput<typeof meSignedOutSchema>>;

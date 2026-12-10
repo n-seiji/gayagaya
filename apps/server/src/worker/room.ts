@@ -3,15 +3,20 @@ import {
   COMMENT_POST_INTERVAL_MS,
   IP_JOIN_WINDOW_MS,
   IP_POST_WINDOW_MS,
+  IP_SIGN_IN_WINDOW_MS,
   JOINS_PER_IP_PER_MINUTE,
   MAX_QUEUED_COMMENTS,
   REACTION_POST_INTERVAL_MS,
   REACTION_REQUESTS_PER_IP_PER_10S,
   ROOM_NOT_FOUND_MESSAGE,
+  SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE,
+  SIGN_IN_STARTS_PER_IP_PER_MINUTE,
   hostMessageSchema,
   type Comment,
   type CreateCommentInput,
+  type CreateRoomRequest,
   type ReactionCounts,
+  type RoomAccess,
   type ServerEvent,
   type SessionUser,
 } from "@gayagaya/shared";
@@ -20,7 +25,7 @@ import * as v from "valibot";
 import { CommentQueue } from "./commentQueue";
 import { errorResponse } from "./http";
 import { IntervalLimiter, SlidingWindowLimiter } from "./rateLimit";
-import { CONFIG_KEY, expiresAtOf, isExpired, type RoomConfig } from "./roomConfig";
+import { CONFIG_KEY, accessOf, expiresAtOf, isExpired, type RoomConfig } from "./roomConfig";
 import { timingSafeEqual } from "./tokens";
 
 /** 存在しない、または期限切れのルームに対する応答の理由。 */
@@ -36,14 +41,29 @@ export type PostCommentResult =
   | RateLimited
   | IpRateLimited;
 export type PostReactionsResult = Readonly<{ ok: true }> | NotFound | RateLimited | IpRateLimited;
-export type AdmitJoinResult = Readonly<{ ok: true; expiresAt: number }> | NotFound | IpRateLimited;
+export type AdmitJoinResult =
+  | Readonly<{ ok: true; expiresAt: number; access: RoomAccess }>
+  | NotFound
+  | IpRateLimited;
+/** Google ログインの開始・完了に必要なルームの設定。許可ドメインはここ (worker の中) だけで使い、外へは出さない。 */
+export type AdmitSignInResult =
+  | Readonly<{
+      ok: true;
+      expiresAt: number;
+      access: RoomAccess;
+      allowedDomains: readonly string[];
+    }>
+  | NotFound
+  | IpRateLimited;
+export type RoomInfoResult = Readonly<{ expiresAt: number; access: RoomAccess }>;
+export type SignInStep = "start" | "callback";
 export type HostKeyResult = "ok" | "denied" | "not_found";
 
 const WS_CLOSE_GOING_AWAY = 1001;
 const WS_CLOSE_POLICY_VIOLATION = 1008;
 
 /**
- * 1 ルーム = 1 インスタンスの Durable Object。保存するのは設定 (作成時刻とホストキーのハッシュ) と、
+ * 1 ルーム = 1 インスタンスの Durable Object。保存するのは設定 (作成時刻、ホストキーのハッシュ、参加方法、Google ログインの許可ドメイン) と、
  * ホストアプリが受け取り確認していないコメントだけ。作成から ROOM_TTL_MS 後のアラームで全部消える。
  * 投稿と参加の IP ごとの上限は、この中のメモリだけで数える (休止して忘れても、上限が緩むだけ)。
  * IP の鍵が null (Cloudflare の外) のときは IP ごとの上限を掛けず、ユーザーごとの上限だけ見る。
@@ -64,6 +84,11 @@ export class Room extends DurableObject<Env> {
     JOINS_PER_IP_PER_MINUTE,
     IP_JOIN_WINDOW_MS,
   );
+  // 開始と完了は、参加とも互いにも別の予算にする。1 人が 3 つの予算を食うと、会場の人数が通らなくなる。
+  private readonly signInIpLimiters: Readonly<Record<SignInStep, SlidingWindowLimiter>> = {
+    start: new SlidingWindowLimiter(SIGN_IN_STARTS_PER_IP_PER_MINUTE, IP_SIGN_IN_WINDOW_MS),
+    callback: new SlidingWindowLimiter(SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE, IP_SIGN_IN_WINDOW_MS),
+  };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -71,11 +96,16 @@ export class Room extends DurableObject<Env> {
   }
 
   /** 設定を保存し、期限のアラームを仕掛ける。ルーム ID は乱数なので、既にあれば取り違えとして落とす。 */
-  async create(hostKeyHash: string): Promise<number> {
+  async create(hostKeyHash: string, options: CreateRoomRequest): Promise<number> {
     if (this.ctx.storage.kv.get(CONFIG_KEY) !== undefined) {
       throw new Error("room already exists");
     }
-    const config: RoomConfig = { createdAt: Date.now(), hostKeyHash };
+    const config: RoomConfig = {
+      createdAt: Date.now(),
+      hostKeyHash,
+      access: options.access,
+      ...(options.allowedDomains === undefined ? {} : { allowedDomains: options.allowedDomains }),
+    };
     this.ctx.storage.transactionSync(() => {
       this.queue.init();
       this.ctx.storage.kv.put(CONFIG_KEY, config);
@@ -84,9 +114,9 @@ export class Room extends DurableObject<Env> {
     return expiresAtOf(config);
   }
 
-  async getInfo(): Promise<Readonly<{ expiresAt: number }> | null> {
+  async getInfo(): Promise<RoomInfoResult | null> {
     const config = this.activeConfig();
-    return config ? { expiresAt: expiresAtOf(config) } : null;
+    return config ? { expiresAt: expiresAtOf(config), access: accessOf(config) } : null;
   }
 
   /** 参加してよいかを 1 回の呼び出しで答える。ルームの期限は cookie の期限に使う。 */
@@ -96,7 +126,22 @@ export class Room extends DurableObject<Env> {
     if (ipKey !== null && !this.joinIpLimiter.tryAcquire(ipKey, Date.now())) {
       return { ok: false, reason: "ip_rate_limited" };
     }
-    return { ok: true, expiresAt: expiresAtOf(config) };
+    return { ok: true, expiresAt: expiresAtOf(config), access: accessOf(config) };
+  }
+
+  /** Google ログインの開始 (`start`) と完了 (`callback`) を通してよいかを、1 回の呼び出しで答える。 */
+  async admitSignIn(step: SignInStep, ipKey: string | null): Promise<AdmitSignInResult> {
+    const config = this.activeConfig();
+    if (!config) return { ok: false, reason: "not_found" };
+    if (ipKey !== null && !this.signInIpLimiters[step].tryAcquire(ipKey, Date.now())) {
+      return { ok: false, reason: "ip_rate_limited" };
+    }
+    return {
+      ok: true,
+      expiresAt: expiresAtOf(config),
+      access: accessOf(config),
+      allowedDomains: config.allowedDomains ?? [],
+    };
   }
 
   async verifyHostKey(hostKeyHash: string): Promise<HostKeyResult> {

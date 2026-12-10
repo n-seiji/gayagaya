@@ -1,13 +1,18 @@
 const encoder = new TextEncoder();
 
-/** `byteLength` バイトの暗号論的乱数を base64url (パディング無し) にする。 */
-export const randomBase64Url = (byteLength: number): string => {
-  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
-  return btoa(String.fromCharCode(...bytes))
+const toBase64Url = (bytes: Uint8Array): string =>
+  btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "");
-};
+
+/** `byteLength` バイトの暗号論的乱数を base64url (パディング無し) にする。 */
+export const randomBase64Url = (byteLength: number): string =>
+  toBase64Url(crypto.getRandomValues(new Uint8Array(byteLength)));
+
+/** SHA-256 を base64url (パディング無し) にしたもの。PKCE の `code_challenge` (S256) に使う。 */
+export const sha256Base64Url = async (value: string): Promise<string> =>
+  toBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))));
 
 const toHex = (buffer: ArrayBuffer): string =>
   Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");

@@ -10,6 +10,12 @@ export const REACTION_POST_INTERVAL_MS = 1000;
 export const MAX_REACTIONS_PER_REQUEST = 10;
 /** ニックネームの最大文字数 (コードポイント単位)。 */
 export const NICKNAME_MAX_CHARS = 20;
+/** Google ログインのルームに付けられる許可ドメインの最大数。 */
+export const MAX_ALLOWED_DOMAINS = 10;
+/** ドメインの最大文字数 (DNS の上限)。 */
+export const MAX_DOMAIN_CHARS = 253;
+/** ドメインの 1 ラベルの最大文字数 (DNS の上限)。 */
+export const MAX_DOMAIN_LABEL_CHARS = 63;
 /** ルームが作成から消えるまでの時間 (ミリ秒)。クラウドに残す時間を短くするため 24 時間で固定する。 */
 export const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 // IP ごとの上限 (設計書 4.4、4.6)。IP は Cloudflare の `CF-Connecting-IP` から取る。
@@ -49,6 +55,16 @@ export const IP_JOIN_WINDOW_MS = 60_000;
  * 同じ Wi-Fi の 200 人が会場で一斉に QR を読んでも通るよう、200 人に再読み込みの余裕を足して 300 回にした。
  */
 export const JOINS_PER_IP_PER_MINUTE = 300;
+
+/** Google ログインの開始と完了を数える時間の窓 (ミリ秒)。 */
+export const IP_SIGN_IN_WINDOW_MS = 60_000;
+/**
+ * 同じ IP が 1 つのルームで 1 分に Google ログインを始められる回数。参加の上限 (300 人) と同じ考えで、
+ * 会場の 200 人が一斉に押しても通り、再試行の余裕を足した。参加の予算とは別に数える (1 人が 3 つの上限を食わない)。
+ */
+export const SIGN_IN_STARTS_PER_IP_PER_MINUTE = 300;
+/** 同じ IP が 1 つのルームで 1 分に Google ログインを完了 (callback) できる回数。開始と同じ数で、別に数える。 */
+export const SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE = 300;
 
 /** ホストアプリが受け取り確認 (ack) をするまでルームに預かるコメントの最大件数。超えたら古い順に捨てる。 */
 export const MAX_QUEUED_COMMENTS = 2000;

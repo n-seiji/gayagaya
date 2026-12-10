@@ -9,6 +9,8 @@ export default defineConfig({
       miniflare: {
         bindings: {
           SESSION_SECRET: "test-session-secret-for-worker-tests-only-0123456789",
+          GOOGLE_CLIENT_ID: "test-client-id.apps.googleusercontent.com",
+          GOOGLE_CLIENT_SECRET: "test-client-secret",
         },
       },
     }),

@@ -1,10 +1,13 @@
 import {
   ROOM_CREATION_LIMIT_MESSAGE,
   createCommentRequestSchema,
+  createRoomRequestSchema,
   createReactionRequestSchema,
   joinRequestSchema,
   roomIdSchema,
+  type CreateRoomRequest,
   type MeResponse,
+  type MeSignedOutResponse,
   type RoomCreated,
   type RoomInfo,
   type SessionUser,
@@ -19,6 +22,12 @@ import {
   rejectForeignOriginIfPresent,
   roomNotFound,
 } from "./http";
+import {
+  GOOGLE_UNAVAILABLE_MESSAGE,
+  SIGN_IN_REQUIRED_MESSAGE,
+  googleCredentials,
+} from "./googleConfig";
+import { clearVerifiedCookie, hasVerifiedCookie } from "./googleFlow";
 import { clearSessionCookie, createSessionCookie, getSession, type Session } from "./session";
 import { randomBase64Url, sha256Hex } from "./tokens";
 
@@ -31,6 +40,7 @@ const IP_JOIN_LIMITED_MESSAGE = "Too many people joined from this network. Wait 
 
 type RoomStub = DurableObjectStub<import("./room").Room>;
 type LimiterStub = DurableObjectStub<import("./limiter").Limiter>;
+type RoomInfoResult = import("./room").RoomInfoResult;
 
 export const roomStub = (env: Env, roomId: string): RoomStub => env.ROOM.getByName(roomId);
 
@@ -38,10 +48,7 @@ export const roomStub = (env: Env, roomId: string): RoomStub => env.ROOM.getByNa
 export const isRoomId = (value: string): boolean => v.is(roomIdSchema, value);
 
 /** 存在して期限内のルームなら、その期限を返す。無ければ 404 の Response。 */
-export const requireRoom = async (
-  env: Env,
-  roomId: string,
-): Promise<Readonly<{ expiresAt: number }> | Response> =>
+export const requireRoom = async (env: Env, roomId: string): Promise<RoomInfoResult | Response> =>
   (await roomStub(env, roomId).getInfo()) ?? roomNotFound();
 
 /** セッションを確かめる。無ければ、ルームが無いなら 404、あるなら 401 の Response。 */
@@ -60,14 +67,21 @@ const authenticate = async (
 export const createRoom = async (request: Request, env: Env): Promise<Response> => {
   const foreign = rejectForeignOriginIfPresent(request);
   if (foreign) return foreign;
+  // 本文は省略できる (古いホストアプリは送らない)。断る本文は、作成の枠を取る前に断る。
+  const parsed = await parseJsonBody(request, createRoomRequestSchema, {});
+  if (!parsed.ok) return parsed.response;
+  if (parsed.value.access === "google" && googleCredentials(env) === null) {
+    return errorResponse(400, GOOGLE_UNAVAILABLE_MESSAGE);
+  }
+  const options = parsed.value;
   const ipKey = await clientIpKey(request, env.SESSION_SECRET);
   // 鍵が無いのは localhost への要求 (ローカルの開発) だけ。IP の上限は掛けずに作る。
-  if (ipKey === null) return createRoomRecord(request, env);
+  if (ipKey === null) return createRoomRecord(request, env, options);
   const limiter = env.LIMITER.getByName(ipKey);
   const slot = await limiter.acquireRoomCreation();
   if (!slot.ok) return errorResponse(429, ROOM_CREATION_LIMIT_MESSAGE);
   try {
-    return await createRoomRecord(request, env);
+    return await createRoomRecord(request, env, options);
   } catch (error) {
     await releaseCreationSlot(limiter, slot.at);
     throw error;
@@ -83,10 +97,14 @@ const releaseCreationSlot = async (limiter: LimiterStub, at: number): Promise<vo
   }
 };
 
-const createRoomRecord = async (request: Request, env: Env): Promise<Response> => {
+const createRoomRecord = async (
+  request: Request,
+  env: Env,
+  options: CreateRoomRequest,
+): Promise<Response> => {
   const roomId = randomBase64Url(ROOM_ID_BYTES);
   const hostKey = randomBase64Url(HOST_KEY_BYTES);
-  const expiresAt = await roomStub(env, roomId).create(await sha256Hex(hostKey));
+  const expiresAt = await roomStub(env, roomId).create(await sha256Hex(hostKey), options);
   const body: RoomCreated = {
     roomId,
     hostKey,
@@ -102,7 +120,7 @@ const createRoomRecord = async (request: Request, env: Env): Promise<Response> =
 export const getRoomInfo = async (env: Env, roomId: string): Promise<Response> => {
   const room = await requireRoom(env, roomId);
   if (room instanceof Response) return room;
-  const body: RoomInfo = { roomId, expiresAt: room.expiresAt };
+  const body: RoomInfo = { roomId, expiresAt: room.expiresAt, access: room.access };
   return jsonResponse(body);
 };
 
@@ -116,6 +134,11 @@ export const joinRoom = async (request: Request, env: Env, roomId: string): Prom
       ? roomNotFound()
       : errorResponse(429, IP_JOIN_LIMITED_MESSAGE);
   }
+  // Google のルームは、ログイン済みの印が無ければ入れない。ニックネームの検証より先に断る。
+  const verified = admitted.access === "google";
+  if (verified && !(await hasVerifiedCookie(request, roomId, env.SESSION_SECRET))) {
+    return errorResponse(403, SIGN_IN_REQUIRED_MESSAGE);
+  }
   const parsed = await parseJsonBody(request, joinRequestSchema);
   if (!parsed.ok) return parsed.response;
 
@@ -128,6 +151,8 @@ export const joinRoom = async (request: Request, env: Env, roomId: string): Prom
   const body: MeResponse = { user, expiresAt: admitted.expiresAt };
   const response = jsonResponse(body);
   response.headers.append("Set-Cookie", cookie);
+  // ログイン済みの印は 1 回の参加で使い切る。同じ cookie でニックネームを何度も作り直させない。
+  if (verified) response.headers.append("Set-Cookie", clearVerifiedCookie(roomId));
   return response;
 };
 
@@ -135,7 +160,13 @@ export const getMe = async (request: Request, env: Env, roomId: string): Promise
   const room = await requireRoom(env, roomId);
   if (room instanceof Response) return room;
   const session = await getSession(request, roomId, env.SESSION_SECRET);
-  if (!session) return errorResponse(401, "Join the room first.");
+  if (!session) {
+    // ページは、Google でログイン済みなら (あとはニックネームだけ) 参加画面にそのまま進む。
+    const verified =
+      room.access === "google" && (await hasVerifiedCookie(request, roomId, env.SESSION_SECRET));
+    const body: MeSignedOutResponse = { error: "Join the room first.", verified };
+    return jsonResponse(body, 401);
+  }
   const body: MeResponse = { user: session.user, expiresAt: room.expiresAt };
   return jsonResponse(body);
 };
