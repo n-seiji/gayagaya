@@ -27,6 +27,7 @@ export const LEAVE_LABEL = "Leave";
 export const FORM_TITLE = "Send a comment";
 export const SUBMIT_LABEL = "Send";
 export const SENT_LABEL = "Sent";
+export const NUDGE_LABEL = "Tap to send";
 export const SUPERCHAT_GROUP_LABEL = "ｶﾞﾔ";
 export const SUPERCHAT_NONE_LABEL = "None";
 export const COMMENT_PLACEHOLDER = "Type a comment";

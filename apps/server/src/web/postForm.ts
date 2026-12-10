@@ -9,6 +9,7 @@ import { postComment } from "./api";
 import { chipGroup } from "./chips";
 import { appendAll, element } from "./dom";
 import { flyOff } from "./flyOff";
+import { createNudge } from "./firstPost";
 import { reveal, shake } from "./motion";
 import { createFlowPreview } from "./preview";
 import type { FlowSettings } from "./settings";
@@ -16,6 +17,7 @@ import {
   COMMENT_ARIA_LABEL,
   COMMENT_PLACEHOLDER,
   FORM_TITLE,
+  NUDGE_LABEL,
   SENT_LABEL,
   SUBMIT_LABEL,
   SUPERCHAT_GROUP_LABEL,
@@ -80,21 +82,30 @@ const createComposer = (onInput: () => void) => {
     if (color) box.style.setProperty("--superchat-color", color);
     else box.style.removeProperty("--superchat-color");
   };
-  const clear = (): void => {
-    input.value = "";
+  const setText = (text: string): void => {
+    input.value = text;
     refresh();
   };
-  return { element: box, input, remaining, setSuperchatColor, clear };
+  return { element: box, input, remaining, setSuperchatColor, setText };
 };
 
 /** 本文が空白だけ、または上限を超えているときは送れない。 */
 const isSendable = (body: string, remaining: number): boolean =>
   body.trim().length > 0 && remaining >= 0;
 
-/** 送信ボタンと、送れたときに「Sent」へ一瞬変える動き。 */
+/** 送信ボタンと、送れたときに「Sent」へ一瞬変える動き。最初の 1 通だけ、押す先を示す輪とラベルを添える。 */
 const createSubmitButton = () => {
+  const row = element("div", "submit-row");
   const button = element("button", "submit-button", SUBMIT_LABEL);
   button.type = "submit";
+  const nudgeLabel = element("span", "submit-nudge", NUDGE_LABEL);
+  // ボタンの名前は「Send」で足りる。ラベルは見た目だけの案内。
+  nudgeLabel.setAttribute("aria-hidden", "true");
+  appendAll(row, button, nudgeLabel);
+  const setNudge = (active: boolean): void => {
+    button.classList.toggle("is-nudged", active);
+    nudgeLabel.hidden = !active;
+  };
   let sentTimer: number | undefined;
   const flashSent = (): void => {
     window.clearTimeout(sentTimer);
@@ -105,7 +116,7 @@ const createSubmitButton = () => {
       button.textContent = SUBMIT_LABEL;
     }, SENT_LABEL_MS);
   };
-  return { element: button, flashSent };
+  return { element: row, button, flashSent, setNudge };
 };
 
 const createErrorLine = () => {
@@ -119,7 +130,11 @@ const createErrorLine = () => {
 };
 
 /** 投稿のカード (設計書 7)。見出し、本文、スパチャ、プレビュー、エラー、送信ボタンをまとめる。 */
-export const createPostForm = (roomId: string, initialFlow: FlowSettings): PostForm => {
+export const createPostForm = (
+  roomId: string,
+  initialFlow: FlowSettings,
+  firstLine: string,
+): PostForm => {
   let flow = initialFlow;
   let busy = false;
 
@@ -140,15 +155,20 @@ export const createPostForm = (roomId: string, initialFlow: FlowSettings): PostF
   });
   const error = createErrorLine();
   const submitButton = createSubmitButton();
+  // 最初の 1 通だけ。入力欄を触る、フォーカスする、送ろうとすると消え、送れなくても戻さない。
+  const nudge = createNudge(submitButton.setNudge);
+  submitButton.setNudge(true);
+  composer.setText(firstLine);
+  preview.setText(firstLine);
 
   const canSend = (): boolean => !busy && isSendable(composer.input.value, composer.remaining());
   function refreshSubmit(): void {
-    submitButton.element.disabled = !canSend();
+    submitButton.button.disabled = !canSend();
   }
   refreshSubmit();
 
   const resetAfterSend = (): void => {
-    composer.clear();
+    composer.setText("");
     preview.setText("");
     superchat.set(undefined);
     composer.setSuperchatColor(undefined);
@@ -157,6 +177,7 @@ export const createPostForm = (roomId: string, initialFlow: FlowSettings): PostF
 
   const submit = async (): Promise<void> => {
     if (!canSend()) return;
+    nudge.dismiss();
     const amount = superchat.get();
     const sent = {
       text: composer.input.value,
@@ -190,6 +211,8 @@ export const createPostForm = (roomId: string, initialFlow: FlowSettings): PostF
     event.preventDefault();
     void submit();
   });
+  composer.input.addEventListener("input", nudge.dismiss);
+  composer.input.addEventListener("focus", nudge.dismiss);
   composer.input.addEventListener("keydown", (event) => {
     if (event.isComposing || event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();

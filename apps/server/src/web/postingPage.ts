@@ -1,6 +1,7 @@
 import type { SessionUser } from "@gayagaya/shared";
 import { leave } from "./api";
 import { appendAll, element } from "./dom";
+import { pickFirstLine } from "./firstPost";
 import { createPostForm } from "./postForm";
 import { createReactionBar } from "./reactions";
 import { createSettingsCard } from "./settingsCard";
@@ -21,7 +22,7 @@ const createTopBar = (user: SessionUser, onLeave: () => void): HTMLElement => {
 /** 参加済みの画面。上から、上部のバー、設定、投稿、リアクションのバーを置く (設計書 7)。 */
 export const renderPosting = (root: HTMLElement, roomId: string, user: SessionUser): void => {
   const flow = loadFlowSettings();
-  const form = createPostForm(roomId, flow);
+  const form = createPostForm(roomId, flow, pickFirstLine(Math.random));
   const reactions = createReactionBar(roomId);
   const settings = createSettingsCard(flow, form.setFlow);
 
