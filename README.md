@@ -114,6 +114,7 @@ The option shows up in the app only when the server has Google credentials. With
    GOOGLE_CLIENT_SECRET=<client secret>
    ```
 
+   Set them only through `.prod.vars`, and keep them there on every deploy: a deploy whose `.prod.vars` lacks them turns Google sign-in off, because `wrangler.jsonc` declares both as empty vars.
 4. In the app, tick **Require Google sign-in** before **Create room**, and optionally list the allowed domains, comma separated.
 
 A participant signs in with Google, then picks a nickname as usual. The server checks the Google account's verified email domain and then throws the email address away.

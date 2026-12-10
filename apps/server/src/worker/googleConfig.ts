@@ -27,8 +27,6 @@ export const PKCE_VERIFIER_BYTES = 48;
 
 export const GOOGLE_UNAVAILABLE_MESSAGE =
   "Google sign-in isn't set up on this server. Ask whoever runs it to add the Google credentials.";
-export const SIGN_IN_EXPIRED_MESSAGE =
-  "This sign-in expired. Open the room link again and sign in again.";
 export const SIGN_IN_REQUIRED_MESSAGE =
   "Sign in with Google first. If you already did, it may have expired: reload this page.";
 

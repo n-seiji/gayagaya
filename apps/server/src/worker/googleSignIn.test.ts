@@ -26,7 +26,16 @@ import {
   tokenResponseWith,
   type IdTokenOptions,
 } from "./google-test-helpers";
-import { IP_HEADER, ORIGIN, createRoom, joinRequest, postJson, randomIp } from "./test-helpers";
+import {
+  IP_HEADER,
+  ORIGIN,
+  createRoom,
+  joinRequest,
+  postComment,
+  postJson,
+  randomIp,
+  type Joined,
+} from "./test-helpers";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -75,6 +84,17 @@ describe("GET /api/rooms/<id>/auth/google (開始)", () => {
     expect(header).toContain("Path=/");
     expect(header).toContain("Max-Age=600");
     expect(header).not.toContain("Domain");
+  });
+
+  it("redirect_uri は、要求の URL のオリジンから作る (デプロイ先のホスト名を決め打ちしない)", async () => {
+    const roomId = await createGoogleRoom();
+    const origin = "https://gayagaya.example.workers.dev";
+    const res = await SELF.fetch(`${origin}${startPath(roomId)}`, {
+      redirect: "manual",
+      headers: { [IP_HEADER]: randomIp() },
+    });
+    const redirectUri = new URL(res.headers.get("Location") ?? "").searchParams.get("redirect_uri");
+    expect(redirectUri).toBe(`${origin}/api/auth/google/callback`);
   });
 
   it("開始のたびに違う state と verifier を使う", async () => {
@@ -299,14 +319,15 @@ describe("GET /api/auth/google/callback (完了)", () => {
     expect(res.headers.get("Location")).toBe(`/r/${roomId}?error=failed`);
   });
 
-  it("state の cookie が無い、壊れている、別の用途の署名なら 400 (戻す先が分からない)", async () => {
+  it("state の cookie が無い、壊れている、別の用途の署名なら、トップページへ error=expired で戻す (戻す先のルームが分からない)", async () => {
     const room = await createRoom();
     const joined = await joinRequest(room.roomId, "たろう", randomIp());
     const sessionCookie = cookieNamed(joined, "gayagaya") ?? "";
     const asState = sessionCookie.replace(/^[^=]+/, "__Host-gayagaya-gauth");
     for (const cookie of ["", "__Host-gayagaya-gauth=garbage", asState]) {
       const res = await callbackWith({ code: "c", state: "s" }, cookie);
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("Location")).toBe("/?error=expired");
     }
   });
 
@@ -432,6 +453,27 @@ describe("GET /api/rooms/<id>/me (Google のルーム)", () => {
     const res = await meWith(roomId, verifiedCookie ?? "");
     expect(res.status).toBe(401);
     expect(await res.json()).toMatchObject({ verified: true });
+  });
+
+  it("確認済みの cookie や state の cookie を、参加者の session の cookie として出しても 401 (用途の取り違え)", async () => {
+    const roomId = await createGoogleRoom();
+    const { verifiedCookie } = await signInWith(roomId);
+    const { stateCookie } = await startSignIn(roomId);
+    for (const cookie of [verifiedCookie ?? "", stateCookie]) {
+      const asSession = cookie.replace(/^[^=]+/, `__Host-gayagaya-${roomId}`);
+      expect((await meWith(roomId, asSession)).status).toBe(401);
+    }
+  });
+
+  it("確認済みの cookie や state の cookie を、参加者の session の cookie として出しても投稿できない", async () => {
+    const roomId = await createGoogleRoom();
+    const { verifiedCookie } = await signInWith(roomId);
+    const { stateCookie } = await startSignIn(roomId);
+    for (const cookie of [verifiedCookie ?? "", stateCookie]) {
+      const asSession = cookie.replace(/^[^=]+/, `__Host-gayagaya-${roomId}`);
+      const res = await postComment({ roomId, cookie: asSession, ip: randomIp() } as Joined);
+      expect(res.status).toBe(401);
+    }
   });
 
   it("ニックネームのルームでは、確認済みの cookie があっても verified: false", async () => {

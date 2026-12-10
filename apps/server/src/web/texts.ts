@@ -20,6 +20,7 @@ export const SIGN_IN_ERROR_TEXTS: Readonly<Record<GoogleSignInError, string>> = 
   unverified: "That Google account's email isn't verified. Try a different account.",
   limited: "Too many sign-ins from this network. Wait a minute, then try again.",
   failed: "Couldn't sign you in. Try again.",
+  expired: "That sign-in expired. Open the room link again.",
 };
 
 export const LEAVE_LABEL = "Leave";

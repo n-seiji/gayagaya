@@ -85,6 +85,7 @@ export const createVerifiedCookie = async (
     maxAgeSeconds,
   );
 
+/** ブラウザに cookie を捨てさせるだけ。署名は期限まで有効なので、捨てないクライアントは使い続けられる (使い切りにはならない)。 */
 export const clearVerifiedCookie = (roomId: string): string =>
   clearCookie(verifiedCookieName(roomId));
 

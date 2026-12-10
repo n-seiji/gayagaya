@@ -151,7 +151,7 @@ export const joinRoom = async (request: Request, env: Env, roomId: string): Prom
   const body: MeResponse = { user, expiresAt: admitted.expiresAt };
   const response = jsonResponse(body);
   response.headers.append("Set-Cookie", cookie);
-  // ログイン済みの印は 1 回の参加で使い切る。同じ cookie でニックネームを何度も作り直させない。
+  // 参加したら確認済みの cookie を消させる。ただし使い切りではない: サーバーは記録を持たないので、cookie を捨てないクライアントは 10 分のあいだ何度でも参加できる (許容する。docs/design.md 5.4)。
   if (verified) response.headers.append("Set-Cookie", clearVerifiedCookie(roomId));
   return response;
 };

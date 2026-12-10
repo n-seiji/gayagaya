@@ -1,12 +1,11 @@
 import type { GoogleSignInError, ServerConfig } from "@gayagaya/shared";
 import { clientIpKey } from "./clientIp";
-import { errorResponse, jsonResponse } from "./http";
+import { jsonResponse } from "./http";
 import { authenticateWithGoogle, buildAuthorizeUrl, type GoogleVerdict } from "./googleClient";
 import {
   GOOGLE_CALLBACK_PATH,
   PKCE_VERIFIER_BYTES,
   SIGN_IN_COOKIE_TTL_SECONDS,
-  SIGN_IN_EXPIRED_MESSAGE,
   STATE_BYTES,
   googleCredentials,
 } from "./googleConfig";
@@ -87,9 +86,7 @@ export const completeGoogleSignIn = async (request: Request, env: Env): Promise<
   const flow = await readSignInFlow(request, env.SESSION_SECRET);
   // state の cookie が無いと、どのルームへ戻すかが分からない。
   if (!flow || !isRoomId(flow.roomId)) {
-    const response = errorResponse(400, SIGN_IN_EXPIRED_MESSAGE);
-    response.headers.append("Set-Cookie", clearStateCookie());
-    return response;
+    return redirectResponse("/?error=expired", [clearStateCookie()]);
   }
   const { roomId } = flow;
   const back = (error?: GoogleSignInError, extraCookies: readonly string[] = []): Response =>

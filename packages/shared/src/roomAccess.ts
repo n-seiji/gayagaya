@@ -8,13 +8,17 @@ export const DEFAULT_ROOM_ACCESS: RoomAccess = "nickname";
 
 export const roomAccessSchema = v.picklist(ROOM_ACCESS_MODES, "Pick a valid access mode.");
 
-/** Google ログインが終わったあと、`/r/<ルーム ID>?error=<コード>` で投稿ページに伝える失敗の種類。 */
+/**
+ * Google ログインが終わったあと、`/r/<ルーム ID>?error=<コード>` で投稿ページに伝える失敗の種類。
+ * `expired` だけは、戻す先のルームが分からないので、トップページ (`/?error=expired`) に付く。
+ */
 export const GOOGLE_SIGN_IN_ERRORS = [
   "denied",
   "domain",
   "unverified",
   "limited",
   "failed",
+  "expired",
 ] as const;
 export type GoogleSignInError = (typeof GOOGLE_SIGN_IN_ERRORS)[number];
 
