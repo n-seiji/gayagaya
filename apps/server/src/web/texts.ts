@@ -1,4 +1,4 @@
-import { ROOM_NOT_FOUND_MESSAGE } from "@gayagaya/shared";
+import { ROOM_NOT_FOUND_MESSAGE, type GoogleSignInError } from "@gayagaya/shared";
 
 // 参加者のページに出る文言。画面ごとの文字列はここに集める (向きの読み上げ名は directions.ts、速度の名前は shared)。
 export const TAGLINE = "Probably, definitely gets loud.";
@@ -10,6 +10,17 @@ export const LANDING_NOTE =
 
 export const NICKNAME_LABEL = "Nickname";
 export const JOIN_LABEL = "Join";
+
+export const SIGN_IN_LABEL = "Sign in with Google";
+export const SIGN_IN_NOTE =
+  "This room is only for people signed in with Google. We don't keep your email address.";
+export const SIGN_IN_ERROR_TEXTS: Readonly<Record<GoogleSignInError, string>> = {
+  denied: "Sign-in was cancelled. Try again when you're ready.",
+  domain: "This room is only open to certain email domains. Try a different Google account.",
+  unverified: "That Google account's email isn't verified. Try a different account.",
+  limited: "Too many sign-ins from this network. Wait a minute, then try again.",
+  failed: "Couldn't sign you in. Try again.",
+};
 
 export const LEAVE_LABEL = "Leave";
 

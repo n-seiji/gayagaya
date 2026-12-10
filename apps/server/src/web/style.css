@@ -166,6 +166,7 @@ a {
   font-weight: 700;
   border: 0;
   cursor: pointer;
+  text-decoration: none;
   transition: transform 0.12s ease;
 }
 

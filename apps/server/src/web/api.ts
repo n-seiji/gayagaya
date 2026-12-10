@@ -1,6 +1,7 @@
 import {
   apiErrorResponseSchema,
   meResponseSchema,
+  meSignedOutSchema,
   roomInfoSchema,
   type Direction,
   type FlowSpeed,
@@ -18,7 +19,7 @@ export type ApiResult<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: fals
 export type FetchResult<T> =
   | Readonly<{ status: "found"; data: T }>
   | Readonly<{ status: "not-found" }>
-  | Readonly<{ status: "signed-out" }>
+  | Readonly<{ status: "signed-out"; verified: boolean }>
   | Readonly<{ status: "error"; message: string }>;
 
 export type CommentPayload = Readonly<{
@@ -58,6 +59,9 @@ const errorMessageFrom = async (response: Response): Promise<string> => {
 const roomUrl = (roomId: string, suffix = ""): string =>
   `/api/rooms/${encodeURIComponent(roomId)}${suffix}`;
 
+/** Google ログインを始める URL。ページはここへ移るだけで、通信はしない。 */
+export const googleSignInUrl = (roomId: string): string => roomUrl(roomId, "/auth/google");
+
 const postJson = (url: string, body: unknown): Promise<Response> =>
   fetch(url, {
     method: "POST",
@@ -70,6 +74,14 @@ const failure = (error: unknown): Readonly<{ ok: false; error: string }> => {
   return { ok: false, error: GENERIC_ERROR };
 };
 
+/** 401 の本文から、Google ログイン済みか (あとはニックネームだけか) を読む。読めなければ未ログイン。 */
+const signedOut = async (
+  response: Response,
+): Promise<Extract<FetchResult<never>, { status: "signed-out" }>> => {
+  const body = v.safeParse(meSignedOutSchema, await readJson(response));
+  return { status: "signed-out", verified: body.success && body.output.verified };
+};
+
 /** 取得系の共通処理。ステータスで状態を分け、成功した応答はスキーマで検証する。 */
 const fetchChecked = async <T extends v.GenericSchema>(
   url: string,
@@ -78,7 +90,7 @@ const fetchChecked = async <T extends v.GenericSchema>(
   try {
     const response = await fetch(url);
     if (response.status === 404) return { status: "not-found" };
-    if (response.status === 401) return { status: "signed-out" };
+    if (response.status === 401) return await signedOut(response);
     if (!response.ok) return { status: "error", message: await errorMessageFrom(response) };
     const data = parseBoundary(schema, await readJson(response));
     return data ? { status: "found", data } : { status: "error", message: GENERIC_ERROR };
