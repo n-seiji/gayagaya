@@ -13,7 +13,7 @@ Probably, definitely gets loud.
 ## 仕組み
 
 - **ルーム。** デスクトップアプリがサーバーにルームを作らせます。ルームは 24 時間で終わり、サーバーのデータはそこで全部消えます。
-  アカウントは無く、参加者はニックネームを入れるだけです。
+  アカウントは無く、参加者はニックネームを入れるだけです。ルームごとに、先に Google ログインを必須にもできます (下の節)。
 - **中継と受け取り確認とローカルのファイル。** コメントは参加者のスマホからサーバーを通ってホストのアプリに届きます。
   アプリは Mac のファイルに書いてから「受け取った」とサーバーに返し、サーバーはその分を消します。
   アプリが繋がっていないあいだは、サーバーが 2,000 件まで預かります。
@@ -55,7 +55,7 @@ pnpm install
 cp apps/server/.dev.vars.example apps/server/.dev.vars
 ```
 
-`apps/server/.dev.vars` の `SESSION_SECRET` に、`openssl rand -base64 32` で作ったランダムな値を入れます。secret はこの 1 つだけで、ファイルは gitignore 済みです。
+`apps/server/.dev.vars` の `SESSION_SECRET` に、`openssl rand -base64 32` で作ったランダムな値を入れます。必須の secret はこの 1 つだけで、ファイルは gitignore 済みです。
 
 サーバーを <http://localhost:5180> で起動します。
 
@@ -81,7 +81,7 @@ Cloudflare のアカウントが要ります。設計は Workers Free プラン�
 ```sh
 cd apps/server
 pnpm exec wrangler login
-cp .dev.vars.example .prod.vars   # SESSION_SECRET を新しいランダムな値にする。secret はこの 1 つだけ
+cp .dev.vars.example .prod.vars   # SESSION_SECRET を新しいランダムな値にする。必須の secret はこの 1 つだけ
 pnpm run deploy
 ```
 
@@ -98,6 +98,29 @@ zip は `apps/desktop/out/make/zip/darwin/arm64/` にできます。
 
 確かめていないこと: 実際の Cloudflare へのデプロイ、スマホで QR コードを読んで参加すること。
 
+## 任意: ルームごとの Google ログイン
+
+ホストは、ルームに Google ログインを必須にできます。メールのドメインの許可リストも付けられます (例: 1 つの組織の中だけで使う)。
+この選択肢は、サーバーに Google の資格情報があるときだけアプリに出ます。無ければ何も変わりません。
+
+1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) で、種類が **ウェブ アプリケーション** の OAuth クライアント ID を作ります。
+2. 承認済みのリダイレクト URI に `<サーバーのオリジン>/api/auth/google/callback` を入れます。例: `https://gayagaya.<サブドメイン>.workers.dev/api/auth/google/callback`。
+   ローカルの開発では `http://localhost:5180/api/auth/google/callback` です。
+3. クライアント ID と secret を `apps/server/.prod.vars` (ローカルは `.dev.vars`) に入れて、もう一度デプロイします。
+
+   ```
+   GOOGLE_CLIENT_ID=<クライアント ID>
+   GOOGLE_CLIENT_SECRET=<クライアント secret>
+   ```
+
+4. アプリで「Create room」の前に **Require Google sign-in** をチェックし、必要なら許可するドメインをカンマ区切りで入れます。
+
+参加者は Google でログインしてから、いつもどおりニックネームを決めます。サーバーは Google アカウントの検証済みのメールのドメインを確かめ、そのあとでメールアドレスを捨てます。
+アドレスも Google のアカウント ID も保存せず、ニックネームはアカウントと結びつきません。
+ログインで求める scope は `openid email` だけです。
+
+確かめていないこと: 本物の Google の資格情報でのログイン (流れは、Google の通信を偽物にしたテストで確かめています)。
+
 ## リポジトリの構成
 
 - `packages/shared`: サーバーとアプリで共有する型、検証スキーマ、定数
@@ -109,5 +132,4 @@ zip は `apps/desktop/out/make/zip/darwin/arm64/` にできます。
 ## 現状
 
 リリース前です。macOS のみ。アプリは署名・公証していないので、使う Mac でビルドします。
-予定: ルームごとの任意の Google ログイン (ドメインの許可リスト付き)。
 容量: 見るべきは無料枠の 1 日の上限です。100 人が 10 秒に 1 件ずつ投稿すると、1 日 10 万行の書き込みを約 80 分で使い切ります。ネットワークごとの上限は、この枠を守りません (詳しくは設計書)。

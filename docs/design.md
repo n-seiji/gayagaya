@@ -69,15 +69,11 @@ Durable Object のインスタンスはルームごとに 1 つ (`env.ROOM.getBy
 - ウェブからのルーム作成 (ルームはアプリからだけ作る。→ 11 の 6)
 - ルームの期限の延長や変更。ルームを期限より前にサーバーから消すこと (アプリの「End room」は、アプリがルームを手放すだけ。→ 8.3)
 - サーバーがコメントを期限まで持ち続けること (→ 11 の 8)
-- ログイン、メールアドレスや参加者の一覧のサーバーでの保存 (→ 5.1)。ニックネームの重複の禁止や、なりすましの対策
+- メールアドレスや参加者の一覧のサーバーでの保存 (→ 5.1、5.4)。ニックネームの重複の禁止や、なりすましの対策
 - 表示するディスプレイの選択 (プライマリディスプレイ固定)
 - 投稿ページでのコメント一覧表示 (一覧はアプリだけで見る)
 - NG ワード、通報、BAN
 - Windows / Linux 対応、アプリの署名・公証・自動更新
-
-次の 1 つは、入れると決めたがまだ作っていない (→ 10.2)。
-
-- ルームごとの任意の「Google ログイン必須」と、メールのドメインの許可リスト
 
 ## 2.5 無料で運用する
 
@@ -165,19 +161,25 @@ apps/server/              conf-board と同じ形
   vitest.config.ts
   index.html              投稿ページ
   public/favicon.svg      投稿ページの favicon (`index.html` から `/favicon.svg` で読む)
-  .dev.vars.example       ローカルの secret の雛形 (SESSION_SECRET だけ)
+  .dev.vars.example       ローカルの secret の雛形 (SESSION_SECRET と、任意の Google の資格情報)
   worker-configuration.d.ts  `pnpm run types` が作る Env の型 (整形の対象外)
   src/worker/index.ts     ルーティング (パスとメソッドの表)
   src/worker/roomRoutes.ts  ルームの作成・情報・参加・me・退出・コメント・リアクションの処理
   src/worker/hostRoutes.ts  ホストのチケットの発行と、WebSocket の中継
+  src/worker/googleRoutes.ts  `GET /api/config`、Google ログインの開始と完了 (→ 5.4)
+  src/worker/googleClient.ts  認可 URL の組み立て、コードの交換、ID トークンの検証。メールは検証の中だけで使う
+  src/worker/googleFlow.ts  state の cookie と「確認済み」の cookie の発行・検証
+  src/worker/googleConfig.ts  Google ログインの URL・cookie 名・用途 (`aud`) などの定数、資格情報の読み取り
+  src/worker/emailDomain.ts  許可ドメインとメールのドメインの完全一致の判定
   src/worker/http.ts      応答の組み立て、Origin の確認、本文の検証 (サイズ上限つき)
   src/worker/session.ts   参加者の cookie の発行と検証
+  src/worker/cookies.ts   `__Host-` の cookie の読み書きの共通部分
   src/worker/host-auth.ts ホストの Bearer の取り出しと、WebSocket 用チケットの発行・検証 (→ 5.3)
   src/worker/tokens.ts    乱数、SHA-256、HMAC-SHA-256、定数時間の比較
   src/worker/clientIp.ts  呼び出し元の IP から、上限の記録に使う鍵 (HMAC) を作る (→ 4.6)
   src/worker/limiter.ts   IP ごとの Durable Object `Limiter`。ルームの作成時刻を持つ (→ 4.6)
   src/worker/room.ts      Durable Object `Room`
-  src/worker/roomConfig.ts  Durable Object に置く設定の型と、期限の計算
+  src/worker/roomConfig.ts  Durable Object に置く設定の型 (参加方法、許可ドメインを含む)と、期限の計算
   src/worker/commentQueue.ts  ack 前のコメントの待ち行列 (SQLite)
   src/worker/rateLimit.ts 同じ参加者の投稿間隔の制限と、IP ごとの窓の制限 (メモリだけ)
   src/worker/test-helpers.ts / test-env.d.ts  Worker のテスト用の道具
@@ -186,6 +188,7 @@ apps/server/              conf-board と同じ形
     landing.ts            ルーム以外のパスの案内の画面
     roomFlow.ts           ルームの確認、参加の有無で参加画面と投稿ページを切り替える
     join.ts               ニックネームを入れて参加する画面
+    signIn.ts / signInError.ts  Google ログイン必須のルームの、ログイン前の画面と、戻ったときの `?error=` の読み取り
     message.ts            行き止まりの画面 (ルームが無い、読み込めない)
     postingPage.ts        参加済みの画面の組み立て (上部のバー、設定、投稿、リアクション)
     texts.ts              共通の文言
@@ -367,6 +370,7 @@ CREATE TABLE comments (
 | コメントの IP ごとの上限 | 同じ IP は 1 つのルームで 10 秒に 150 件まで (`COMMENTS_PER_IP_PER_10S`)。超えたら 429「Too many posts from this network. Wait a few seconds.」 |
 | リアクションの IP ごとの上限 | 同じ IP は 1 つのルームで 10 秒に 1500 リクエストまで (`REACTION_REQUESTS_PER_IP_PER_10S`)。超えたら 429 (コメントと同じ文) |
 | 参加の IP ごとの上限 | 同じ IP は 1 つのルームに 1 分に 300 回まで (`JOINS_PER_IP_PER_MINUTE`)。超えたら 429「Too many people joined from this network. Wait a minute.」 |
+| Google ログインの IP ごとの上限 | 同じ IP は 1 つのルームに、開始 (`SIGN_IN_STARTS_PER_IP_PER_MINUTE`) と完了 (`SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE`) をそれぞれ 1 分に 300 回まで。参加とは別の予算。超えたら、投稿ページへ `?error=limited` で戻す (→ 5.4) |
 | ルームの作成 | 同じ IP は 24 時間に 3 つまで (`ROOM_CREATIONS_PER_IP`、`ROOM_CREATION_WINDOW_MS`)。超えたら 429「You can create up to 3 rooms per 24 hours.」。ブラウザの別オリジンからは 403 (→ 6.1) |
 | ルームの寿命 | 作成から 24 時間。参加者の cookie の期限も同じ時刻 |
 | 預かるコメント | ack 前のものを 2,000 件まで。超えたら古い順に捨てる。`snapshot` はこの全部 |
@@ -476,7 +480,7 @@ IP は保存も、ログへの出力も、応答への出力もしない。`HMAC
 採らなかった案:
 
 - Google ログインを必須にする: 前の版 (コミット 5677fe3 まで) の方式。クラウドに置くデータを減らす目的で、いったんやめた。
-  ルームごとの任意の参加方法として戻す予定 (→ 10.2)
+  ルームごとの任意の参加方法として戻した (→ 5.4)
 - メールアドレスを保存する (マスクして保存することも含む): ホストが参加者を見分けるにはニックネームで足りる。
   保存したアドレスは、持つだけでリスクになる。人数の少ないドメインでは、マスクしてもその人だと分かる
 - ユーザーをテーブルに持ち続ける: スパチャの合計はアプリが手元のコメントから数えれば足り、持てば消す責任が増えるだけになる
@@ -521,9 +525,42 @@ conf-board と違い、WebSocket を公開しない。コメントに参加者�
 - 全ルーム共通の `HOST_TOKEN` (前の版の方式): ルームごとに鍵を分ければ、1 つの鍵が漏れても他のルームに及ばない。また、アプリに入力欄も要らない
 - ウェブにルームを作る画面を置く: ホストはどのみちアプリが要る。アプリから作れば、鍵を画面に出すことも、貼り付けてもらうことも要らない
 
-### 5.4 これから入れる認証
+### 5.4 Google ログイン必須のルーム (任意)
 
-「Google ログイン必須」のルームは、まだ実装していない。→ 10.2。
+ホストがルームの作成時に選ぶ、任意の参加方法。ニックネームだけで入る今のルーム (`access: "nickname"`、既定) の動きは変えない。
+Google ログインは、デプロイした人が `GOOGLE_CLIENT_ID` と `GOOGLE_CLIENT_SECRET` の両方を設定したときだけ使える。
+どちらかが無い、または空なら使えず、`GET /api/config` は `{ googleSignIn: false }` を返し、`access: "google"` のルームの作成は 400 で断る。
+secret は応答にも、ログにも出さない。
+
+- 作成: `POST /api/rooms` に `{ access?: "nickname" | "google", allowedDomains?: string[] }` を送る (本文は省略できる)。
+  `allowedDomains` は google のときだけ。小文字にして重複を取り除き、ホスト名として検証する (ドットで区切った 2 つ以上のラベル、`@` や `*` は不可)。10 件まで、空でもよい (空ならどの Google アカウントでもよい)。
+  検証と資格情報の確認は、作成の枠を取る前に行い、断った作成は 1 日 3 つの枠を使わない。Durable Object の設定 (`RoomConfig`) に `access` と `allowedDomains` を置く。
+  このフィールドが入る前のルームは `access` が無く、ニックネームのルームとして読む。`GET /api/rooms/<id>` が返す新しい項目は `access` だけで、許可ドメインは返さない
+- 流れ (OAuth 2.0 の認可コードフロー、PKCE (S256)、`state`、scope は `openid email`):
+  1. 参加画面の「Sign in with Google」は `GET /api/rooms/<id>/auth/google` へのただのリンク。Worker が `state` と PKCE の verifier を乱数で作り、
+     署名付きの cookie (`__Host-gayagaya-gauth`、`HttpOnly`、`Secure`、`SameSite=Lax`、10 分) に、ルーム ID と一緒に預けて、Google の認可画面へ 302 で送る
+  2. Google が `GET /api/auth/google/callback` へ戻す (戻り先は固定のパス。ホスト名はデプロイしてから決まるので、オリジンは要求から取る: `<オリジン>/api/auth/google/callback`)
+  3. Worker は cookie の `state` と、クエリの `state` が一致することを確かめ、コードを ID トークンに換える (client secret と verifier を送る)。
+     ID トークンの署名を Google の公開鍵 (JWKS、`jose` の `createRemoteJWKSet`) で確かめ、`iss` (`https://accounts.google.com` と `accounts.google.com`)、`aud` (自分の client ID)、`exp` を確かめる。
+     `email_verified` が `true` で、メールのドメインが許可ドメインのどれかと完全に一致する (サブドメインや接尾辞は不可。許可ドメインが空なら不問) ことを確かめる
+  4. 満たしたら、**メールアドレスと Google の `sub` は捨てる**。ルーム ID だけを持つ署名付きの「確認済み」cookie (`__Host-gayagaya-gverified-<ルーム ID>`、10 分、または ルームの期限が先ならそこまで) を返し、`/r/<id>` へ 302 で戻す
+  5. 失敗したら `/r/<id>?error=<コード>` へ 302 で戻す。コードは `denied` (Google で断った)、`domain` (許可ドメインに無い)、`unverified` (メールが未確認)、`limited` (IP の上限)、`failed` (それ以外) の 5 つだけ。
+     投稿ページが、コードごとの英語の文を出す (Google やサーバーの文は出さない)。`state` の cookie が無い、または切れていて、戻す先のルームが分からないときだけ 400「This sign-in expired. …」
+- 参加: google のルームの `POST .../join` は、そのルームの「確認済み」cookie が無いと 403。あれば、いつもどおりのセッション (乱数の ID とニックネーム。5.2) を発行し、「確認済み」cookie を消す。
+  Google のアカウントと参加者の ID は結びつかない。投稿ページは `GET .../me` の 401 の本文 `{ error, verified }` で、ログイン済みか (あとはニックネームだけか) を知る。ルーム情報は cookie を見ない
+- 同じ `SESSION_SECRET` で署名するトークン (セッション、ホストのチケット、state、確認済み) は、取り違えないよう用途ごとの `aud` を付けて検証する。state と確認済みの cookie を、他の用途に使うことはできない
+- IP ごとの上限 (→ 4.6): 開始と完了に、ルームごと・IP ごとに 1 分 300 回ずつを別の予算で持つ (参加の予算とも別。1 人が 3 つの予算を食うと、会場の人数が通らなくなるため)
+- **メールアドレスと Google の `sub` は、保存せず、cookie にも、ログにも、エラーメッセージにも出さない**。ID トークンの検証は `googleClient.ts` の関数の中で終わらせ、呼び出し側には合否だけを返す。
+  ログに出すのは、失敗の種類 (jose のエラーコードや、トークンエンドポイントの HTTP ステータスなどの数字) だけ
+
+限界: 「確認済み」cookie は、サーバーに記録を持たないので使い切りにできない。参加すると cookie を消すが、cookie を捨てないクライアントは、10 分のあいだ同じ cookie で何度でも参加できる (参加の IP の上限は掛かる)。
+また、確認済みの cookie を他人に渡せば、その人も入れる。ホストにとって必要な守りは「組織の外の人に URL を知られても入れない」ことなので、許容する。
+
+採らなかった案:
+
+- 確認済みの印を Durable Object に保存して使い切りにする: 保存する状態が増える。上の限界で足りる
+- Google のメールアドレスや名前をニックネームにする: メールを持たない方針に反し、名前が他の参加者に見える
+- 許可ドメインを Google の `hd` クレームで見る: Workspace のアカウントにしか付かず、メールのドメインのほうがホストの意図 (「この会社のアドレス」) に合う
 
 ## 6. API
 
@@ -542,10 +579,13 @@ conf-board と違い、WebSocket を公開しない。コメントに参加者�
 
 | メソッド | パス | 入力 | 成功 | 失敗 (評価の順) |
 | --- | --- | --- | --- | --- |
-| POST | `/api/rooms` | なし (認証も無い。`Origin` があれば自分のオリジンと同じであること) | 201 `{ roomId, hostKey, joinUrl, expiresAt }` (`Cache-Control: no-store`)。`joinUrl` は `<リクエストのオリジン>/r/<roomId>`。アプリはこの値を使わず、読みも保存もしない (参加用 URL は接続先と `roomId` から組み立てる) | 403 (Origin があって、リクエストのオリジンと違う)、429 (同じ IP が 24 時間に 3 つ作った)、500、503 |
-| GET | `/api/rooms/<id>` | なし | 200 `{ roomId, expiresAt }` | 404 (ルームが無い、期限切れ) |
-| POST | `/api/rooms/<id>/join` | `{ nickname }` | 200 `{ user: { id, name }, expiresAt }` と `Set-Cookie` | 403 (Origin) → 404 → 429 (同じ IP の参加が多すぎる) → 400 (ニックネームの検証) |
-| GET | `/api/rooms/<id>/me` | cookie | 200 `{ user: { id, name }, expiresAt }` | 404 → 401 (参加していない) |
+| POST | `/api/rooms` | 省略可 `{ access?, allowedDomains? }` (→ 5.4)。認証は無い。`Origin` があれば自分のオリジンと同じであること | 201 `{ roomId, hostKey, joinUrl, expiresAt }` (`Cache-Control: no-store`)。`joinUrl` は `<リクエストのオリジン>/r/<roomId>`。アプリはこの値を使わず、読みも保存もしない (参加用 URL は接続先と `roomId` から組み立てる) | 403 (Origin があって、リクエストのオリジンと違う) → 400 (本文の検証、Google の資格情報が無いのに `google`) → 429 (同じ IP が 24 時間に 3 つ作った)、500、503 |
+| GET | `/api/config` | なし | 200 `{ googleSignIn }` (Google の資格情報が両方あれば true) | なし |
+| GET | `/api/rooms/<id>` | なし | 200 `{ roomId, expiresAt, access }` | 404 (ルームが無い、期限切れ) |
+| POST | `/api/rooms/<id>/join` | `{ nickname }` | 200 `{ user: { id, name }, expiresAt }` と `Set-Cookie` | 403 (Origin) → 404 → 429 (同じ IP の参加が多すぎる) → 403 (google のルームで「確認済み」cookie が無い) → 400 (ニックネームの検証) |
+| GET | `/api/rooms/<id>/me` | cookie | 200 `{ user: { id, name }, expiresAt }` | 404 → 401 (参加していない。本文は `{ error, verified }`。`verified` は google のルームで確認済みのときだけ true) |
+| GET | `/api/rooms/<id>/auth/google` | なし (ブラウザの移動) | 302 で Google の認可画面へ。`state` の cookie を付ける | 302 で `/r/<id>` へ (ルームが無い)、`/r/<id>?error=limited` (IP の上限)、`?error=failed` (google のルームでない、資格情報が無い) |
+| GET | `/api/auth/google/callback?code=&state=` | `state` の cookie | 302 で `/r/<id>`。「確認済み」cookie を付け、`state` の cookie を消す | 302 で `/r/<id>?error=<コード>` (→ 5.4)。`state` の cookie が使えなければ 400 |
 | POST | `/api/rooms/<id>/leave` | cookie は見ない | 204 と、cookie を消す `Set-Cookie` | 403 (Origin) → 404 |
 | POST | `/api/rooms/<id>/comments` | `{ body, direction?, superchatAmount?, flowSpeed?, clientId }` | 201 `{ comment }` | 404 / 401 (cookie が無い) → 403 (Origin) → 400 (検証) → 404 → 429 (投稿間隔、同じ IP の投稿が多すぎる) |
 | POST | `/api/rooms/<id>/reactions` | `{ counts }` (種類 → 回数) | 204 | 404 / 401 → 403 → 400 → 404 → 429 (間隔、同じ IP のリクエストが多すぎる) |
@@ -558,7 +598,7 @@ conf-board と違い、WebSocket を公開しない。コメントに参加者�
 - `POST /api/rooms` は認証が無いので、IP ごとの上限 (→ 4.6) と Origin の確認で抑える。IP は `CF-Connecting-IP` から取り、保存しない。
   Origin は、付いているときだけ自分のオリジンと同じか確かめ、違えば 403 (枠は使わない)。別のページが訪問者のブラウザからルームを作らせ、そのネットワークの 3 枠を使い切らせるのを防ぐ。
   ホストアプリの `fetch` と curl は Origin を付けないので通る。他の変更系 API は、Origin が無いと 403 のまま (`rejectForeignOrigin`)
-- アプリは `POST /api/rooms` の 429 のとき、応答の `error` の文を操作窓にそのまま出す (200 文字以内のときだけ。他の失敗は決まりの文)
+- アプリは `POST /api/rooms` の 429 と 400 のとき、応答の `error` の文を操作窓にそのまま出す (200 文字以内のときだけ。他の失敗は決まりの文)
 
 ### 6.2 ホスト向け (`Authorization: Bearer <鍵>` またはチケット)
 
@@ -734,6 +774,10 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 
 - ルーム欄は、ルームの状態に応じて変わる (下の表)。ルームが動いている間は、状態の表示 (Connecting… / Connected / Disconnected (reconnecting…))、
   参加用 URL とその「Copy」、QR コード、期限 (「Until ◯◯」。日時はシステムのロケールの書式)、「Export (JSON)」、「End room」を出す
+- サーバーが `GET /api/config` で `googleSignIn: true` と答えたときだけ、「Create room」の前に「Require Google sign-in」のチェックを出す。
+  チェックすると、「Allowed email domains (comma separated, optional)」の欄が出る。使えないサーバーでは何も増えない。
+  設定は main が読み (renderer は通信しない)、読めなかったときは出さずに、次の状態の更新で聞き直す。入力の値は、ルーム欄を作り直しても消えない。
+  接続中の画面には、google のルームのときだけ「Google sign-in required」の 1 行を出す (許可ドメインは出さない)
 - 「Create room」の下に「Rooms last 24 hours. Comments are saved only on this Mac.」と出す
 - 「End room」は確認を挟む。「End this room?」に続けて「The copy on the server disappears when the room expires. Comments saved on this Mac stay.」。
   押すとアプリがルームを手放す (接続を止め、保存した鍵を消し、状態を「ルーム無し」に戻す)。サーバーには何も送らない。
@@ -939,10 +983,13 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 | 名前 | 種類 | 内容 |
 | --- | --- | --- |
 | `SESSION_SECRET` | secret | 参加者の cookie とホストのチケットの署名鍵、IP の鍵 (→ 4.6) の HMAC の鍵 (32 バイト以上の乱数。`openssl rand -base64 32`)。変えると、IP ごとの記録は別の鍵になって引き継がれず、その分の上限は戻る |
+| `GOOGLE_CLIENT_ID` | secret (任意) | Google の OAuth クライアントの ID。`GOOGLE_CLIENT_SECRET` と両方があるときだけ、Google ログイン必須のルームを作れる (→ 5.4) |
+| `GOOGLE_CLIENT_SECRET` | secret (任意) | 同じクライアントの secret。応答にもログにも出さない |
 
-必要な secret はこの 1 つだけ。
+必須の secret は `SESSION_SECRET` だけ。Google の 2 つは任意で、`wrangler.jsonc` の `secrets.required` には並べない (型は `src/worker/env.d.ts` で足す)。
+Google の Cloud Console で OAuth クライアント (ウェブアプリケーション) を作り、承認済みのリダイレクト URI に `<デプロイ先のオリジン>/api/auth/google/callback` を登録する。
 
-- secret は `wrangler.jsonc` の `secrets.required` に並べ、無ければ起動しないようにする
+- 必須の secret は `wrangler.jsonc` の `secrets.required` に並べ、無ければ起動しないようにする
 - ローカルは `.dev.vars` (`.dev.vars.example` をコミットし、`.dev.vars` は `.gitignore`)
 - 本番の値は gitignore 済みの `apps/server/.prod.vars` に置き、デプロイのときに `wrangler deploy --secrets-file` で Cloudflare へ直接送る。GitHub には置かない
 - デプロイは手元の端末から `pnpm run deploy` (`apps/server` で。`vite build && wrangler deploy --secrets-file .prod.vars`) で行う (本人の指示)。CI からは行わない。手順は README の「Cloudflare にデプロイする」
@@ -994,24 +1041,13 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 | 8 | コンボ: 判定、7 種類の演出、ゲージ、全部盛り | `combo.ts` のテスト: 5 秒間に 10 回で演出が 1 回出る / 9 回では出ない / 5 秒より前の分は数えない / 演出後 10 秒は同じ種類が出ない / 種類ごとに別々に数える / 3 回からゲージが出る / 30 秒以内に 4 種類で全部盛りが出て、60 秒は出直さない。実機: 7 種類それぞれの演出が出る |
 | 9 | スパチャの演出 (8.6) | `milestones.ts` のテスト: 節目の判定 (またいだときだけ返す、一度に複数またいだら一番上の節目を返す、履歴の読み込みでは祝わない)。実機: 5,000ｶﾞﾔで上部に表示、10,000ｶﾞﾔで紙吹雪 / 合計が 10,000ｶﾞﾔを超えた瞬間に表示が出て、アプリを再起動しても出直さない |
 | 10 | IP ごとの上限 (4.6): ルームの作成 (同じ IP は 24 時間に 3 つ)、1 つのルームでのコメント・リアクション・参加の予算。アプリは作成の 429 の文を出す | Worker のテスト (`roomCreationLimit.test.ts`、`ipLimits.test.ts`、`clientIp.test.ts`、`rateLimit.test.ts`): 4 つ目は 429 で別の IP は作れる / localhost では 4 つ目も作れる (ヘッダーの有無を問わない)、localhost でなくヘッダーも無いときは共通の区画で 429 / IPv6 は同じ /64 で同じ鍵、省略形・IPv4 射影・壊れた入力 / `POST /api/rooms` の別オリジンは 403 で枠を使わず、同じオリジンと Origin 無しは作れる / IP の窓で断られても、ユーザーの間隔は使わない / 同時に作っても 3 つまで / 窓から出た分だけ空く / アラームでストレージが空になる (新しい分が残れば掛け直す) / 作れなかったときは枠を使わない / 保存に IP が残らない / 同じ IP の別々のユーザーは予算まで通り、超えたら 429 / 参加し直しても予算は戻らない / 参加の上限。アプリ: `roomController.test.ts` で 429 の文が操作窓に出る。実機: デプロイ先で `CF-Connecting-IP` が付くこと、同じ Wi-Fi の複数人での投稿は未確認 |
+| 11 | ルームごとの任意の「Google ログイン必須」(5.4) | Worker のテスト (`googleRooms.test.ts`、`googleSignIn.test.ts`、`emailDomain.test.ts`): `/api/config` は資格情報の有無で変わり secret を載せない / 作成の本文の検証 (省略、許可ドメインの正規化・重複・件数・ホスト名、nickname との組み合わせ) と、資格情報が無いときの 400、断った作成が枠を使わない / 開始は PKCE と state を付けた 302 と `__Host-` の cookie / 完了はコードの交換に verifier を送り、確認済みの cookie にメールも Google の ID も入らず、ログにも出ない / ID トークンの署名・`aud`・`iss`・期限・`email_verified`、許可ドメイン (大文字小文字、サブドメイン、似た名前)、Google の拒否、state の不一致、交換の失敗、state の cookie が使えないときの 400、IP の上限 / 参加は確認済みの cookie が無い・別のルーム・期限切れ・state の cookie や session の取り違えで 403、あれば参加して確認済みを消す / `/me` の `verified`。Google の通信は fetch のスタブ、鍵は jose で作った RSA。アプリ: `roomController.test.ts` (指定を JSON で送る、400 の文、不正な指定を送らない、設定の取得)、`createForm.test.ts`。**本物の Google の資格情報でのログインは未確認**。操作窓と投稿ページの見た目も、実機では確かめていない |
 
 実機で確かめる項目は、この文書の改訂では実施していない。デプロイ先での動作、スマホからの参加も未確認。
 
 ### 10.2 これから入れるもの (まだ実装していない)
 
-決まっているが、コードは無い。この文書の他の場所に書いてあることは、これが無い今の動きの説明。
-
-**ルームごとの任意の「Google ログイン必須」**
-
-Google ログインは、前の版では全員に必須だった。いまは外してある。次の形で戻す。
-
-- ルームごとの任意の参加方法にする。ニックネームだけで入る今のルームの動きは変えない
-- 「Google ログイン必須」にしたルームには、Google でログインした人だけが入れる。誰がどの画面で選ぶかは、まだ決めていない
-- 任意で、メールのドメインの許可リストを付けられる。ログインのときに、検証済みのメールアドレスのドメインが一覧のどれかと完全に一致するかを確かめる。
-  アドレスは確かめたらすぐ捨て、保存しない
-- デプロイした人が Google の資格情報を設定したときだけ使える。設定が無ければ、この選択肢は出さない
-- ログイン後の参加者の名前の決め方 (ニックネームを別に入れるか、Google の名前を使うか) は、まだ決めていない
-- 実装するときの参考: コミット 5677fe3 の時点の設計書の 5.1 に、前の版の手順がある (認可コードフロー、PKCE、ID トークンの検証)
+今は無い。決まっていて、まだ作っていないものは無い。
 
 ## 11. 本人に確認して決まったこと
 
@@ -1031,7 +1067,7 @@ Google ログインは、前の版では全員に必須だった。いまは外�
 8. データの正本はホストのアプリ: コメントを手元のファイルに書いてから ack し、サーバーはその分を消す。繋がっていなかったあいだに溜まった分は、一覧に入れるが流さない。JSON で書き出せる。削除は手元だけ → 8.4
    - 採らなかった案: 期限までサーバーがコメントを持ち続ける
 9. ホストの認証はルームごとの鍵 (作成時に 1 回だけ返し、サーバーはハッシュだけ持つ)。全ルーム共通の `HOST_TOKEN` は無くした。アプリにサーバーの URL やトークンの入力欄は置かない。接続先はビルド時の `GAYAGAYA_SERVER_URL` で、未指定が `http://localhost:5180` になるのはパッケージしていない開発の起動のときだけ → 5.3、9
-10. Google ログインは、いったん外した。後で、ルームごとの任意の参加方法 (「Google ログイン必須」。任意のメールのドメインの許可リスト付き。デプロイした人が Google の資格情報を設定したときだけ) として戻す。Google ログインは**まだ実装していない** → 10.2。ルームの作成を同じ IP から 24 時間に 3 つまでにする制限は、13 で実装した
+10. Google ログインは、いったん外した。のちに、ルームごとの任意の参加方法 (「Google ログイン必須」。任意のメールのドメインの許可リスト付き。デプロイした人が Google の資格情報を設定したときだけ) として戻した → 5.4。ルームの作成を同じ IP から 24 時間に 3 つまでにする制限は、13 で実装した
     - 前の版で決めていた「ログインを特定のドメインに限らない (OSS で公開するので、組織のドメインをコードに埋め込まない)」は、この決定に置き換わった。許可リストは設定の値で、コードには埋め込まない
 11. スパチャの金額の単位は、通貨の円ではなく「ｶﾞﾔ」にした (課金はしない)。「スパチャ」という呼び方と 5 段階は、後で変えるかもしれない。文書とコードは今の呼び方に合わせてある → 4.3
 12. プロジェクトの名前は gayagaya (nico-dou → gaya → gayagaya と改名。文書の先頭の注記を参照)
@@ -1063,11 +1099,18 @@ IP ごとの上限 (4.6) で決まったこと:
 
 金額の 5 段階と色の対応 (4.3 の表)、リアクションの種類と演出の中身、しきい値 (8.5、8.6)、ルームの寿命と預かる件数、ニックネームの長さは、設計側で決めた値。変えるときは `packages/shared/src/` の `superchat.ts`、`reactions.ts`、`constants.ts` だけを直す。
 
+Google ログイン必須のルーム (5.4) で決まったこと:
+
+21. メールアドレスと Google の `sub` は、検証したらすぐ捨てる。保存せず、cookie にも、ログにも、エラーメッセージにも出さない。サーバーが覚えるのは、ルームの参加方法と許可ドメイン (設定の値) と、参加者のニックネームだけ
+    - 採らなかった案: メールのハッシュや `sub` を保存して、同じ人の再参加や重複を防ぐ。保存したものは、持つだけでリスクになる (11 の 7 と同じ理由)。そのかわり、同じ人が別のニックネームで入り直すことは止められない
+22. 参加者の名前は、Google ログインのあとでも、参加者が決めるニックネーム (Google の名前は使わない)。「確認済み」の印はルーム ID だけを持つ短命の cookie で、参加の 1 回で消す (使い切りにはできない。5.4 の限界)
+23. Google ログインの戻り先は、固定のパス `/api/auth/google/callback` にし、オリジンは要求から取る (ホスト名はデプロイしてから決まるため)。失敗の理由は、決まった 5 種類のコードだけを投稿ページに伝える
+
 ## 12. 調べた資料
 
 - Electron のクリック透過: <https://electronjs.org/docs/latest/tutorial/custom-window-interactions>
 - Workers での JWT 検証 (`jose`): <https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/>
-- `createRemoteJWKSet` (10.2 の Google ログインを入れるときに使う): <https://github.com/panva/jose/blob/main/docs/functions/jwks_remote.createRemoteJWKSet.md>
-- デスクトップアプリの Google OAuth (前の版でアプリの認証に使う案を調べたもの。10.2 の参考): <https://developers.google.com/accounts/docs/OAuth2InstalledApp>
+- `createRemoteJWKSet` (5.4 の Google ログインで使う): <https://github.com/panva/jose/blob/main/docs/functions/jwks_remote.createRemoteJWKSet.md>
+- デスクトップアプリの Google OAuth (前の版でアプリの認証に使う案を調べたもの。5.4 の参考): <https://developers.google.com/accounts/docs/OAuth2InstalledApp>
 - Durable Objects の料金と無料枠: <https://developers.cloudflare.com/durable-objects/platform/pricing/>
 - loopback リダイレクトの扱い (同上): <https://developers.google.com/identity/protocols/oauth2/resources/loopback-migration>

@@ -13,7 +13,7 @@ The server only relays messages. Comments are kept on the host's Mac.
 ## How it works
 
 - **Rooms.** The desktop app asks the server for a room. It lasts 24 hours, then everything the server holds for it is deleted.
-  There are no accounts: participants only pick a nickname.
+  There are no accounts: participants only pick a nickname. A room can optionally require Google sign-in first (see below).
 - **Relay, ack, local file.** Comments go from the participant's phone to the server and on to the host's app.
   The app writes each comment to a file on the Mac, then tells the server it has it, and the server deletes its copy.
   If the app is offline, the server holds up to 2,000 comments for it.
@@ -56,7 +56,7 @@ pnpm install
 cp apps/server/.dev.vars.example apps/server/.dev.vars
 ```
 
-Put a random value in `SESSION_SECRET` in `apps/server/.dev.vars` (`openssl rand -base64 32`). It is the only secret, and the file is gitignored.
+Put a random value in `SESSION_SECRET` in `apps/server/.dev.vars` (`openssl rand -base64 32`). It is the only required secret, and the file is gitignored.
 
 Start the server on <http://localhost:5180>:
 
@@ -82,7 +82,7 @@ You need a Cloudflare account. The design aims to fit the Workers Free plan.
 ```sh
 cd apps/server
 pnpm exec wrangler login
-cp .dev.vars.example .prod.vars   # set SESSION_SECRET to a new random value; it is the only secret
+cp .dev.vars.example .prod.vars   # set SESSION_SECRET to a new random value; it is the only required secret
 pnpm run deploy
 ```
 
@@ -99,6 +99,29 @@ Without `GAYAGAYA_SERVER_URL`, a packaged app shows an error and can't create ro
 
 Not verified: a real deployment has not been tested yet, nor has joining by scanning the QR code with a phone.
 
+## Optional: Google sign-in for a room
+
+A host can require Google sign-in for a room, with an optional list of allowed email domains (for example, to keep a room to one organisation).
+The option shows up in the app only when the server has Google credentials. Without them nothing changes.
+
+1. In the [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an OAuth client ID of type **Web application**.
+2. Add this authorized redirect URI: `<your server origin>/api/auth/google/callback`, such as `https://gayagaya.<subdomain>.workers.dev/api/auth/google/callback`.
+   For local development, use `http://localhost:5180/api/auth/google/callback`.
+3. Put the client ID and secret in `apps/server/.prod.vars` (or `.dev.vars` locally), then deploy again:
+
+   ```
+   GOOGLE_CLIENT_ID=<client id>
+   GOOGLE_CLIENT_SECRET=<client secret>
+   ```
+
+4. In the app, tick **Require Google sign-in** before **Create room**, and optionally list the allowed domains, comma separated.
+
+A participant signs in with Google, then picks a nickname as usual. The server checks the Google account's verified email domain and then throws the email address away.
+It never stores the address or the Google account ID, and the nickname is not tied to the account.
+The sign-in is requested with the `openid email` scope only.
+
+Not verified: sign-in with real Google credentials has not been tested; the flow is tested against stubbed Google endpoints.
+
 ## Project layout
 
 - `packages/shared`: types, validation schemas and constants shared by the server and the app.
@@ -110,5 +133,4 @@ The design document is [docs/design.md](docs/design.md). It is written in Japane
 ## Status
 
 Pre-release. macOS only. The app is not signed or notarized, so build it on the Mac you use it on.
-Planned: optional Google sign-in per room, with a domain allow-list.
 Capacity: the free plan's daily quota is the limit to watch. 100 people posting once every 10 seconds would use up the day's 100,000 row writes in about 80 minutes, and the per-network limits don't protect that quota (details in the design document).
