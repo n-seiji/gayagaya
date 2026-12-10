@@ -22,6 +22,9 @@ export const SIGN_IN_ERROR_TEXTS: Readonly<Record<GoogleSignInError, string>> = 
   expired: "That sign-in expired. Open the room link again.",
 };
 
+/** 入口の署名を触ると騒がしくなる隠し演出のボタン名。読み上げにだけ出る。 */
+export const EGG_LABEL = "Make some noise";
+
 export const LEAVE_LABEL = "Leave";
 
 export const FORM_TITLE = "Send a comment";

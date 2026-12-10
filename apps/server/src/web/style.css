@@ -162,7 +162,72 @@ a {
   max-height: 100%;
 }
 
+/* 署名は隠しボタン。見た目はそのまま (案内は出さない) で、触ると eggPlay.ts がコメントを流す。 */
+.entry-icon {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  max-height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  transition: transform 0.12s var(--ease);
+}
+
+.entry-icon:active {
+  transform: scale(0.97);
+}
+
+.entry-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+/* 流れるコメントは画面に固定し、フォームより後ろに置いて触れないようにする。 */
+.egg-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.egg-word {
+  position: absolute;
+  left: 0;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  margin-top: -0.6em;
+  transform: translateX(100vw);
+  will-change: transform;
+  -webkit-text-stroke: 0.16em #000;
+  paint-order: stroke fill;
+}
+
+/* 色の分け方はオーバーレイと同じ。 */
+.egg-word--kusa {
+  color: #8dff5c;
+}
+
+.egg-word--clap {
+  color: #ffc933;
+}
+
+.egg-word--plain,
+.egg-word--big {
+  color: var(--text);
+}
+
 .entry-body {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);

@@ -191,6 +191,7 @@ apps/server/              conf-board と同じ形
     landing.ts            ルーム以外のパスの案内の画面
     entry.ts              入口の画面 (案内・参加・ログイン・行き止まり) の骨組み。上半分に署名、下にワードマークと一言
     trail.ts              署名 (文字が点にほどけて流れる 2 本の列) の SVG。座標は shared の signature.ts
+    eggBurst.ts / eggPlay.ts  署名を触るとコメントが流れる隠し演出 (案内は出さない。連打すると 1 度だけ「弾幕！」)。決める部分と描く部分を分けてある
     roomFlow.ts           ルームの確認、参加の有無で参加画面と投稿ページを切り替える
     join.ts               ニックネームを入れて参加する画面
     signIn.ts / signInError.ts  Google ログイン必須のルームの、ログイン前の画面と、戻ったときの `?error=` の読み取り
