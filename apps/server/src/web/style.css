@@ -1,7 +1,8 @@
 :root {
   color-scheme: dark;
 
-  /* 色: 暗い面を 3 段、文字を 3 段。強調色は 1 色だけ。 */
+  /* 色: 暗い面を段で分け、文字を 3 段。強調色 (投影の光) は黄色 1 色だけ。 */
+  --stage: #07080b;
   --bg: #0d0e12;
   --surface: #16181d;
   --surface-2: #1d2027;
@@ -26,10 +27,10 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  --radius-sm: 12px;
-  --radius-md: 18px;
-  --radius-lg: 24px;
-  --radius-pill: 999px;
+  /* 角丸は大きさで決める。小さい部品 6、操作部品 10、カード 16。 */
+  --radius-xs: 6px;
+  --radius-control: 10px;
+  --radius-card: 16px;
 
   /* 文字の大きさ。 */
   --text-xs: 12px;
@@ -41,6 +42,7 @@
 
   --touch: 44px;
   --bar-height: 64px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --font:
     system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
     "Yu Gothic", sans-serif;
@@ -101,15 +103,69 @@ a {
   font-size: var(--text-hero);
 }
 
-/* ルームに入る前の画面 (案内・参加) */
+/* 単位 ｶﾞﾔ の半角濁点。字形が半角の升目 (0.5em) の左 0.2em ほどにしか無く、そのままだと ﾔ との間が 0.3em ほど空く。 */
+.voiced {
+  letter-spacing: -0.22em;
+}
+
+/* 署名: 文字が点にほどけて横へ流れる 2 本の列。a は右へ、b は左へ (アイコンと同じ)。 */
+.trail {
+  display: block;
+  fill: currentColor;
+}
+
+.trail path {
+  fill: none;
+  stroke: currentColor;
+}
+
+.trail-a {
+  color: var(--text-muted);
+}
+
+.trail-b {
+  color: var(--accent);
+}
+
+.trail-mark {
+  flex: none;
+  width: 40px;
+  height: 20px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ルームに入る前の画面 (案内・参加)。上半分に署名、下に名前と入口。 */
 .entry {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: var(--space-4);
   min-height: 100vh;
   min-height: 100dvh;
   padding-bottom: var(--space-6);
+}
+
+.entry-visual {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-height: 0;
+  padding: var(--space-6) 0;
+}
+
+.trail-wide {
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+}
+
+.entry-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .tagline {
@@ -139,10 +195,10 @@ a {
 }
 
 .entry-input {
-  min-height: var(--touch);
+  min-height: 48px;
   padding: 0 var(--space-4);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -155,11 +211,11 @@ a {
 }
 
 /* 参加前の画面のエラーは、フォームの上下に揺れないよう枠で目立たせる。 */
-.entry > .error:not(:empty),
+.entry-body > .error:not(:empty),
 .entry-form > .error:not(:empty) {
   padding: var(--space-3) var(--space-4);
   border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--danger) 10%, var(--surface));
 }
 
@@ -167,16 +223,18 @@ a {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 52px;
-  border-radius: var(--radius-pill);
+  min-height: 48px;
+  border: 0;
+  border-radius: var(--radius-control);
   background: var(--text);
   color: var(--bg);
   font: inherit;
-  font-weight: 700;
-  border: 0;
+  font-weight: 600;
   cursor: pointer;
   text-decoration: none;
-  transition: transform 0.12s ease;
+  transition:
+    transform 0.12s var(--ease),
+    opacity 0.12s var(--ease);
 }
 
 .primary-button:active:not(:disabled) {
@@ -212,18 +270,15 @@ a {
   min-height: var(--touch);
   padding: 0 var(--space-3);
   border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-muted);
   font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
-}
-
-.leave-button {
   transition:
-    border-color 0.12s ease,
-    color 0.12s ease;
+    border-color 0.12s var(--ease),
+    color 0.12s var(--ease);
 }
 
 .leave-button:hover {
@@ -236,7 +291,7 @@ a {
   margin-bottom: var(--space-3);
   padding: var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
   background: var(--surface);
 }
 
@@ -257,7 +312,7 @@ a {
   gap: var(--space-2);
   min-height: 56px;
   padding: 0 var(--space-4);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-card);
   cursor: pointer;
   list-style: none;
   user-select: none;
@@ -275,7 +330,7 @@ a {
   border-right: 2px solid var(--text-faint);
   border-bottom: 2px solid var(--text-faint);
   transform: rotate(45deg);
-  transition: transform 0.2s ease;
+  transition: transform 0.2s var(--ease);
 }
 
 .settings-card[open] .settings-summary::after {
@@ -285,7 +340,7 @@ a {
 
 .settings-title {
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .settings-values {
@@ -302,7 +357,7 @@ a {
 }
 
 .settings-card[open] .settings-body {
-  animation: reveal 0.22s ease-out;
+  animation: reveal 0.22s var(--ease);
 }
 
 /* 向きの矢印アイコン (自作の SVG) */
@@ -317,8 +372,8 @@ a {
 }
 
 .settings-values .arrow-icon {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 
 .field {
@@ -352,17 +407,17 @@ a {
   min-height: 48px;
   padding: 0 var(--space-2);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--surface-2);
   color: var(--text-muted);
-  font-size: 15px;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 0.18s ease,
-    color 0.18s ease,
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
+    background-color 0.16s var(--ease),
+    color 0.16s var(--ease),
+    border-color 0.16s var(--ease);
 }
 
 .chip:active {
@@ -380,61 +435,54 @@ a {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 
-/* スパチャのチップは金額の色を点で示し、選ぶと自分の色で光る。 */
+/* スパチャのチップは金額の色を点で示し、選ぶとその色の細い枠になる。 */
 .chip[data-color]::before {
   content: "";
   flex: none;
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--chip-color);
-  transition: transform 0.18s ease;
 }
 
 .chip[data-color].is-selected {
   border-color: var(--chip-color);
-  background: color-mix(in srgb, var(--chip-color) 24%, var(--surface-2));
+  background: color-mix(in srgb, var(--chip-color) 16%, var(--surface-2));
+  box-shadow: inset 0 0 0 1px var(--chip-color);
   color: var(--text);
-  box-shadow:
-    0 0 0 1px var(--chip-color),
-    0 0 16px color-mix(in srgb, var(--chip-color) 60%, transparent);
-}
-
-.chip[data-color].is-selected::before {
-  transform: scale(1.4);
 }
 
 /* 投稿のカード */
 .card-title {
   margin: 0 0 var(--space-2);
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .composer {
   padding: var(--space-3) var(--space-4) var(--space-2);
-  border: 1.5px solid var(--line);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
   background: var(--surface-2);
   transition:
-    border-color 0.2s ease,
-    background-color 0.2s ease,
-    box-shadow 0.2s ease;
+    border-color 0.16s var(--ease),
+    background-color 0.16s var(--ease),
+    box-shadow 0.16s var(--ease);
 }
 
 .composer:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
-/* スパチャを選ぶと、枠と地がその色になり、流れる色を先に見せる。 */
+/* スパチャを選ぶと、枠と地がその色になる。 */
 .composer.has-superchat {
   border-color: var(--superchat-color);
-  background: color-mix(in srgb, var(--superchat-color) 14%, var(--surface-2));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--superchat-color) 30%, transparent);
+  background: color-mix(in srgb, var(--superchat-color) 10%, var(--surface-2));
+  box-shadow: 0 0 0 1px var(--superchat-color);
 }
 
 .comment-body {
@@ -462,39 +510,51 @@ a {
   text-align: right;
   color: var(--text-faint);
   font-size: var(--text-sm);
-  transition: color 0.2s ease;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.2s var(--ease);
 }
 
 .counter.is-low {
   color: var(--warn);
-  font-weight: 700;
+  font-weight: 600;
 }
 
-/* 流れ方のプレビュー。選んだ向きと速度で、今の文字が繰り返し流れる。 */
+/*
+ * 流れ方のプレビュー。発表者の画面を小さくした「画面」で、打った文字が選んだ向き・速度・色・大きさで流れる。
+ * 文字の見た目は発表者の画面 (overlay/style.css の .comment) と同じ: 太字に黒の縁取り。
+ */
 .flow-preview {
   position: relative;
-  height: 80px;
+  height: 144px;
   margin: var(--space-3) 0 var(--space-4);
   overflow: hidden;
-  border-radius: var(--radius-sm);
-  background: var(--bg);
   border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  /* 投影の光が中央に当たっているような、同じ黒の中の濃淡。色は足さない。 */
+  background: radial-gradient(ellipse at 50% 45%, #14161c 0%, var(--stage) 75%);
 }
 
 .flow-preview-text {
   position: absolute;
   top: 0;
   left: 0;
-  color: var(--preview-color, var(--text));
-  font-size: var(--text-lg);
-  font-weight: 700;
+  color: var(--preview-color, #fff);
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+  font-size: var(--preview-size, 22px);
+  font-weight: 800;
+  line-height: 1.4;
   white-space: nowrap;
-  text-shadow:
-    -1px -1px 0 #000,
-    1px -1px 0 #000,
-    -1px 1px 0 #000,
-    1px 1px 0 #000;
+  -webkit-text-stroke: 0.16em #000;
+  paint-order: stroke fill;
   will-change: transform;
+}
+
+/* 何も打っていない間は、案内の文字を目立たない色で流す。 */
+.flow-preview.is-idle .flow-preview-text {
+  color: var(--text-faint);
+  font-size: var(--text-md);
+  font-weight: 500;
+  -webkit-text-stroke: 0;
 }
 
 .error {
@@ -506,20 +566,20 @@ a {
 
 .submit-button {
   width: 100%;
-  min-height: 56px;
+  min-height: 52px;
   margin-top: var(--space-2);
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: var(--accent);
   color: var(--accent-ink);
   font-size: var(--text-lg);
-  font-weight: 800;
+  font-weight: 600;
   cursor: pointer;
   transition:
-    background-color 0.2s ease,
-    color 0.2s ease,
-    transform 0.12s ease,
-    opacity 0.2s ease;
+    background-color 0.2s var(--ease),
+    color 0.2s var(--ease),
+    transform 0.12s var(--ease),
+    opacity 0.2s var(--ease);
 }
 
 .submit-button:active:not(:disabled) {
@@ -544,22 +604,14 @@ a {
   left: 0;
   z-index: 30;
   width: max-content;
-  color: var(--text);
+  color: var(--ghost-color, var(--text));
   font-size: var(--text-xl);
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.4;
   white-space: pre;
   pointer-events: none;
-  text-shadow:
-    -1px -1px 0 #000,
-    1px -1px 0 #000,
-    -1px 1px 0 #000,
-    1px 1px 0 #000;
-}
-
-.fly-ghost.is-superchat {
-  color: var(--ghost-color);
-  filter: drop-shadow(0 0 8px var(--ghost-color));
+  -webkit-text-stroke: 0.16em #000;
+  paint-order: stroke fill;
 }
 
 /* リアクションのバー。画面の下に固定する。 */
@@ -576,7 +628,7 @@ a {
     calc(var(--space-2) + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--surface);
-  transition: border-color 0.2s ease;
+  transition: border-color 0.2s var(--ease);
 }
 
 .reaction-bar.is-full {
@@ -594,14 +646,14 @@ a {
   min-height: 48px;
   padding: 0;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: transparent;
   font-size: 28px;
   line-height: 1;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  transition: background-color 0.12s ease;
+  transition: background-color 0.12s var(--ease);
 }
 
 .reaction-button:active {
@@ -626,18 +678,18 @@ a {
   bottom: calc(100% + var(--space-2));
   left: 50%;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-xs);
   background: var(--accent);
   color: var(--accent-ink);
   font-size: var(--text-sm);
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, 6px);
   transition:
-    opacity 0.15s ease,
-    transform 0.15s ease;
+    opacity 0.15s var(--ease),
+    transform 0.15s var(--ease);
 }
 
 .reaction-bar.is-full .reaction-full-hint {
@@ -650,6 +702,29 @@ a {
     opacity: 0;
     transform: translateY(-6px);
   }
+}
+
+/* 署名は開いたときに 1 度だけ、2 本の列が逆向きに流れ込む。 */
+@keyframes trail-in-a {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+@keyframes trail-in-b {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+.trail-wide .trail-a {
+  animation: trail-in-a 0.5s var(--ease) both;
+}
+
+.trail-wide .trail-b {
+  animation: trail-in-b 0.5s var(--ease) 0.06s both;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -24,9 +24,11 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  --radius-sm: 12px;
-  --radius-md: 18px;
-  --radius-pill: 999px;
+  /* 角丸は大きさで決める。小さい部品 4〜6、操作部品と行 8〜10、カード 16。 */
+  --radius-xs: 4px;
+  --radius-row: 8px;
+  --radius-control: 10px;
+  --radius-card: 16px;
 
   --text-xs: 12px;
   --text-sm: 14px;
@@ -35,6 +37,8 @@
   --text-xl: 24px;
 
   --side-width: 384px;
+  --people-width: 200px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --font:
     system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
     "Yu Gothic", sans-serif;
@@ -60,7 +64,7 @@ body {
   outline-offset: 2px;
 }
 
-/* 画面は 2 列。左は参加の案内と操作、右はコメントと人で、右だけが中で流れる。 */
+/* 画面は 2 列。左は参加の案内と操作 (カードはここだけ)、右はコメントと人で、右だけが中で流れる。 */
 #app {
   display: grid;
   grid-template-columns: var(--side-width) minmax(0, 1fr);
@@ -77,6 +81,12 @@ body {
   overflow-y: auto;
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 h1 {
   margin: 0;
   font-size: var(--text-xl);
@@ -85,12 +95,42 @@ h1 {
   line-height: 1;
 }
 
+/* 単位 ｶﾞﾔ の半角濁点。字形が半角の升目 (0.5em) の左 0.2em ほどにしか無く、そのままだと ﾔ との間が 0.3em ほど空く。 */
+.voiced {
+  letter-spacing: -0.22em;
+}
+
+/* 署名: 文字が点にほどけて横へ流れる 2 本の列。a は右へ、b は左へ (アイコンと同じ)。 */
+.trail {
+  display: block;
+  flex: none;
+  fill: currentColor;
+}
+
+.trail path {
+  fill: none;
+  stroke: currentColor;
+}
+
+.trail-a {
+  color: var(--text-muted);
+}
+
+.trail-b {
+  color: var(--accent);
+}
+
+.trail-mark {
+  width: 40px;
+  height: 20px;
+}
+
 /* ボタン。既定は面を 1 段上げた副ボタンで、主操作だけが強調色。 */
 button {
   min-height: 36px;
   padding: 0 var(--space-4);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
@@ -98,9 +138,9 @@ button {
   font-weight: 600;
   cursor: pointer;
   transition:
-    background-color 0.12s ease,
-    border-color 0.12s ease,
-    color 0.12s ease;
+    background-color 0.12s var(--ease),
+    border-color 0.12s var(--ease),
+    color 0.12s var(--ease);
 }
 
 button:hover:not(:disabled) {
@@ -116,11 +156,9 @@ button.primary {
   min-height: 48px;
   padding: 0 var(--space-5);
   border-color: transparent;
-  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--accent-ink);
   font-size: var(--text-md);
-  font-weight: 700;
 }
 
 button.primary:hover:not(:disabled) {
@@ -128,15 +166,13 @@ button.primary:hover:not(:disabled) {
 }
 
 /* 取り返しのつかない操作。普段は目立たせず、触れたときに危険と分かる色にする。 */
-button.danger,
-button.delete-button {
+button.danger {
   border-color: var(--line-strong);
   background: transparent;
   color: var(--text-muted);
 }
 
-button.danger:hover:not(:disabled),
-button.delete-button:hover:not(:disabled) {
+button.danger:hover:not(:disabled) {
   border-color: var(--danger);
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: var(--danger);
@@ -153,7 +189,7 @@ input[type="text"] {
   min-height: 36px;
   padding: 0 var(--space-3);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--text);
   font: inherit;
@@ -172,7 +208,7 @@ input:disabled {
 .room {
   padding: var(--space-5);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-card);
   background: var(--surface);
 }
 
@@ -252,7 +288,10 @@ input:disabled {
   background: var(--danger);
 }
 
-/* 参加用の QR と URL。会場で映すので、一番大きく置く。 */
+/*
+ * 参加用の QR と URL。会場で映すのはこのカードだけなので、ここに操作窓の光を集める。
+ * QR は黄色の台に載せる。台の角丸 12 から余白 12 を引いた値は 0 なので、QR 自体の角は下限の 4 にする。
+ */
 .join-card {
   display: flex;
   flex-direction: column;
@@ -262,41 +301,44 @@ input:disabled {
 .qr {
   align-self: center;
   width: 100%;
-  max-width: 280px;
+  max-width: 320px;
   aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: var(--radius-sm);
-  background: #fff;
+  padding: var(--space-3);
+  border-radius: var(--space-3);
+  background: var(--accent);
 }
 
 .qr svg {
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: var(--radius-xs);
 }
 
-.join-info {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.join-url-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  align-items: flex-start;
-}
-
+/* URL の末尾 (ルーム ID) だけを明るくする。読み上げて伝えるのはこの部分。 */
 .join-url {
-  min-width: 0;
   margin: 0;
+  color: var(--text-muted);
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.4;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.join-url-id {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.join-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.join-meta .note {
+  font-variant-numeric: tabular-nums;
 }
 
 .actions {
@@ -315,7 +357,7 @@ input:disabled {
   margin: 0;
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text-muted);
   font-size: var(--text-sm);
@@ -336,11 +378,14 @@ input:disabled {
   font-size: var(--text-sm);
 }
 
-/* コメントと人。数百行になっても読めるよう、列の中で流し、画面外の行は描画を省く。 */
+/*
+ * コメントと人。数百行になっても読めるよう、列の中で流し、画面外の行は描画を省く。
+ * 枠は付けず、行の区切りの細い線だけにする。コメントが主 (広く、見出しも大きい)、人は脇 (狭く、控えめ)。
+ */
 .lists {
   display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) var(--people-width);
+  gap: var(--space-6);
   min-height: 0;
 }
 
@@ -348,24 +393,44 @@ input:disabled {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  height: 40px;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
 
 .panel h2 {
   margin: 0;
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   font-weight: 600;
+}
+
+.panel-users h2 {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-5) var(--space-3);
+  color: var(--text-faint);
+  font-size: var(--text-md);
+}
+
+.empty[hidden] {
+  display: none;
 }
 
 .panel ul {
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: var(--space-2);
+  padding: 0;
   list-style: none;
   overflow-y: auto;
 }
@@ -373,12 +438,12 @@ input:disabled {
 .comment-row,
 .user-row {
   content-visibility: auto;
-  border-radius: var(--radius-sm);
+  border-bottom: 1px solid var(--line);
 }
 
 .comment-row:hover,
 .user-row:hover {
-  background: var(--surface-2);
+  background: var(--surface);
 }
 
 .comment-row {
@@ -393,42 +458,61 @@ input:disabled {
 .comment-body {
   margin: 0;
   font-size: var(--text-md);
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.comment-meta,
-.user-row {
+.comment-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 0 var(--space-3);
   margin: 0;
-  font-size: var(--text-xs);
   color: var(--text-muted);
-}
-
-/* 区切りの記号は付けない。折り返したとき行頭に残るため。名前だけ明るくして区別する。 */
-.comment-meta span:first-child {
-  color: var(--text);
-}
-
-.superchat {
-  font-weight: 700;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
+/* 区切りの記号は付けない。折り返したとき行頭に残るため。名前だけ明るくして区別する。 */
+.comment-name {
+  color: var(--text);
+}
+
+/* 向きの矢印。字幅をそろえて、行どうしで時刻の位置がずれないようにする。 */
+.comment-direction {
+  min-width: 1em;
+  text-align: center;
+  font-variant-emoji: text;
+}
+
+.superchat {
+  font-weight: 600;
+}
+
+/* 行の削除は、押すまでは枠も地も付けない。 */
 .delete-button {
   grid-column: 2;
   grid-row: 1 / span 2;
   min-height: 32px;
   padding: 0 var(--space-3);
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.delete-button:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
 }
 
 .user-row {
+  display: flex;
   align-items: center;
-  padding: var(--space-3);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   font-size: var(--text-sm);
-  color: var(--text);
-  contain-intrinsic-size: auto 44px;
+  contain-intrinsic-size: auto 40px;
 }
 
 .user-name {
@@ -439,7 +523,6 @@ input:disabled {
 .user-total {
   margin-left: auto;
   color: var(--text-muted);
-  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 

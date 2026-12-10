@@ -33,8 +33,8 @@ export type PostForm = Readonly<{
   showError: (message: string) => void;
 }>;
 
-const superchatColor = (amount: SuperchatAmount | undefined): string | undefined =>
-  SUPERCHATS.find((superchat) => superchat.amount === amount)?.color;
+const superchatOf = (amount: SuperchatAmount | undefined) =>
+  SUPERCHATS.find((superchat) => superchat.amount === amount);
 
 const createSuperchatGroup = (onChange: (amount: SuperchatAmount | undefined) => void) =>
   chipGroup<SuperchatAmount | undefined>({
@@ -44,7 +44,7 @@ const createSuperchatGroup = (onChange: (amount: SuperchatAmount | undefined) =>
       ...SUPERCHATS.map((superchat) => ({
         value: superchat.amount,
         label: formatGaya(superchat.amount),
-        color: superchat.color,
+        color: superchat.uiColor,
       })),
     ],
     initial: undefined,
@@ -91,7 +91,7 @@ const createComposer = (onInput: () => void) => {
 const isSendable = (body: string, remaining: number): boolean =>
   body.trim().length > 0 && remaining >= 0;
 
-/** 送信ボタンと、送れたときに「Sent!」へ一瞬変える動き。 */
+/** 送信ボタンと、送れたときに「Sent」へ一瞬変える動き。 */
 const createSubmitButton = () => {
   const button = element("button", "submit-button", SUBMIT_LABEL);
   button.type = "submit";
@@ -132,10 +132,11 @@ export const createPostForm = (roomId: string, initialFlow: FlowSettings): PostF
     preview.setText(composer.input.value);
     refreshSubmit();
   });
+  // 枠と点は画面になじむ色 (uiColor)、プレビューと飛ぶ文字は発表者の画面に流れる色 (color) を使う。
   const superchat = createSuperchatGroup((amount) => {
-    const color = superchatColor(amount);
-    composer.setSuperchatColor(color);
-    preview.setColor(color);
+    const tier = superchatOf(amount);
+    composer.setSuperchatColor(tier?.uiColor);
+    preview.setColor(tier?.color);
   });
   const error = createErrorLine();
   const submitButton = createSubmitButton();
@@ -161,7 +162,7 @@ export const createPostForm = (roomId: string, initialFlow: FlowSettings): PostF
       text: composer.input.value,
       direction: flow.direction,
       origin: composer.input.getBoundingClientRect(),
-      color: superchatColor(amount),
+      color: superchatOf(amount)?.color,
     };
     busy = true;
     refreshSubmit();

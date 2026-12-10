@@ -75,17 +75,26 @@ const roomActions = (actions: RoomActions, withEnd: boolean): HTMLElement => {
   return row;
 };
 
-/** 参加用の URL・QR・期限。参加者に見せる情報はここに集める。 */
+/** URL の末尾 (ルーム ID) だけを明るくする。読み上げて伝えるのはこの部分。 */
+const joinUrlLine = (url: string): HTMLElement => {
+  const line = el("p", "join-url");
+  const idStart = url.lastIndexOf("/") + 1;
+  line.append(
+    el("span", "join-url-base", url.slice(0, idStart)),
+    el("span", "join-url-id", url.slice(idStart)),
+  );
+  return line;
+};
+
+/** 参加用の URL・QR・期限。会場で映すのはこのカードなので、操作窓で一番目立たせる。 */
 const joinCard = (room: RoomSession, actions: RoomActions): HTMLElement => {
   const card = el("div", "join-card");
-  const info = el("div", "join-info");
-  const copy = el("div", "join-url-row");
-  copy.append(el("p", "join-url", room.joinUrl), button("Copy", actions.copy));
-  info.append(copy, el("p", "note", `Until ${formatTime(room.expiresAt)}`));
-  if (room.access === "google") info.append(el("p", "note", GOOGLE_REQUIRED_NOTE));
   const qr = el("div", "qr");
   qr.append(renderQr(room.joinUrl));
-  card.append(qr, info);
+  const meta = el("div", "join-meta");
+  meta.append(button("Copy", actions.copy), el("p", "note", `Until ${formatTime(room.expiresAt)}`));
+  card.append(qr, joinUrlLine(room.joinUrl), meta);
+  if (room.access === "google") card.append(el("p", "note", GOOGLE_REQUIRED_NOTE));
   return card;
 };
 
