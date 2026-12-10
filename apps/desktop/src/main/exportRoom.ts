@@ -3,7 +3,7 @@ import type { Comment } from "@gayagaya/shared";
 import type { RoomSession } from "../shared/types";
 
 export type ExportPayload = Readonly<{
-  room: RoomSession;
+  room: Omit<RoomSession, "access">;
   exportedAt: string;
   comments: readonly Comment[];
 }>;

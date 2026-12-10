@@ -6,6 +6,7 @@ import { initialRoomState, reduceRoom, type RoomEvent } from "./roomState";
 const room: RoomSession = {
   roomId: "room-1",
   joinUrl: "https://x.test/r/room-1",
+  access: "nickname",
   expiresAt: 10_000,
 };
 const NOW = 1_000;

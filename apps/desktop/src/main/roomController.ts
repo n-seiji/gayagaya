@@ -1,9 +1,9 @@
 import path from "node:path";
-import type { Comment, ServerEvent } from "@gayagaya/shared";
+import type { Comment, ServerConfig, ServerEvent } from "@gayagaya/shared";
 import type { ControlEvent, OverlayEvent, RoomSession, RoomState } from "../shared/types";
 import { ackSeq, openCommentLog, type CommentLog } from "./commentLog";
 import { HostConnection } from "./connection";
-import { createRoomOnServer } from "./roomApi";
+import { createRoomOnServer, fetchServerConfig, parseCreateRoomOptions } from "./roomApi";
 import { initialRoomState, reduceRoom, roomOf, type RoomEvent } from "./roomState";
 import type { RoomStore, StoredRoom } from "./roomStore";
 import { joinUrlFor, type ServerUrlResolution } from "./serverUrl";
@@ -89,17 +89,30 @@ export class RoomController {
     if (this.isConnecting()) this.connect(room);
   }
 
-  async createRoom(): Promise<void> {
+  /** 操作窓が、Google ログインの選択肢を出すか決めるために聞く。分からなければ null (操作窓は出さず、あとで聞き直す)。 */
+  async serverConfig(): Promise<ServerConfig | null> {
+    if (!this.deps.server.ok) return null;
+    try {
+      return await fetchServerConfig(this.deps.server.origin);
+    } catch (error) {
+      console.error(error);
+      return null;
+    }
+  }
+
+  /** `rawOptions` は操作窓から来た値なので、使う前にここで検証する。 */
+  async createRoom(rawOptions?: unknown): Promise<void> {
     if (!this.deps.server.ok) return;
     this.dispatch({ type: "create-requested" });
     if (this.state.kind !== "creating") return;
     try {
+      const options = parseCreateRoomOptions(rawOptions);
       if (!(await this.deps.store.canPersist())) {
         throw new UserFacingError("Can't save the room key: OS encryption isn't available here.");
       }
-      const created = await createRoomOnServer(this.deps.server.origin);
+      const created = await createRoomOnServer(this.deps.server.origin, options);
       const stored: StoredRoom = {
-        room: { roomId: created.roomId, expiresAt: created.expiresAt },
+        room: { roomId: created.roomId, expiresAt: created.expiresAt, access: options.access },
         hostKey: created.hostKey,
       };
       const room = this.sessionOf(stored.room);

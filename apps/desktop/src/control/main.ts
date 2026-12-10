@@ -1,3 +1,4 @@
+import { createRoomOptions, initialCreateForm, type CreateForm } from "./createForm";
 import { applyControlEvent, initialControlState, userTotals, type ControlState } from "./state";
 import { el } from "./dom";
 import { createLists } from "./lists";
@@ -8,6 +9,10 @@ import "./style.css";
 // 投稿された文字列は必ず textContent で描く。
 
 let state: ControlState = initialControlState;
+// 入力の値は、ルーム欄を作り直しても消えないよう DOM の外に持つ。
+let createForm: CreateForm = initialCreateForm;
+// Google ログインを選べるサーバーか。聞けるまでは null で、選択肢は出さない。
+let googleSignIn: boolean | null = null;
 
 const app = document.getElementById("app") as HTMLDivElement;
 const message = el("p", "message");
@@ -27,7 +32,14 @@ const CONFIRM_END_ROOM =
   "End this room?\nThe copy on the server disappears when the room expires. Comments saved on this Mac stay.";
 
 const actions: RoomActions = {
-  create: () => run(() => window.gayagaya.createRoom(), "Couldn't create the room"),
+  create: () =>
+    run(
+      () => window.gayagaya.createRoom(createRoomOptions(createForm)),
+      "Couldn't create the room",
+    ),
+  editCreateForm: (form) => {
+    createForm = form;
+  },
   end: () => {
     if (window.confirm(CONFIRM_END_ROOM)) {
       run(() => window.gayagaya.endRoom(), "Couldn't end the room");
@@ -65,13 +77,36 @@ const lists = createLists((id) =>
 
 app.append(el("h1", undefined, "gayagaya"), roomSlot, message, overlayLabel, lists.element);
 
+// ルーム欄は、ルームの状態が変わったときだけ作り直す。コメントが届くたびに作り直すと、入力中の欄が消える。
+let renderedRoom: ControlState["room"] | undefined;
+
 const render = (): void => {
-  roomSlot.replaceChildren(renderRoomPanel(state.room, actions));
+  if (state.room !== renderedRoom) {
+    renderedRoom = state.room;
+    roomSlot.replaceChildren(
+      renderRoomPanel(state.room, actions, googleSignIn ? createForm : null),
+    );
+  }
   lists.render(state.comments, userTotals(state.comments));
+};
+
+/** まだ聞けていないときだけ、サーバーに聞く。聞けたら、選択肢を出すためにルーム欄を作り直す。 */
+const loadServerConfig = (): void => {
+  if (googleSignIn !== null) return;
+  void window.gayagaya
+    .getServerConfig()
+    .then((config) => {
+      if (config === null) return;
+      googleSignIn = config.googleSignIn;
+      renderedRoom = undefined;
+      render();
+    })
+    .catch(showError("Couldn't read the server settings"));
 };
 
 window.gayagaya.onControlEvent((event) => {
   state = applyControlEvent(state, event);
+  if (event.type === "state") loadServerConfig();
   render();
 });
 

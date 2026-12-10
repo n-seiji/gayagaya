@@ -9,6 +9,7 @@ import { buildExportPayload, exportFileName, writeExport } from "./exportRoom";
 const room: RoomSession = {
   roomId: "room-abc",
   joinUrl: "https://x.test/r/room-abc",
+  access: "nickname",
   expiresAt: 5000,
 };
 const comment = (seq: number): Comment => ({

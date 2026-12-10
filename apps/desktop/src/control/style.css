@@ -32,6 +32,31 @@ button.primary {
   gap: 8px;
 }
 
+.create-google {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.create-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.create-domains {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: #555;
+}
+
+.create-domains[hidden] {
+  display: none;
+}
+
 .note {
   margin: 0;
   font-size: 13px;

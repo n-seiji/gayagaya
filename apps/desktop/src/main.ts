@@ -50,7 +50,8 @@ const exportComments = async (): Promise<ExportResult> => {
   return { status: "saved", path: picked.filePath };
 };
 
-ipcMain.handle("gayagaya:createRoom", () => controller.createRoom());
+ipcMain.handle("gayagaya:createRoom", (_event, options: unknown) => controller.createRoom(options));
+ipcMain.handle("gayagaya:getServerConfig", () => controller.serverConfig());
 ipcMain.handle("gayagaya:endRoom", () => controller.endRoom());
 ipcMain.handle("gayagaya:deleteComment", (_event, id: unknown) =>
   controller.deleteComment(String(id)),

@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { roomIdSchema } from "@gayagaya/shared";
+import { DEFAULT_ROOM_ACCESS, roomAccessSchema, roomIdSchema } from "@gayagaya/shared";
 import { safeStorage } from "electron";
 import * as v from "valibot";
 import type { RoomSession } from "../shared/types";
@@ -13,6 +13,8 @@ import { UserFacingError } from "./userFacingError";
 const storedRoomSchema = v.object({
   roomId: roomIdSchema,
   expiresAt: v.number(),
+  // 参加方法を入れる前に保存したルームには無い。そのときはニックネームのルームとして読む。
+  access: v.optional(roomAccessSchema, DEFAULT_ROOM_ACCESS),
   hostKey: v.string(), // base64 (暗号化済み)
 });
 

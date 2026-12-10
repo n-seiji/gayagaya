@@ -1,10 +1,17 @@
-import type { Comment, ReactionCounts } from "@gayagaya/shared";
+import type { Comment, ReactionCounts, RoomAccess, ServerConfig } from "@gayagaya/shared";
 
 /** renderer に見せてよいルームの情報。ホストの鍵は含めない。 */
 export type RoomSession = Readonly<{
   roomId: string;
   joinUrl: string;
   expiresAt: number;
+  access: RoomAccess;
+}>;
+
+/** ルームを作るときに操作窓から送る指定。main が検証し直す。 */
+export type CreateRoomOptions = Readonly<{
+  access: RoomAccess;
+  allowedDomains?: readonly string[];
 }>;
 
 /** エラー状態の原因。操作窓がボタンの出し分けに使う。 */
@@ -44,7 +51,9 @@ export type Unsubscribe = () => void;
 export type GayagayaApi = Readonly<{
   /** 購読を始めたあとに呼ぶ。main が今の状態を、購読したイベントとして送り返す。 */
   ready: () => Promise<void>;
-  createRoom: () => Promise<void>;
+  createRoom: (options: CreateRoomOptions) => Promise<void>;
+  /** Google ログインを選べるサーバーか。聞けなかったときは null。 */
+  getServerConfig: () => Promise<ServerConfig | null>;
   endRoom: () => Promise<void>;
   deleteComment: (id: string) => Promise<void>;
   copyJoinUrl: () => Promise<void>;

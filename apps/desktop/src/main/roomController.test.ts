@@ -10,7 +10,7 @@ import type { RoomStore, StoredRoom } from "./roomStore";
 
 const ORIGIN = "http://localhost:5180";
 const stored: StoredRoom = {
-  room: { roomId: "room-0123456789abcdef", expiresAt: Date.now() + 3_600_000 },
+  room: { roomId: "room-0123456789abcdef", expiresAt: Date.now() + 3_600_000, access: "nickname" },
   hostKey: "secret-host-key",
 };
 
@@ -281,5 +281,104 @@ describe("RoomController", () => {
     expect(controller.joinUrl()).toBe(`${ORIGIN}/r/${roomId}`);
     expect(JSON.stringify(save.mock.calls)).not.toContain("evil.example");
     expect(JSON.stringify(control)).not.toContain("evil.example");
+  });
+  describe("参加方法の指定", () => {
+    const roomId = "created-room-0123456789";
+    const created = () =>
+      Response.json(
+        {
+          roomId,
+          hostKey: "k",
+          joinUrl: `${ORIGIN}/r/${roomId}`,
+          expiresAt: Date.now() + 3_600_000,
+        },
+        { status: 201 },
+      );
+    /** `/api/rooms` に届いた要求を控えるスタブ。 */
+    const stubServer = (reply: () => Response = created) => {
+      const requests: { url: string; init: RequestInit | undefined }[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: URL, init?: RequestInit) => {
+          requests.push({ url: url.pathname, init });
+          return url.pathname === "/api/rooms" ? reply() : Response.json({ ticket: "t" });
+        }),
+      );
+      return requests;
+    };
+    const roomRequest = (requests: { url: string; init: RequestInit | undefined }[]) =>
+      requests.find((request) => request.url === "/api/rooms");
+
+    it("指定が無ければ、ニックネームのルームを JSON の本文で頼む", async () => {
+      const requests = stubServer();
+      const controller = newController(roomStore({ load: async () => null }));
+      await controller.start();
+      await controller.createRoom();
+      const request = roomRequest(requests);
+      expect(JSON.parse(String(request?.init?.body))).toEqual({ access: "nickname" });
+      expect(new Headers(request?.init?.headers).get("Content-Type")).toBe("application/json");
+      expect(lastState()).toMatchObject({ kind: "connecting", room: { access: "nickname" } });
+    });
+
+    it("Google ログインと許可ドメインを頼み、ルームの参加方法を保存して操作窓に見せる", async () => {
+      const requests = stubServer();
+      const save = vi.fn(async () => {});
+      const controller = newController(roomStore({ load: async () => null, save }));
+      await controller.start();
+      await controller.createRoom({ access: "google", allowedDomains: ["example.com"] });
+      expect(JSON.parse(String(roomRequest(requests)?.init?.body))).toEqual({
+        access: "google",
+        allowedDomains: ["example.com"],
+      });
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ room: expect.objectContaining({ access: "google" }) }),
+      );
+      expect(lastState()).toMatchObject({ kind: "connecting", room: { access: "google" } });
+      expect(JSON.stringify(control)).not.toContain('"hostKey"');
+    });
+
+    it("サーバーが 400 で断ったら、その文を操作窓に出す", async () => {
+      const message = "Google sign-in isn't set up on this server.";
+      stubServer(() => Response.json({ error: message }, { status: 400 }));
+      const controller = newController(roomStore({ load: async () => null }));
+      await controller.start();
+      await controller.createRoom({ access: "google" });
+      expect(lastState()).toEqual({ kind: "error", reason: "create", message, room: null });
+    });
+
+    it("操作窓から来た指定が正しくなければ、サーバーに頼まずその文を出す", async () => {
+      const requests = stubServer();
+      const controller = newController(roomStore({ load: async () => null }));
+      await controller.start();
+      await controller.createRoom({ access: "google", allowedDomains: ["not a domain"] });
+      expect(roomRequest(requests)).toBeUndefined();
+      expect(lastState()).toEqual({
+        kind: "error",
+        reason: "create",
+        message: "Use domains like example.com.",
+        room: null,
+      });
+    });
+  });
+
+  describe("サーバーの設定", () => {
+    const config = (reply: () => Promise<Response>) => {
+      vi.stubGlobal("fetch", vi.fn(reply));
+      return newController(roomStore({ load: async () => null }));
+    };
+
+    it("Google ログインを使えるかを、サーバーから読む", async () => {
+      const controller = config(async () => Response.json({ googleSignIn: true }));
+      expect(await controller.serverConfig()).toEqual({ googleSignIn: true });
+    });
+
+    it.each([
+      ["通信に失敗した", async () => Promise.reject(new Error("offline"))],
+      ["HTTP エラー", async () => new Response("", { status: 500 })],
+      ["想定外の形", async () => Response.json({ googleSignIn: "yes" })],
+    ])("%s ときは、分からない (null) を返す", async (_label, reply) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(await config(reply).serverConfig()).toBeNull();
+    });
   });
 });

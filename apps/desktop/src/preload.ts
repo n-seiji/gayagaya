@@ -12,7 +12,8 @@ const subscribe =
 // renderer に公開するのはこの API だけ。ホストの鍵は renderer に戻さない。
 const api: GayagayaApi = {
   ready: () => ipcRenderer.invoke("gayagaya:ready"),
-  createRoom: () => ipcRenderer.invoke("gayagaya:createRoom"),
+  createRoom: (options) => ipcRenderer.invoke("gayagaya:createRoom", options),
+  getServerConfig: () => ipcRenderer.invoke("gayagaya:getServerConfig"),
   endRoom: () => ipcRenderer.invoke("gayagaya:endRoom"),
   deleteComment: (id) => ipcRenderer.invoke("gayagaya:deleteComment", id),
   copyJoinUrl: () => ipcRenderer.invoke("gayagaya:copyJoinUrl"),
