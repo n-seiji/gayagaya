@@ -108,6 +108,13 @@ jobs:
           fi
           printf '%s' "$SERVER_URL" | grep -Eq '^https://[^/?#@[:space:]]+/?$' \
             || { echo "GAYAGAYA_SERVER_URL must be an https origin with no path, such as https://gayagaya.example.workers.dev" >&2; exit 1; }
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      # No cache here: this job holds the signing keys, and releases are rare.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+      # Before the keychain exists: install scripts must not run next to the signing keys.
+      - run: pnpm install --frozen-lockfile
       - name: Import Developer ID certificate
         env:
           P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
@@ -139,13 +146,6 @@ jobs:
           [ -z "$team" ] || echo "::add-mask::$team"
           [ -z "$name" ] || echo "::add-mask::$name"
           echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      # No signing secrets in this step's env: install scripts must not see them.
-      - run: pnpm install --frozen-lockfile
       - name: Build, sign and notarize
         env:
           GAYAGAYA_SERVER_URL: ${{ vars.GAYAGAYA_SERVER_URL }}
