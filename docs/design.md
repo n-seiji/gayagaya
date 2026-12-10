@@ -73,7 +73,7 @@ Durable Object のインスタンスはルームごとに 1 つ (`env.ROOM.getBy
 - 表示するディスプレイの選択 (プライマリディスプレイ固定)
 - 投稿ページでのコメント一覧表示 (一覧はアプリだけで見る)
 - NG ワード、通報、BAN
-- Windows / Linux 対応、アプリの署名・公証・自動更新
+- Windows / Linux 対応、アプリの自動更新
 
 ## 2.5 無料で運用する
 
@@ -82,8 +82,8 @@ Durable Object のインスタンスはルームごとに 1 つ (`env.ROOM.getBy
 | 対象 | 無料で使うもの | 設計への影響 |
 | --- | --- | --- |
 | Cloudflare | Workers Free プラン、`workers.dev` のドメイン | 下の上限に収める。独自ドメインは使わない |
-| アプリの配布 | 署名・公証なし (Apple Developer Program に入らない) | 使う Mac で `pnpm --filter @gayagaya/desktop run make` してビルドする |
-| CI | GitHub Actions の `ubuntu-latest` | macOS の runner を使わない (private リポジトリでは消費が 10 倍)。アプリのテストは純粋関数と Node だけで動くので Linux で動く |
+| アプリの配布 | Developer ID で署名し、Apple の公証を受ける (Apple Developer Program は有料。この表で唯一、本人の指示で無料の範囲の外に出る。→ 11 の 24) | GitHub Actions がビルドして GitHub Releases に出す (→ 11 の 24)。自分でビルドするときは `pnpm --filter @gayagaya/desktop run make` (署名なし) |
+| CI | GitHub Actions の `ubuntu-latest` | 検査 (`ci.yml`) は macOS の runner を使わない。アプリのテストは純粋関数と Node だけで動くので Linux で動く。macOS の runner を使うのはリリースのビルドだけ (public リポジトリでは無料。private にすると消費が 10 倍になる) |
 
 Workers Free プランの Durable Objects の上限 (1 日あたり、UTC 0 時にリセット。設計時に 2026-12 に確認した値で、この改訂では確かめ直していない):
 
@@ -144,6 +144,8 @@ tsconfig.json
 .node-version
 .oxlintrc.json / .oxfmtrc.json
 .github/workflows/ci.yml
+.github/workflows/release.yml   リリース (→ 11 の 24)
+scripts/setup-release-env.sh   リリース用の GitHub environment を作る (最初に 1 回)
 docs/design.md            この文書
 docs/assets/              README 用の画像: `gaya-dark.gif` / `gaya-light.gif` (動くアイコン)、`icon-dark.svg` / `icon-light.svg` (その元の絵)
 packages/shared/
@@ -1109,6 +1111,15 @@ Google ログイン必須のルーム (5.4) で決まったこと:
     - 採らなかった案: メールのハッシュや `sub` を保存して、同じ人の再参加や重複を防ぐ。保存したものは、持つだけでリスクになる (11 の 7 と同じ理由)。そのかわり、同じ人が別のニックネームで入り直すことは止められない
 22. 参加者の名前は、Google ログインのあとでも、参加者が決めるニックネーム (Google の名前は使わない)。「確認済み」の印はルーム ID だけを持つ短命の cookie で、参加の 1 回で消す (使い切りにはできない。5.4 の限界)
 23. Google ログインの戻り先は、固定のパス `/api/auth/google/callback` にし、オリジンは要求から取る (ホスト名はデプロイしてから決まるため)。失敗の理由は、決まった 5 種類のコードだけを投稿ページに伝える
+
+アプリのリリースで決まったこと:
+
+24. アプリは Developer ID で署名し、公証して、GitHub Releases で配る。`apps/desktop/package.json` の `version` を上げて main に入れると `release.yml` が動き、承認 (`release` environment) のあとに公開される。署名と公証は常に行い、署名なしで出す道は作らない
+    - 無料の方針 (2.5) の例外。Apple Developer Program は有料だが、署名のないアプリは Gatekeeper に止められ、配れない
+    - Electron Forge の `packagerConfig.osxSign` / `osxNotarize` を使う (環境変数があるときだけ有効。無ければ今までどおり署名なしでビルドできる)。署名は fuses を書き換えた後に走る。`continueOnError` は false にする (既定の true は、署名に失敗しても署名なしのアプリを出す)
+    - arm64 と x64 を別の zip にする。universal (1 つの zip) は、`make --arch=universal` が「arm64 と x64 の Mach-O の数が違う」で止まったので採らなかった
+    - 採らなかった案: 署名と公証を自前のシェルスクリプトで行う (Forge が同じことをするので、二重になる)
+    - 接続先 (`GAYAGAYA_SERVER_URL`) は、secret ではなく repository variable に置く。アプリに埋め込まれて公開されるため。空や https でない値はビルドの前に断る
 
 ## 12. 調べた資料
 
