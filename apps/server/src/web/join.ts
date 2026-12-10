@@ -1,9 +1,9 @@
 import { NICKNAME_MAX_CHARS, type MeResponse } from "@gayagaya/shared";
 import { join } from "./api";
 import { appendAll, element } from "./dom";
+import { entryScreen } from "./entry";
 import { loadNickname, saveNickname } from "./settings";
-import { JOIN_LABEL, NICKNAME_LABEL, TAGLINE } from "./texts";
-import { wordmark } from "./wordmark";
+import { JOIN_LABEL, NICKNAME_LABEL } from "./texts";
 
 /** 参加前の画面。ニックネームを入れて参加する。入れたニックネームは次回のために覚えておく。 */
 export const renderJoin = (
@@ -11,7 +11,6 @@ export const renderJoin = (
   roomId: string,
   onJoined: (me: MeResponse) => void,
 ): void => {
-  const container = element("main", "app entry");
   const form = element("form", "entry-form");
   const label = element("label", "entry-label", NICKNAME_LABEL);
   const input = element("input", "entry-input");
@@ -52,7 +51,6 @@ export const renderJoin = (
   });
 
   appendAll(form, label, button, error);
-  appendAll(container, wordmark("wordmark-large"), element("p", "tagline", TAGLINE), form);
-  root.replaceChildren(container);
+  root.replaceChildren(entryScreen(form));
   input.focus();
 };

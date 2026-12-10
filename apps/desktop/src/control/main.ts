@@ -1,8 +1,10 @@
+import { TRAIL_MARK } from "@gayagaya/shared";
 import { createRoomOptions, initialCreateForm, type CreateForm } from "./createForm";
 import { applyControlEvent, initialControlState, userTotals, type ControlState } from "./state";
 import { el } from "./dom";
 import { createLists } from "./lists";
 import { renderRoomPanel, type RoomActions } from "./roomPanel";
+import { trailSvg } from "./trail";
 import "./style.css";
 
 // 操作窓の renderer。表示だけを持ち、鍵にもサーバーへの通信にも触れない (設計書 8.1)。
@@ -77,7 +79,9 @@ const lists = createLists((id) =>
 
 // 左は参加の案内と操作、右はコメントと人。右だけが長くなるので、列を分けて右を中で流す。
 const side = el("div", "side");
-side.append(el("h1", undefined, "gayagaya"), roomSlot, message, overlayLabel);
+const brand = el("header", "brand");
+brand.append(el("h1", undefined, "gayagaya"), trailSvg(TRAIL_MARK, "trail trail-mark"));
+side.append(brand, roomSlot, message, overlayLabel);
 app.append(side, lists.element);
 
 // ルーム欄は、ルームの状態が変わったときだけ作り直す。コメントが届くたびに作り直すと、入力中の欄が消える。

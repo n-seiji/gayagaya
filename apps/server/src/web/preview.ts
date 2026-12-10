@@ -1,4 +1,4 @@
-import { DIRECTION_SHAPES, flowDurationMs } from "@gayagaya/shared";
+import { DIRECTION_SHAPES, codePointLength, flowDurationMs } from "@gayagaya/shared";
 import { element, prefersReducedMotion } from "./dom";
 import { crossingEndpoints, pathPoints } from "./flowPath";
 import type { FlowSettings } from "./settings";
@@ -8,6 +8,18 @@ const PREVIEW_STEPS = 24;
 const PREVIEW_AMPLITUDE = 14;
 /** 文字が見えなくなってから次の周回に入るまでの間を、周期のこの割合だけ置く。 */
 const HOLD_RATIO = 0.12;
+/** 開いた時にもう画面の途中を流れているよう、周期のこの割合だけ進めた所から始める。 */
+const START_PHASE = 0.3;
+/**
+ * 文字数ごとの大きさ。発表者の画面 (apps/desktop/src/overlay/textStyle.ts の SIZE_TIERS) と同じ区切りで、
+ * 帯の大きさに合わせて縮めてある。短いほど大きく、長いものは小さい。
+ */
+const SIZE_TIERS: readonly Readonly<{ maxChars: number; fontSizePx: number }>[] = [
+  { maxChars: 6, fontSizePx: 28 },
+  { maxChars: 20, fontSizePx: 22 },
+  { maxChars: 50, fontSizePx: 18 },
+];
+const LONGEST_SIZE_PX = 16;
 /** 打ち込み中に毎回やり直すと文字がちらつくので、入力が止まってから流し直す。 */
 const TEXT_RESTART_DELAY_MS = 300;
 
@@ -36,9 +48,17 @@ const keyframesFor = (flow: FlowSettings, box: DOMRect, item: DOMRect): Keyframe
   return [...moving, { offset: 1, transform: `translate(${last.x}px, ${last.y}px)` }];
 };
 
-/** 選んだ向きと速度で文字が流れる様子を、小さな帯に繰り返し見せる。 */
+const sizeFor = (line: string): number => {
+  const length = codePointLength(line.normalize("NFKC"));
+  return SIZE_TIERS.find(({ maxChars }) => length <= maxChars)?.fontSizePx ?? LONGEST_SIZE_PX;
+};
+
+/**
+ * 発表者の画面を小さくした「画面」。打った文字が、選んだ向き・速度・色・大きさで流れる。
+ * 何も打っていない間は、案内の文字を目立たない色で流す。
+ */
 export const createFlowPreview = (initial: FlowSettings): FlowPreview => {
-  const strip = element("div", "flow-preview");
+  const strip = element("div", "flow-preview is-idle");
   strip.setAttribute("aria-hidden", "true");
   const label = element("span", "flow-preview-text", PREVIEW_PLACEHOLDER);
   strip.appendChild(label);
@@ -58,8 +78,10 @@ export const createFlowPreview = (initial: FlowSettings): FlowPreview => {
       label.style.transform = `translate(${(box.width - item.width) / 2}px, ${(box.height - item.height) / 2}px)`;
       return;
     }
+    const duration = flowDurationMs(flow.flowSpeed) / (1 - HOLD_RATIO);
     animation = label.animate(keyframesFor(flow, box, item), {
-      duration: flowDurationMs(flow.flowSpeed) / (1 - HOLD_RATIO),
+      duration,
+      delay: -duration * START_PHASE,
       iterations: Number.POSITIVE_INFINITY,
     });
   };
@@ -74,7 +96,10 @@ export const createFlowPreview = (initial: FlowSettings): FlowPreview => {
       restart();
     },
     setText: (text) => {
-      label.textContent = text.split("\n")[0]?.trim() || PREVIEW_PLACEHOLDER;
+      const line = text.split("\n")[0]?.trim() ?? "";
+      label.textContent = line || PREVIEW_PLACEHOLDER;
+      strip.classList.toggle("is-idle", line === "");
+      strip.style.setProperty("--preview-size", `${sizeFor(line)}px`);
       window.clearTimeout(restartTimer);
       restartTimer = window.setTimeout(restart, TEXT_RESTART_DELAY_MS);
     },

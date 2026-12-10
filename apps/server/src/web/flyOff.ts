@@ -20,10 +20,7 @@ export type FlyOffInput = Readonly<{
 
 const createGhost = (input: FlyOffInput): HTMLElement => {
   const ghost = element("div", "fly-ghost", input.text);
-  if (input.color) {
-    ghost.classList.add("is-superchat");
-    ghost.style.setProperty("--ghost-color", input.color);
-  }
+  if (input.color) ghost.style.setProperty("--ghost-color", input.color);
   return ghost;
 };
 

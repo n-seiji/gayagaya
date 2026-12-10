@@ -1,3 +1,5 @@
+/** プロダクトの一言。参加ページと操作窓の空の画面に出す。 */
+export const TAGLINE = "Probably, definitely gets loud.";
 /** コメント本文の最大文字数 (コードポイント単位)。 */
 export const MAX_COMMENT_BODY_CHARS = 140;
 /** リクエスト本文の最大バイト数。 */
@@ -72,9 +74,9 @@ export const MAX_QUEUED_COMMENTS = 2000;
  * 投稿ページで選べるコメントの流れる速度。3 つだけ置き、自動では変えない (設計書 4.4)。
  */
 export const FLOW_SPEEDS = {
-  slow: { label: "🐢 Slow", durationMs: 9000 },
-  normal: { label: "🐇 Normal", durationMs: 6000 },
-  fast: { label: "🐆 Fast", durationMs: 4000 },
+  slow: { label: "Slow", durationMs: 9000 },
+  normal: { label: "Normal", durationMs: 6000 },
+  fast: { label: "Fast", durationMs: 4000 },
 } as const;
 
 /** 投稿ページで選ぶコメントの流れる速度。 */

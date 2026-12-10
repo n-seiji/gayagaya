@@ -1,4 +1,4 @@
-import { element } from "./dom";
+import { appendGayaText, element } from "./dom";
 import { pop } from "./motion";
 
 export type ChipOption<T> = Readonly<{
@@ -24,7 +24,13 @@ export type ChipGroup<T> = Readonly<{
 }>;
 
 const createChip = <T>(option: ChipOption<T>): HTMLButtonElement => {
-  const button = element("button", "chip", option.icon ? undefined : option.label);
+  const button = element("button", "chip");
+  if (!option.icon) {
+    // ボタンは flex なので、文字を 1 つの span に包む (濁点の span が別の項目になって gap が入るのを防ぐ)。
+    const label = element("span", "chip-label");
+    appendGayaText(label, option.label);
+    button.appendChild(label);
+  }
   button.type = "button";
   button.setAttribute("aria-label", option.label);
   if (option.icon) {
@@ -43,7 +49,9 @@ export const chipGroup = <T>(input: ChipGroupInput<T>): ChipGroup<T> => {
   const group = element("div", "field chip-field");
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", input.label);
-  group.appendChild(element("span", "field-label", input.label));
+  const heading = element("span", "field-label");
+  appendGayaText(heading, input.label);
+  group.appendChild(heading);
   const row = element("div", "chip-row");
   row.style.setProperty("--columns", String(input.columns));
   group.appendChild(row);
