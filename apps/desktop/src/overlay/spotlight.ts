@@ -62,7 +62,11 @@ const exitFrames = (reduced: boolean): Keyframe[] =>
       ];
 
 // 高額スパチャの上部表示 (設計書 8.6)。同時に 1 件だけ出し、重なったら順番に出す。
-export const createSpotlightLayer = (stage: HTMLElement): { enqueue(comment: Comment): void } => {
+// `onShow` はカードが画面に出る瞬間に呼ぶ (順番待ちに入れた時点ではなく、効果音を画面に合わせる)。
+export const createSpotlightLayer = (
+  stage: HTMLElement,
+  hooks: { onShow: (amount: number) => void },
+): { enqueue(comment: Comment): void } => {
   const queue: Comment[] = [];
   let showing = false;
 
@@ -79,6 +83,7 @@ export const createSpotlightLayer = (stage: HTMLElement): { enqueue(comment: Com
     showing = true;
     const node = buildCard(comment, comment.superchatAmount);
     stage.appendChild(node);
+    hooks.onShow(comment.superchatAmount);
     const reduced = prefersReducedMotion();
     node.animate(enterFrames(reduced), {
       duration: reduced ? FADE_MS : ENTER_MS,

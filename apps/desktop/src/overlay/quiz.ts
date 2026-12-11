@@ -1,5 +1,6 @@
 import { QUIZ_CHOICES, type QuizChoice } from "@gayagaya/shared";
 import type { QuizRankingEntry, QuizView } from "../shared/types";
+import type { SoundEngine } from "./sound/engine";
 import { barRatio, countdownLabel, moreWinnersLabel } from "./quizFormat";
 
 /** 残り時間の表示を更新する間隔 (ミリ秒)。 */
@@ -101,7 +102,10 @@ const rankingCard = (view: RankingView): HTMLElement => {
  * クイズの画面。流れるコメントとは別の層で、透明度は掛けない (投影して読めるように)。
  * マウスは取らない (窓ごと素通し)。文字はすべて textContent で入れる (参加者のニックネームを HTML として解釈しない)。
  */
-export const createQuizLayer = (stage: HTMLElement): { show: (view: QuizView | null) => void } => {
+export const createQuizLayer = (
+  stage: HTMLElement,
+  sound: Pick<SoundEngine, "play" | "startQuizTicks" | "stopQuizTicks">,
+): { show: (view: QuizView | null) => void } => {
   const layer = node("div", "quiz-layer");
   layer.setAttribute("aria-hidden", "true");
   layer.hidden = true;
@@ -116,6 +120,8 @@ export const createQuizLayer = (stage: HTMLElement): { show: (view: QuizView | n
   return {
     show: (view) => {
       stopTicker();
+      // 早く閉じたときや取り消したとき、次の画面に変わったときに、予約した秒読みを残さない。
+      sound.stopQuizTicks();
       if (view === null) {
         layer.hidden = true;
         layer.replaceChildren();
@@ -130,7 +136,11 @@ export const createQuizLayer = (stage: HTMLElement): { show: (view: QuizView | n
         update();
         ticker = setInterval(update, COUNTDOWN_TICK_MS);
         layer.replaceChildren(card);
+        sound.play("quizOpen");
+        // 画面の数字と同じ締め切りから、最後の 5 秒を数える。
+        sound.startQuizTicks(view.closesAt);
       } else {
+        sound.play(view.phase === "revealed" ? "quizReveal" : "quizRanking");
         layer.replaceChildren(view.phase === "revealed" ? revealedCard(view) : rankingCard(view));
       }
     },

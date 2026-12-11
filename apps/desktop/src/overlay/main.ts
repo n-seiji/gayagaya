@@ -17,6 +17,7 @@ import { applyMilestoneComment, baselineMilestoneState } from "./milestones";
 import { createQuizLayer } from "./quiz";
 import { createReactionLayer } from "./reactions";
 import { createSoundEngine } from "./sound/engine";
+import { tipSoundName } from "./sound/sounds";
 import { createSpotlightLayer } from "./spotlight";
 import "./style.css";
 import { visibleHeightPx } from "./viewport";
@@ -46,12 +47,21 @@ const HEAT_TICK_MS = 500;
 const sound = createSoundEngine();
 
 const comments = createCommentLayer(stage, {
-  onBarrageWall: () => playCenterText(stage, "弾幕！", BARRAGE_STAMP_MS, "effect-stamp-text"),
+  onBarrageWall: () => {
+    playCenterText(stage, "弾幕！", BARRAGE_STAMP_MS, "effect-stamp-text");
+    sound.play("barrage");
+  },
 });
 const fever = createFeverLayer(stage);
-const spotlight = createSpotlightLayer(stage);
+// 音は、カードが画面に出る瞬間に鳴らす。金額が大きいと音が 1 段増える。
+const spotlight = createSpotlightLayer(stage, {
+  onShow: (amount) => {
+    const name = tipSoundName(amount);
+    if (name !== null) sound.play(name);
+  },
+});
 const gauges = createGaugeLayer(stage);
-const quiz = createQuizLayer(stage);
+const quiz = createQuizLayer(stage, sound);
 const reactions = createReactionLayer(stage, {
   renderGauges: gauges.render,
   playCenterText: (text, durationMs) => playCenterText(stage, text, durationMs),
@@ -66,6 +76,7 @@ const applyHeat = (addition: HeatEvent | null): void => {
     fever.enter();
     playCenterText(stage, "FEVER!!", FEVER_TEXT_MS);
     playPartyConfetti(stage);
+    sound.play("fever");
   }
   if (result.left) fever.leave();
 };
@@ -77,6 +88,7 @@ let milestoneTrackingState = baselineMilestoneState([]);
 const celebrateMilestone = (milestone: number): void => {
   playClapCrackers(stage);
   playCenterText(stage, `${formatAmount(milestone)} total!`, SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS);
+  sound.play("milestone");
 };
 
 window.gayagaya.onOverlayEvent((event) => {
