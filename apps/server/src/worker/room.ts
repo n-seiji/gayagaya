@@ -12,6 +12,7 @@ import {
   PARTICIPANT_REJECTION_WINDOW_MS,
   PARTICIPANT_REJECTIONS_BEFORE_CLOSE,
   PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE,
+  QUIZ_OPEN_MIN_INTERVAL_MS,
   REACTION_MIN_ACCEPT_INTERVAL_MS,
   REACTION_REQUESTS_PER_IP_PER_10S,
   ROOM_NOT_FOUND_MESSAGE,
@@ -126,6 +127,8 @@ export class Room extends DurableObject<Env> {
   private quiz: OpenQuiz | null | undefined;
   // 今の出題で答えた人。休止で消えても、答えを受け付けた接続の attachment に残っているので、二度目は止められる。
   private readonly quizAnswers = new Map<string, QuizChoice>();
+  // 最後に受け付けた open の時刻。出題を閉じると記録は消えるので、メモリにも持つ。休止で忘れても、緩むのは 1 度の間隔だけ。
+  private lastQuizOpenedAt = Number.NEGATIVE_INFINITY;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -336,9 +339,14 @@ export class Room extends DurableObject<Env> {
    * 出題を開く。開始時刻と締め切りはサーバーの時計で決め、ストレージへ 1 回だけ書く (答えは書かない)。
    * 開いている出題があっても置き換える: ホストアプリが唯一の正で、落ちて再起動した後に古い出題が残って出題できなくなるのを避ける。
    * 締め切りは、答えを受け付けるときの時刻比較で守る。ホストが close を送らなくても、締め切りを過ぎた答えは通らない。
+   * 前の open から `QUIZ_OPEN_MIN_INTERVAL_MS` 経たないうちの open は、黙って捨てる (接続は閉じない。閉じると配布済みのアプリが再接続を繰り返す)。
    */
   private startQuiz(quizId: string, durationMs: number): void {
     const openedAt = Date.now();
+    // 開いている出題があれば、その記録の時刻 (休止から戻っても残る) を使い、無ければメモリの値を使う。
+    const previous = this.currentQuiz()?.openedAt ?? this.lastQuizOpenedAt;
+    if (openedAt - previous < QUIZ_OPEN_MIN_INTERVAL_MS) return;
+    this.lastQuizOpenedAt = openedAt;
     const quiz: OpenQuiz = { id: quizId, openedAt, closesAt: openedAt + durationMs };
     this.ctx.storage.kv.put(QUIZ_KEY, quiz);
     this.quiz = quiz;

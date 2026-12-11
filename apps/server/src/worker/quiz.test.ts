@@ -1,6 +1,7 @@
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import {
   QUIZ_DURATION_MS,
+  QUIZ_OPEN_MIN_INTERVAL_MS,
   participantEventSchema,
   type ParticipantEvent,
   type QuizChoice,
@@ -426,5 +427,93 @@ describe("0.0.2 のホストアプリ", () => {
     expect(host.events.map((event) => event.type)).toEqual(["snapshot", "reaction"]);
     host.ws.close();
     guest.ws.close();
+  });
+});
+
+describe("出題を開く間隔", () => {
+  /** 以後の kv.put の回数を数える (出題を開くたびに 1 回書く)。 */
+  const countKvPuts = (roomId: string) =>
+    runInDurableObject(env.ROOM.getByName(roomId), (_room, state) => {
+      const counts = { kvPut: 0 };
+      const { kv } = state.storage;
+      const put = kv.put.bind(kv);
+      kv.put = ((...args: Parameters<typeof put>) => {
+        counts.kvPut += 1;
+        return put(...args);
+      }) as typeof kv.put;
+      return counts;
+    });
+
+  it("前の出題を開いてから最小の間隔より早い open は、黙って無視する。参加者には届かず、書き込みも増えず、ホストの接続も閉じない", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { room, host } = await setup();
+      const writes = await countKvPuts(room.roomId);
+      const guest = await connectParticipantWs(await joinRoom(room.roomId));
+      host.ws.send(open("quiz-first-0001"));
+      await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+
+      // 実時間の揺れ (数十ミリ秒) を見込んで、間隔の半分だけ進める。
+      vi.setSystemTime(Date.now() + QUIZ_OPEN_MIN_INTERVAL_MS / 2);
+      host.ws.send(open("quiz-second-001"));
+      await settle();
+
+      expect(guest.received).toHaveLength(1);
+      expect(writes.kvPut).toBe(1);
+      expect(host.isClosed()).toBe(false);
+      // 無視した open は、今の出題を置き換えない: 最初の出題の答えが通る。
+      guest.ws.send(answer("A", "quiz-first-0001"));
+      await host.waitForCount(2);
+      host.ws.close();
+      guest.ws.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("間隔を過ぎた open は受け付け、置き換える", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { room, host } = await setup();
+      const writes = await countKvPuts(room.roomId);
+      const guest = await connectParticipantWs(await joinRoom(room.roomId));
+      host.ws.send(open("quiz-first-0001"));
+      await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+
+      vi.setSystemTime(Date.now() + QUIZ_OPEN_MIN_INTERVAL_MS);
+      host.ws.send(open("quiz-second-001"));
+      await vi.waitFor(() => expect(guest.received).toHaveLength(2));
+
+      expect(eventsOf(guest.received)[1]).toMatchObject({ quizId: "quiz-second-001" });
+      expect(writes.kvPut).toBe(2);
+      host.ws.close();
+      guest.ws.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("close で出題を閉じたあとでも、間隔より早い open は無視する (出題の記録が無くても、メモリが覚えている)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { room, host } = await setup();
+      const guest = await connectParticipantWs(await joinRoom(room.roomId));
+      host.ws.send(open("quiz-first-0001"));
+      await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+      host.ws.send(close([], "B", "quiz-first-0001"));
+      await vi.waitFor(() => expect(guest.received).toHaveLength(2));
+
+      host.ws.send(open("quiz-second-001"));
+      await settle();
+      expect(guest.received).toHaveLength(2);
+
+      vi.setSystemTime(Date.now() + QUIZ_OPEN_MIN_INTERVAL_MS);
+      host.ws.send(open("quiz-third-0001"));
+      await vi.waitFor(() => expect(guest.received).toHaveLength(3));
+      host.ws.close();
+      guest.ws.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
