@@ -833,7 +833,7 @@ type ServerEvent =
   | { type: "snapshot"; comments: SealedComment[] } // 接続の直後に 1 回。ack されていないコメントを古い順に
   | { type: "comment"; comment: SealedComment } // 新しい投稿
   | { type: "reaction"; counts: Partial<Record<ReactionId, number>> } // 1 人の 1 秒ぶん。投稿者は載せない
-  | { type: "quiz-answer"; quizId: string; choice: "A" | "B" | "C" | "D"; user: { id: string; name: string }; elapsedMs: number }; // 出題を開いたホストにだけ届く (→ 4.8)
+  | { type: "quiz-answer"; quizId: string; choice: "A" | "B" | "C" | "D"; user: { id: string; name: string }; elapsedMs: number }; // 出題が開いているあいだだけ、ホストの接続に届く (→ 4.8)
 
 type HostMessage =
   | { type: "ack"; seq: number } // seq 以下のコメントをサーバーが捨ててよい

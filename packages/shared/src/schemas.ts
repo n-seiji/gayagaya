@@ -198,7 +198,7 @@ export const serverEventSchema = v.variant("type", [
     counts: reactionCountsSchema,
   }),
   // 出題中に、参加者の答えをすぐ中継する。保存はしない。経過時間はサーバーの時計で測った、出題からの時間 (参加者の端末の時計は使わない)。
-  // 出題を開いたホストにだけ届く (開かないホストは、この種類のイベントを受け取らない)。
+  // 出題が開いているあいだだけ届く (出題の無いルームのホストは、この種類のイベントを受け取らない)。
   v.object({
     type: v.literal("quiz-answer"),
     quizId: quizIdSchema,
