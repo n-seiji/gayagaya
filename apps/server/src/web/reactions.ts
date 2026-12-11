@@ -60,7 +60,7 @@ const floatPlainEmoji = (wrap: HTMLElement, emoji: string): void => {
 
 export type ReactionBar = Readonly<{ element: HTMLElement; stop: () => void }>;
 
-/** リアクションのボタン 7 つ。押された回数は 1 秒ごとにまとめて送る (設計書 4.5)。 */
+/** リアクションのボタン。押された回数は 1 秒ごとにまとめて送る (設計書 4.5)。 */
 export const createReactionBar = (roomId: string): ReactionBar => {
   const bar = element("div", "reaction-bar");
   const hint = element("span", "reaction-full-hint", REACTION_FULL_HINT);

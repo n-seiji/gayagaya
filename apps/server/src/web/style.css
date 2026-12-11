@@ -41,7 +41,7 @@
   --text-hero: 44px;
 
   --touch: 44px;
-  --bar-height: 64px;
+  --bar-height: 124px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --font:
     system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
@@ -703,6 +703,7 @@ a {
   left: 0;
   z-index: 10;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-1);
   padding: var(--space-2) max(var(--space-2), calc((100vw - 480px) / 2))
@@ -716,10 +717,10 @@ a {
   border-top-color: var(--accent);
 }
 
+/* 11 個を 6 + 5 の 2 段に折る。360px の画面でも 1 つが 54px 幅 x 48px 高さで、押せる大きさ (44px) を保つ。 */
 .reaction-button-wrap {
   position: relative;
-  flex: 1;
-  max-width: 64px;
+  flex: 0 0 calc((100% - 5 * var(--space-1)) / 6);
 }
 
 .reaction-button {

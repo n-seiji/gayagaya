@@ -106,11 +106,16 @@ body {
 }
 
 .effect-heart,
-.effect-rocket {
+.effect-rocket,
+.effect-runner {
   position: absolute;
   line-height: 1;
   will-change: transform, opacity;
   pointer-events: none;
+}
+
+.effect-runner {
+  left: 0;
 }
 
 .effect-wow-text {
