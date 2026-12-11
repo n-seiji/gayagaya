@@ -39,7 +39,6 @@ export const SUPERCHAT_NONE_LABEL = "None";
 export const COMMENT_PLACEHOLDER = "Type a comment";
 export const COMMENT_ARIA_LABEL = "Comment";
 export const charsLeftText = (left: number): string => `${left} left`;
-export const PREVIEW_PLACEHOLDER = "It flows like this";
 
 export const SETTINGS_TITLE = "Flow settings";
 export const DIRECTION_GROUP_LABEL = "Direction";

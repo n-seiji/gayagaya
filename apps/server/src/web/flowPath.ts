@@ -1,7 +1,6 @@
 import { shapeOffset, type Direction, type PathShape } from "@gayagaya/shared";
 
 export type Point = Readonly<{ x: number; y: number }>;
-export type Size = Readonly<{ width: number; height: number }>;
 
 /** 向きごとの進行方向 (x は右、y は下が正)。 */
 export const DIRECTION_VECTORS: Readonly<Record<Direction, Point>> = {
@@ -32,35 +31,4 @@ export const pathPoints = (
     const shift = amplitude * shapeOffset(shape, t);
     return { x: from.x + dx * t + normal.x * shift, y: from.y + dy * t + normal.y * shift };
   });
-};
-
-const entryCoordinate = (axis: number, box: number, size: number): number => {
-  if (axis < 0) return box;
-  if (axis > 0) return -size;
-  return (box - size) / 2;
-};
-
-const exitCoordinate = (axis: number, box: number, size: number): number => {
-  if (axis < 0) return -size;
-  if (axis > 0) return box;
-  return (box - size) / 2;
-};
-
-/** 箱の外から入って反対側の外へ抜ける、文字の左上の始点と終点。 */
-export const crossingEndpoints = (
-  direction: Direction,
-  box: Size,
-  item: Size,
-): Readonly<{ from: Point; to: Point }> => {
-  const vector = DIRECTION_VECTORS[direction];
-  return {
-    from: {
-      x: entryCoordinate(vector.x, box.width, item.width),
-      y: entryCoordinate(vector.y, box.height, item.height),
-    },
-    to: {
-      x: exitCoordinate(vector.x, box.width, item.width),
-      y: exitCoordinate(vector.y, box.height, item.height),
-    },
-  };
 };

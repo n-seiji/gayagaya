@@ -584,44 +584,6 @@ a {
   font-weight: 600;
 }
 
-/*
- * 流れ方のプレビュー。発表者の画面を小さくした「画面」で、打った文字が選んだ向き・速度・色・大きさで流れる。
- * 文字の見た目は発表者の画面 (overlay/style.css の .comment) と同じ: 太字に黒の縁取り。
- */
-.flow-preview {
-  position: relative;
-  height: 144px;
-  margin: var(--space-3) 0 var(--space-4);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  /* 投影の光が中央に当たっているような、同じ黒の中の濃淡。色は足さない。 */
-  background: radial-gradient(ellipse at 50% 45%, #14161c 0%, var(--stage) 75%);
-}
-
-.flow-preview-text {
-  position: absolute;
-  top: 0;
-  left: 0;
-  color: var(--preview-color, #fff);
-  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
-  font-size: var(--preview-size, 22px);
-  font-weight: 800;
-  line-height: 1.4;
-  white-space: nowrap;
-  -webkit-text-stroke: 0.16em #000;
-  paint-order: stroke fill;
-  will-change: transform;
-}
-
-/* 何も打っていない間は、案内の文字を目立たない色で流す。 */
-.flow-preview.is-idle .flow-preview-text {
-  color: var(--text-faint);
-  font-size: var(--text-md);
-  font-weight: 500;
-  -webkit-text-stroke: 0;
-}
-
 .error {
   min-height: 1.5em;
   margin: var(--space-2) 0;

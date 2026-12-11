@@ -5,7 +5,7 @@ export const PATH_SHAPES = ["straight", "curve", "zigzag"] as const;
 /** コメントの道の形。向きの矢印の形と対応させる。 */
 export type PathShape = (typeof PATH_SHAPES)[number];
 
-/** 向きごとの道の形。投稿ページのプレビューとオーバーレイの動きが同じ表を見る。 */
+/** 向きごとの道の形。投稿ページの飛んでいく文字とオーバーレイの動きが同じ表を見る。 */
 export const DIRECTION_SHAPES: Readonly<Record<Direction, PathShape>> = {
   rtl: "straight",
   ltr: "straight",

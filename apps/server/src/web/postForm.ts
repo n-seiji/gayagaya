@@ -11,7 +11,6 @@ import { appendAll, element } from "./dom";
 import { flyOff } from "./flyOff";
 import { createNudge } from "./firstPost";
 import { reveal, shake } from "./motion";
-import { createFlowPreview } from "./preview";
 import type { FlowSettings } from "./settings";
 import {
   COMMENT_ARIA_LABEL,
@@ -129,7 +128,7 @@ const createErrorLine = () => {
   return { element: line, show };
 };
 
-/** 投稿のカード (設計書 7)。見出し、本文、スパチャ、プレビュー、エラー、送信ボタンをまとめる。 */
+/** 投稿のカード (設計書 7)。見出し、本文、スパチャ、エラー、送信ボタンをまとめる。 */
 export const createPostForm = (
   roomId: string,
   publicKey: Uint8Array<ArrayBuffer>,
@@ -143,16 +142,13 @@ export const createPostForm = (
   const title = element("h2", "card-title", FORM_TITLE);
   title.id = "post-card-title";
   form.setAttribute("aria-labelledby", title.id);
-  const preview = createFlowPreview(flow);
   const composer = createComposer(() => {
-    preview.setText(composer.input.value);
     refreshSubmit();
   });
-  // 枠と点は画面になじむ色 (uiColor)、プレビューと飛ぶ文字は発表者の画面に流れる色 (color) を使う。
+  // 枠と点は画面になじむ色 (uiColor)、飛ぶ文字は発表者の画面に流れる色 (color) を使う。
   const superchat = createSuperchatGroup((amount) => {
     const tier = superchatOf(amount);
     composer.setSuperchatColor(tier?.uiColor);
-    preview.setColor(tier?.color);
   });
   const error = createErrorLine();
   const submitButton = createSubmitButton();
@@ -160,7 +156,6 @@ export const createPostForm = (
   const nudge = createNudge(submitButton.setNudge);
   submitButton.setNudge(true);
   composer.setText(firstLine);
-  preview.setText(firstLine);
 
   const canSend = (): boolean => !busy && isSendable(composer.input.value, composer.remaining());
   function refreshSubmit(): void {
@@ -170,10 +165,8 @@ export const createPostForm = (
 
   const resetAfterSend = (): void => {
     composer.setText("");
-    preview.setText("");
     superchat.set(undefined);
     composer.setSuperchatColor(undefined);
-    preview.setColor(undefined);
   };
 
   const submit = async (): Promise<void> => {
@@ -220,21 +213,12 @@ export const createPostForm = (
     form.requestSubmit();
   });
 
-  appendAll(
-    form,
-    title,
-    composer.element,
-    preview.element,
-    superchat.element,
-    error.element,
-    submitButton.element,
-  );
+  appendAll(form, title, composer.element, superchat.element, error.element, submitButton.element);
 
   return {
     element: form,
     setFlow: (next) => {
       flow = next;
-      preview.setFlow(next);
     },
     showError: error.show,
   };
