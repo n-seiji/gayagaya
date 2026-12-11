@@ -1,6 +1,11 @@
 import { PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
-import { decideAfterClose, participantSocketUrl, reconnectDelayMs } from "./participantSocket";
+import {
+  decideAfterClose,
+  parseParticipantEvent,
+  participantSocketUrl,
+  reconnectDelayMs,
+} from "./participantSocket";
 
 const ABNORMAL_CLOSE = 1006;
 
@@ -61,5 +66,22 @@ describe("decideAfterClose", () => {
       delayMs: 1000,
       failedAttempts: 1,
     });
+  });
+});
+
+describe("parseParticipantEvent", () => {
+  const open = { type: "quiz-open", quizId: "quiz-0123456789", remainingMs: 5000, answered: null };
+
+  it("形の正しいイベントを通す", () => {
+    expect(parseParticipantEvent(JSON.stringify(open))).toEqual(open);
+  });
+
+  it.each([
+    ["JSON でない", "not json"],
+    ["知らない種類", JSON.stringify({ type: "snapshot", comments: [] })],
+    ["選択肢が A〜D でない", JSON.stringify({ ...open, answered: "E" })],
+    ["残り時間が負", JSON.stringify({ ...open, remainingMs: -1 })],
+  ])("%s は捨てる", (_label, raw) => {
+    expect(parseParticipantEvent(raw)).toBeNull();
   });
 });

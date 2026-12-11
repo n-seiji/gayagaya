@@ -817,3 +817,162 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+/*
+ * クイズの答え。出題中だけ上部のバーの下に出る。A〜D の大きなボタンを 2 x 2 に並べ、
+ * 360px の幅でも 1 つが幅 140px ほど、高さ 72px (最小の 48px を超える) で押せる。問題文は出さない (大きな画面だけに出る)。
+ */
+.quiz-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+  padding: var(--space-4);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.quiz-panel[hidden] {
+  display: none;
+}
+
+.quiz-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 800;
+}
+
+.quiz-timer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.quiz-timer-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.quiz-timer-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 0.25s linear;
+}
+
+.quiz-countdown {
+  min-width: 3ch;
+  font-size: var(--text-lg);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.quiz-answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.quiz-answer {
+  min-height: 72px;
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 32px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.quiz-answer:active:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.quiz-answer:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.quiz-status,
+.quiz-answer-was {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.quiz-picked {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 800;
+}
+
+/* 正解した人にだけ、はっきり出す。間違い・無回答は枠も文字も控えめにして、正解の文字だけを見せる。 */
+.quiz-panel.is-correct {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  text-align: center;
+}
+
+.quiz-panel.is-quiet {
+  border-color: var(--line);
+}
+
+.quiz-correct {
+  margin: 0;
+  color: var(--ok);
+  font-size: var(--text-hero);
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.quiz-rank,
+.quiz-streak {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 800;
+}
+
+.quiz-streak {
+  color: var(--accent);
+}
+
+.quiz-dismiss {
+  min-height: var(--touch);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.quiz-confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.quiz-confetti-piece {
+  position: absolute;
+  top: 0;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quiz-timer-fill {
+    transition: none;
+  }
+}

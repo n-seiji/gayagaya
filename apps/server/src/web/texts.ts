@@ -46,3 +46,17 @@ export const SPEED_GROUP_LABEL = "Speed";
 export const SETTINGS_NOTE = "Your direction and speed are remembered for next time.";
 
 export const REACTION_FULL_HINT = "Slow down, wait a moment";
+
+export const QUIZ_TITLE = "Quiz time";
+export const QUIZ_PICK_HINT = "Pick an answer. The question is on the big screen.";
+export const QUIZ_WAITING_TEXT = "Waiting for the result…";
+export const QUIZ_TIMES_UP_TEXT = "Time's up. Waiting for the result…";
+export const QUIZ_OFFLINE_TEXT = "Reconnecting… your answer can't be sent right now.";
+export const QUIZ_CORRECT_TEXT = "Correct!";
+export const QUIZ_DISMISS_LABEL = "Close";
+export const quizAnswerLabel = (letter: string): string => `Answer ${letter}`;
+export const quizPickedText = (letter: string): string => `You picked ${letter}`;
+export const quizAnswerWasText = (letter: string): string => `The answer was ${letter}`;
+export const quizRankText = (rank: number): string => `You're #${rank}`;
+export const quizStreakText = (streak: number): string => `${streak} in a row`;
+export const quizSecondsText = (seconds: number): string => `${seconds}s`;

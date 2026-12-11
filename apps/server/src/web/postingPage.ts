@@ -4,6 +4,7 @@ import { appendAll, element } from "./dom";
 import { pickFirstLine } from "./firstPost";
 import { createParticipantSocket } from "./participantSocket";
 import { createPostForm } from "./postForm";
+import { createQuizPanel } from "./quizPanel";
 import { createReactionBar } from "./reactions";
 import { roomKeys } from "./roomKey";
 import { createSettingsCard } from "./settingsCard";
@@ -21,7 +22,7 @@ const createTopBar = (user: SessionUser, onLeave: () => void): HTMLElement => {
   return bar;
 };
 
-/** 参加済みの画面。上から、上部のバー、設定、投稿、リアクションのバーを置く (設計書 7)。 */
+/** 参加済みの画面。上から、上部のバー、(出題中だけ) クイズの答え、設定、投稿、リアクションのバーを置く (設計書 7)。 */
 export const renderPosting = (
   root: HTMLElement,
   roomId: string,
@@ -30,7 +31,13 @@ export const renderPosting = (
 ): void => {
   const flow = loadFlowSettings();
   const form = createPostForm(roomId, publicKey, flow, pickFirstLine(Math.random, user.name));
-  const socket = createParticipantSocket(roomId);
+  const quiz = createQuizPanel({
+    sendAnswer: (quizId, choice) => socket.sendQuizAnswer(quizId, choice),
+  });
+  const socket = createParticipantSocket(roomId, {
+    onEvent: quiz.handleEvent,
+    onOpenChange: quiz.setConnected,
+  });
   const reactions = createReactionBar(socket);
   const settings = createSettingsCard(flow, form.setFlow);
 
@@ -43,6 +50,7 @@ export const renderPosting = (
       }
       // 退出したら定期送信と接続を止め、ルームの公開鍵を忘れる。設定は localStorage に残す。
       reactions.stop();
+      quiz.stop();
       socket.close();
       roomKeys.forget(roomId);
       window.location.reload();
@@ -50,6 +58,13 @@ export const renderPosting = (
   };
 
   const container = element("main", "app");
-  appendAll(container, createTopBar(user, onLeave), settings, form.element, reactions.element);
+  appendAll(
+    container,
+    createTopBar(user, onLeave),
+    quiz.element,
+    settings,
+    form.element,
+    reactions.element,
+  );
   root.replaceChildren(container);
 };

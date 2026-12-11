@@ -1,4 +1,11 @@
-import { PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE, type ParticipantMessage } from "@gayagaya/shared";
+import {
+  PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE,
+  participantEventSchema,
+  type ParticipantEvent,
+  type ParticipantMessage,
+  type QuizChoice,
+} from "@gayagaya/shared";
+import * as v from "valibot";
 import type { ReactionCounts } from "./reactionBatch";
 
 /** 再接続の待ち時間の最初と上限 (ミリ秒)。接続のたびに Worker と Durable Object のリクエストを 1 つずつ使うので、叩き続けない。 */
@@ -55,9 +62,27 @@ export const decideAfterClose = (
   };
 };
 
+/** サーバーから届いた文字列 (WebSocket の境界) を検証する。通らないものは null。 */
+export const parseParticipantEvent = (raw: string): ParticipantEvent | null => {
+  try {
+    const result = v.safeParse(participantEventSchema, JSON.parse(raw));
+    return result.success ? result.output : null;
+  } catch {
+    return null;
+  }
+};
+
+export type ParticipantSocketHandlers = Readonly<{
+  onEvent: (event: ParticipantEvent) => void;
+  /** 送れる状態になった・ならなくなったとき。画面が「つながっていない」を見せるために使う。 */
+  onOpenChange: (open: boolean) => void;
+}>;
+
 export type ParticipantSocket = Readonly<{
   /** いま送れる状態か。 */
   isOpen: () => boolean;
+  /** クイズの答えを送る。送れたら true。閉じているときは送らず false (呼び出し側が「答えた」ことにしない)。 */
+  sendQuizAnswer: (quizId: string, choice: QuizChoice) => boolean;
   /** 開いているときだけ送る。閉じているときは何もしない (呼び出し側が持ち越す)。 */
   sendReactions: (counts: ReactionCounts) => void;
   /** 退出などで、以降は再接続せずに閉じる。 */
@@ -66,9 +91,12 @@ export type ParticipantSocket = Readonly<{
 
 /**
  * 参加者の WebSocket。開いたらすぐ接続し、切れたら間隔を空けて、回数を限って再接続する。
- * サーバーはこの接続へ何も送らないので、受信は扱わない。
+ * サーバーから届くのはクイズのイベントだけ。形を確かめて、通ったものを渡す。
  */
-export const createParticipantSocket = (roomId: string): ParticipantSocket => {
+export const createParticipantSocket = (
+  roomId: string,
+  handlers: ParticipantSocketHandlers,
+): ParticipantSocket => {
   let socket: WebSocket | undefined;
   let retryTimer: number | undefined;
   let failedAttempts = 0;
@@ -81,10 +109,18 @@ export const createParticipantSocket = (roomId: string): ParticipantSocket => {
     socket = ws;
     ws.addEventListener("open", () => {
       openedAt = Date.now();
+      handlers.onOpenChange(true);
+    });
+    ws.addEventListener("message", (event) => {
+      if (socket !== ws || typeof event.data !== "string") return;
+      const parsed = parseParticipantEvent(event.data);
+      if (parsed) handlers.onEvent(parsed);
+      else console.warn("読めないメッセージを捨てました");
     });
     ws.addEventListener("close", (event) => {
       if (socket !== ws) return;
       socket = undefined;
+      handlers.onOpenChange(false);
       const openMs = openedAt === undefined ? 0 : Date.now() - openedAt;
       openedAt = undefined;
       onClose(event.code, openMs);
@@ -119,6 +155,12 @@ export const createParticipantSocket = (roomId: string): ParticipantSocket => {
 
   return {
     isOpen: () => socket?.readyState === WebSocket.OPEN,
+    sendQuizAnswer: (quizId, choice) => {
+      if (socket?.readyState !== WebSocket.OPEN) return false;
+      const message: ParticipantMessage = { type: "quiz-answer", quizId, choice };
+      socket.send(JSON.stringify(message));
+      return true;
+    },
     sendReactions: (counts) => {
       if (socket?.readyState !== WebSocket.OPEN) return;
       const message: ParticipantMessage = { type: "reactions", counts };
@@ -131,6 +173,7 @@ export const createParticipantSocket = (roomId: string): ParticipantSocket => {
       document.removeEventListener("visibilitychange", resume);
       socket?.close(WS_CLOSE_NORMAL);
       socket = undefined;
+      handlers.onOpenChange(false);
     },
   };
 };
