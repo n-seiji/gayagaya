@@ -125,9 +125,12 @@ const QUIZ_OPEN: readonly Note[] = [
   tone("sine", B5 * 2, 0.3, 0.3, 0.06),
 ];
 
-const QUIZ_TICK: readonly Note[] = [tone("sine", 1000, 0, 0.06, 0.2, 0.004)];
+// 短い 1 kHz の正弦波は、音量を 0.2 にすると実機で最大 0.05 ほどにしかならず聞こえなかった。
+// 音符の音量は上限 (0.6) まで上げ、立ち上がりも既定 (約 12 ミリ秒) に戻して 0.18 ほどにしている
+// (立ち上がりを 3 ミリ秒にすると 0.13、音量を下げるとさらに下がる。圧縮器が短い音ほど効きにくいため)。
+const QUIZ_TICK: readonly Note[] = [tone("sine", 1000, 0, 0.09, 0.6)];
 // 最後の 1 つだけ、少し高くて長い。
-const QUIZ_TICK_FINAL: readonly Note[] = [tone("sine", 1320, 0, 0.1, 0.24, 0.004)];
+const QUIZ_TICK_FINAL: readonly Note[] = [tone("sine", 1320, 0, 0.1, 0.6)];
 
 const QUIZ_REVEAL: readonly Note[] = [
   tone("triangle", G5, 0, 0.2, 0.3),

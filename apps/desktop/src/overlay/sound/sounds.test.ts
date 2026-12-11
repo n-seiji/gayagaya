@@ -107,6 +107,20 @@ describe("音の形", () => {
     expect(final?.freq).toBeGreaterThan(normal?.freq ?? Infinity);
   });
 
+  // 実機の player で offline 描画した最大の振幅は、tick 0.18 / final 0.18 (highTip は 0.28 ほど)。
+  // 1 kHz の短い音は包絡で大半を失うので、音符の音量は上限近くにして、立ち上がりを遅めにしてある。
+  it("秒読みは 1 音で 80〜100 ミリ秒で、聞こえる大きさ (音符の音量は上限の 8 割以上) にする", () => {
+    for (const name of ["quizTick", "quizTickFinal"] as const) {
+      const notes = soundNotes(name);
+      expect(notes).toHaveLength(1);
+      const note = notes[0];
+      expect(note?.duration).toBeGreaterThanOrEqual(0.08);
+      expect(note?.duration).toBeLessThanOrEqual(0.1);
+      expect(note?.peak).toBeGreaterThanOrEqual(NOTE_PEAK_CAP * 0.8);
+      expect(note?.attack).toBeGreaterThanOrEqual(0.01);
+    }
+  });
+
   it("quizReveal は上の音で終わる", () => {
     const sorted = tones("quizReveal");
     expect(sorted[0]?.freq).toBeLessThan(sorted.at(-1)?.freq ?? 0);
