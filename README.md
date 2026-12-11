@@ -26,6 +26,7 @@ The server only relays messages. Comments are kept on the host's Mac, and the se
   Only the comment text is encrypted.
 - **The limit of this protection.** The participant page's JavaScript is served by the same server, so a server that served malicious JavaScript could read comments before they are encrypted.
   The encryption protects against comments leaking from the server's storage, logs or the network, not against a server that is willing to attack its own users.
+  It keeps comments secret but doesn't prove who wrote them: anyone who has the public key, the server included, can make a sealed comment.
   For the same reason the public key is held by the server and isn't put in the link or QR code.
   The page needs HTTPS (or `localhost`) because browsers only offer encryption there.
 - **Limits.** One comment per second per person. Per network (IP address): up to 3 rooms per 24 hours,
