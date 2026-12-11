@@ -22,7 +22,7 @@ The server only relays messages. Comments are kept on the host's Mac, and the se
   and only the host's app can open it. Comments the app can't open are dropped.
 - **What the server stores.** The room's creation time, a hash of the host key, the host's public key, and comments the app hasn't acknowledged yet, still encrypted.
   For rate limits it also keeps room-creation times under a keyed hash of the network address, never the address itself.
-- **What the server can still see.** Nicknames, direction, speed, ｶﾞﾔ (superchat) amounts, reactions, when each comment was sent, and the length of its ciphertext.
+- **What the server can still see.** Nicknames, direction, speed, tip amounts, reactions, when each comment was sent, and the length of its ciphertext.
   Only the comment text is encrypted.
 - **The limit of this protection.** The participant page's JavaScript is served by the same server, so a server that served malicious JavaScript could read comments before they are encrypted.
   The encryption protects against comments leaking from the server's storage, logs or the network, not against a server that is willing to attack its own users.
@@ -32,8 +32,7 @@ The server only relays messages. Comments are kept on the host's Mac, and the se
 - **Limits.** One comment per second per person. Per network (IP address): up to 3 rooms per 24 hours,
   and caps on comments, reactions and joins per room, sized for a venue of 100 to 200 people behind one Wi-Fi.
   Local development on `localhost` is not limited by network.
-- **Super chat amounts.** A comment can carry an amount (100 to 10,000) shown in color. The unit is ｶﾞﾔ.
-  It is not money and nothing is charged.
+- **Tip amounts.** A comment can carry an amount (100 to 10,000) shown in color. Amounts are shown with 💰 and are not money; nothing is charged.
 - **Effects.** Short comments are drawn bigger. The same text repeated by several people turns into a wall of 弾幕.
   Busy moments trigger FEVER, with a glowing screen edge. Reactions have their own effects when many pile up.
 

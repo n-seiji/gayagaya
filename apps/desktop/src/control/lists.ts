@@ -1,12 +1,12 @@
 import {
   SUPERCHATS,
   TAGLINE,
-  formatGaya,
+  formatAmount,
   type Comment,
   type SuperchatAmount,
 } from "@gayagaya/shared";
 import { DIRECTION_GLYPHS } from "./directions";
-import { appendGayaText, button, el, formatTime } from "./dom";
+import { button, el, formatTime } from "./dom";
 import type { UserTotal } from "./state";
 
 /** 一覧に出す色。発表者の画面に流れる色 (color) ではなく、暗い面になじむ色 (uiColor) を使う。 */
@@ -21,8 +21,7 @@ const commentMeta = (comment: Comment): HTMLElement => {
     el("span", "comment-time", formatTime(comment.createdAt)),
   );
   if (comment.superchatAmount !== null) {
-    const amount = el("span", "superchat");
-    appendGayaText(amount, formatGaya(comment.superchatAmount));
+    const amount = el("span", "superchat", formatAmount(comment.superchatAmount));
     amount.style.color = superchatColor(comment.superchatAmount) ?? "";
     meta.append(amount);
   }
@@ -47,9 +46,10 @@ const commentRow = (comment: Comment, onDelete: (id: string) => Promise<void>): 
 
 const userRow = (user: UserTotal): HTMLElement => {
   const row = el("li", "user-row");
-  const total = el("span", "user-total");
-  appendGayaText(total, formatGaya(user.total));
-  row.append(el("span", "user-name", user.name), total);
+  row.append(
+    el("span", "user-name", user.name),
+    el("span", "user-total", formatAmount(user.total)),
+  );
   return row;
 };
 

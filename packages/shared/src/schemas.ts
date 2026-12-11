@@ -58,7 +58,7 @@ export const sealedBodySchema = v.pipe(
 
 export const directionSchema = v.picklist(DIRECTIONS, "Pick a valid direction.");
 
-export const superchatAmountSchema = v.picklist(SUPERCHAT_AMOUNTS, "Pick a valid ｶﾞﾔ amount.");
+export const superchatAmountSchema = v.picklist(SUPERCHAT_AMOUNTS, "Pick a valid amount.");
 
 export const flowSpeedSchema = v.custom<FlowSpeed>(isFlowSpeed, "Pick a valid speed.");
 

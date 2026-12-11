@@ -1,10 +1,10 @@
 import {
   HEAT_COMMENT_WEIGHT,
   HEAT_REACTION_WEIGHT,
-  HIGH_SUPERCHAT_MIN_AMOUNT_GAYA,
-  SUPERCHAT_CONFETTI_MIN_AMOUNT_GAYA,
+  HIGH_SUPERCHAT_MIN_AMOUNT,
+  SUPERCHAT_CONFETTI_MIN_AMOUNT,
   SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS,
-  formatGaya,
+  formatAmount,
 } from "@gayagaya/shared";
 import { playCenterText } from "./centerText";
 import { createCommentLayer } from "./comments";
@@ -71,7 +71,7 @@ let milestoneTrackingState = baselineMilestoneState([]);
 
 const celebrateMilestone = (milestone: number): void => {
   playClapCrackers(stage);
-  playCenterText(stage, `${formatGaya(milestone)} total!`, SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS);
+  playCenterText(stage, `${formatAmount(milestone)} total!`, SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS);
 };
 
 window.gayagaya.onOverlayEvent((event) => {
@@ -81,10 +81,10 @@ window.gayagaya.onOverlayEvent((event) => {
     comments.flow(event.comment);
     applyHeat({ at: Date.now(), weight: HEAT_COMMENT_WEIGHT });
     const amount = event.comment.superchatAmount;
-    if (amount !== null && amount >= HIGH_SUPERCHAT_MIN_AMOUNT_GAYA) {
+    if (amount !== null && amount >= HIGH_SUPERCHAT_MIN_AMOUNT) {
       spotlight.enqueue(event.comment);
     }
-    if (amount !== null && amount >= SUPERCHAT_CONFETTI_MIN_AMOUNT_GAYA) {
+    if (amount !== null && amount >= SUPERCHAT_CONFETTI_MIN_AMOUNT) {
       playPartyConfetti(stage);
     }
     const result = applyMilestoneComment(milestoneTrackingState, event.comment);

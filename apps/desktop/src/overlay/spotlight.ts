@@ -1,4 +1,9 @@
-import { HIGH_SUPERCHAT_DISPLAY_MS, SUPERCHATS, formatGaya, type Comment } from "@gayagaya/shared";
+import {
+  HIGH_SUPERCHAT_DISPLAY_MS,
+  SUPERCHATS,
+  formatAmount,
+  type Comment,
+} from "@gayagaya/shared";
 import { prefersReducedMotion } from "./motion";
 
 const ENTER_MS = 520;
@@ -26,7 +31,7 @@ const buildCard = (comment: Comment, amount: number): HTMLElement => {
   head.className = "superchat-spotlight-head";
   const money = document.createElement("span");
   money.className = "superchat-spotlight-amount";
-  money.textContent = formatGaya(amount);
+  money.textContent = formatAmount(amount);
   const name = document.createElement("span");
   name.className = "superchat-spotlight-name";
   name.textContent = comment.user.name;

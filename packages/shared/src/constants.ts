@@ -91,14 +91,14 @@ export const flowDurationMs = (speed: FlowSpeed): number => FLOW_SPEEDS[speed].d
 /** 投稿入力と localStorage の境界で、速度が選択肢のどれかを確かめる。 */
 export const isFlowSpeed = (value: unknown): value is FlowSpeed =>
   typeof value === "string" && Object.hasOwn(FLOW_SPEEDS, value);
-/** 高額スパチャとして画面上部に表示する最低金額 (ｶﾞﾔ、設計書 8.6)。 */
-export const HIGH_SUPERCHAT_MIN_AMOUNT_GAYA = 5000;
+/** 高額スパチャとして画面上部に表示する最低金額 (設計書 8.6)。 */
+export const HIGH_SUPERCHAT_MIN_AMOUNT = 5000;
 /** 画面上部の高額スパチャ表示を出す時間 (ミリ秒、設計書 8.6)。 */
 export const HIGH_SUPERCHAT_DISPLAY_MS = 5000;
-/** 紙吹雪を足すスパチャの最低金額 (ｶﾞﾔ、設計書 8.6)。 */
-export const SUPERCHAT_CONFETTI_MIN_AMOUNT_GAYA = 10000;
-/** 合計金額の節目の刻み (ｶﾞﾔ、設計書 8.6)。合計が節目を厳密に超えたときに祝う。 */
-export const SUPERCHAT_TOTAL_MILESTONE_STEP_GAYA = 10000;
+/** 紙吹雪を足すスパチャの最低金額 (設計書 8.6)。 */
+export const SUPERCHAT_CONFETTI_MIN_AMOUNT = 10000;
+/** 合計金額の節目の刻み (設計書 8.6)。合計が節目を厳密に超えたときに祝う。 */
+export const SUPERCHAT_TOTAL_MILESTONE_STEP = 10000;
 /** 合計の節目の表示を出す時間 (ミリ秒、設計書 8.6)。 */
 export const SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS = 3000;
 

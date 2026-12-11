@@ -1,4 +1,4 @@
-import { SUPERCHAT_TOTAL_MILESTONE_STEP_GAYA, type Comment } from "@gayagaya/shared";
+import { SUPERCHAT_TOTAL_MILESTONE_STEP, type Comment } from "@gayagaya/shared";
 
 /** 合計金額の追跡状態 (設計書 8.6)。`total` は部屋の全員のスパチャ合計。 */
 export type MilestoneTrackingState = Readonly<{ total: number }>;
@@ -19,20 +19,20 @@ const amountOf = (comment: Comment): number => comment.superchatAmount ?? 0;
 export const crossedMilestone = (
   previousTotal: number,
   newTotal: number,
-  stepGaya: number,
+  step: number,
 ): number | null => {
   if (
     !Number.isFinite(previousTotal) ||
     !Number.isFinite(newTotal) ||
-    !Number.isFinite(stepGaya) ||
-    stepGaya <= 0
+    !Number.isFinite(step) ||
+    step <= 0
   ) {
     return null;
   }
   if (newTotal <= previousTotal) return null;
   // 新しい合計より小さい一番上の節目。ちょうど節目に着地した場合はその手前になる。
-  const candidate = (Math.ceil(newTotal / stepGaya) - 1) * stepGaya;
-  if (candidate < stepGaya) return null;
+  const candidate = (Math.ceil(newTotal / step) - 1) * step;
+  if (candidate < step) return null;
   return previousTotal <= candidate ? candidate : null;
 };
 
@@ -52,6 +52,6 @@ export const applyMilestoneComment = (
   const total = state.total + amountOf(comment);
   return {
     state: { total },
-    milestone: crossedMilestone(state.total, total, SUPERCHAT_TOTAL_MILESTONE_STEP_GAYA),
+    milestone: crossedMilestone(state.total, total, SUPERCHAT_TOTAL_MILESTONE_STEP),
   };
 };
