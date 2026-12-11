@@ -1,5 +1,5 @@
 import type { Comment } from "@gayagaya/shared";
-import type { ControlEvent, RoomState } from "../shared/types";
+import type { ControlEvent, QuizState, RoomState } from "../shared/types";
 
 /**
  * 操作窓の表示状態。コメントは新しい順 (seq の降順) に保持し、
@@ -9,9 +9,14 @@ import type { ControlEvent, RoomState } from "../shared/types";
 export type ControlState = Readonly<{
   room: RoomState | null;
   comments: readonly Comment[];
+  quiz: QuizState;
 }>;
 
-export const initialControlState: ControlState = { room: null, comments: [] };
+export const initialControlState: ControlState = {
+  room: null,
+  comments: [],
+  quiz: { kind: "idle" },
+};
 
 const byNewest = (a: Comment, b: Comment): number => b.seq - a.seq;
 
@@ -22,6 +27,8 @@ export const applyControlEvent = (state: ControlState, event: ControlEvent): Con
       return { ...state, room: event.state };
     case "history":
       return { ...state, comments: [...event.comments].sort(byNewest) };
+    case "quiz":
+      return { ...state, quiz: event.state };
     case "comment": {
       const rest = state.comments.filter((c) => c.id !== event.comment.id);
       return { ...state, comments: [...rest, event.comment].sort(byNewest) };

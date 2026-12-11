@@ -47,6 +47,8 @@ class FakeSocket {
   static logFile = "";
   readonly listeners = new Map<string, ((event: { data?: string; code?: number }) => void)[]>();
   readonly acks: { seq: number; linesOnDisk: number }[] = [];
+  /** ack 以外も含め、送った文字列をそのまま控える。 */
+  readonly frames: string[] = [];
   readyState = 1;
   constructor(readonly url: string) {
     FakeSocket.current = this;
@@ -62,6 +64,7 @@ class FakeSocket {
   }
   closed = false;
   send(data: string): void {
+    this.frames.push(data);
     const text = readFileSyncSafe(FakeSocket.logFile);
     this.acks.push({
       seq: (JSON.parse(data) as { seq: number }).seq,
@@ -194,6 +197,92 @@ describe("RoomController", () => {
     expect(overlay.filter((e) => e.type === "comment")).toHaveLength(flowed);
     expect(readFileSyncSafe(FakeSocket.logFile).split("\n").filter(Boolean)).toHaveLength(2);
     expect(socket.acks.at(-1)?.seq).toBe(2);
+  });
+
+  describe("クイズ", () => {
+    const quizInput = {
+      question: "ひみつの問題文",
+      choices: ["ひみつ A", "ひみつ B", "ひみつ C", "ひみつ D"],
+      correct: "C",
+    } as const;
+    const quizFrames = (socket: FakeSocket) =>
+      socket.frames.map((frame) => JSON.parse(frame) as { type: string });
+
+    it("つながっていないあいだは出題を始められない", async () => {
+      const controller = newController(roomStore());
+      await controller.start();
+      const result = controller.startQuiz(quizInput);
+      expect(result.ok).toBe(false);
+    });
+
+    it("出題はサーバーへ ID と制限時間だけを送り、問題文・選択肢・正解は、閉じるまでソケットに載らない", async () => {
+      const { socket, controller } = await start();
+      expect(controller.startQuiz(quizInput)).toEqual({ ok: true });
+
+      const frames = quizFrames(socket);
+      expect(frames.map((frame) => frame.type)).toEqual(["quiz-open"]);
+      expect(socket.frames.join("")).not.toContain("ひみつ");
+      expect(socket.frames.join("")).not.toContain("correct");
+    });
+
+    it("サーバーから届いた答えを採点し、閉じたときに正解の文字と正解者の順位だけを送る", async () => {
+      const { socket, controller } = await start();
+      controller.startQuiz(quizInput);
+      const quizId = (quizFrames(socket)[0] as unknown as { quizId: string }).quizId;
+      const user = { id: "u-1", name: "Aさん" };
+      await deliver(socket, { type: "quiz-answer", quizId, choice: "C", user, elapsedMs: 1200 });
+      await deliver(socket, {
+        type: "quiz-answer",
+        quizId,
+        choice: "A",
+        user: { id: "u-2", name: "Bさん" },
+        elapsedMs: 800,
+      });
+
+      controller.closeQuizNow();
+
+      const close = JSON.parse(socket.frames.at(-1) ?? "{}");
+      expect(close).toEqual({
+        type: "quiz-close",
+        quizId,
+        correct: "C",
+        results: [{ userId: "u-1", rank: 1, streak: 1 }],
+      });
+      expect(socket.frames.at(-1)).not.toContain("ひみつ");
+      expect(overlay.filter((e) => e.type === "quiz").at(-1)).toMatchObject({
+        view: { phase: "revealed", correct: "C", winners: ["Aさん"] },
+      });
+    });
+
+    it("renderer に送るイベントに、締め切り前の正解は含まれない", async () => {
+      const { controller } = await start();
+      controller.startQuiz(quizInput);
+      expect(JSON.stringify([...control, ...overlay])).not.toContain('"correct"');
+    });
+
+    it("ルームを終えたら、出題も成績も消え、画面からも消す", async () => {
+      const { controller } = await start();
+      controller.startQuiz(quizInput);
+      await controller.endRoom();
+      expect(control.filter((e) => e.type === "quiz").at(-1)).toEqual({
+        type: "quiz",
+        state: { kind: "idle" },
+      });
+      expect(overlay.filter((e) => e.type === "quiz").at(-1)).toEqual({ type: "quiz", view: null });
+    });
+
+    it("操作窓や overlay が読み込み直したら、今のクイズの状態と画面を送り直す", async () => {
+      const { controller } = await start();
+      controller.startQuiz(quizInput);
+      expect(controller.initialControlEvents()).toContainEqual({
+        type: "quiz",
+        state: expect.objectContaining({ kind: "open" }),
+      });
+      expect(controller.initialOverlayEvents()).toContainEqual({
+        type: "quiz",
+        view: expect.objectContaining({ phase: "open" }),
+      });
+    });
   });
 
   it("リアクションはオーバーレイにだけ送る", async () => {

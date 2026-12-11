@@ -90,7 +90,7 @@ window.gayagaya.onOverlayEvent((event) => {
     const result = applyMilestoneComment(milestoneTrackingState, event.comment);
     milestoneTrackingState = result.state;
     if (result.milestone !== null) celebrateMilestone(result.milestone);
-  } else {
+  } else if (event.type === "reaction") {
     reactions.flow(event.counts);
     const total = Object.values(event.counts).reduce((sum, count) => sum + (count ?? 0), 0);
     applyHeat({ at: Date.now(), weight: total * HEAT_REACTION_WEIGHT });

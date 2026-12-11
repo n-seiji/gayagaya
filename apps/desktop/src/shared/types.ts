@@ -1,4 +1,10 @@
-import type { Comment, ReactionCounts, RoomAccess, ServerConfig } from "@gayagaya/shared";
+import type {
+  Comment,
+  QuizChoice,
+  ReactionCounts,
+  RoomAccess,
+  ServerConfig,
+} from "@gayagaya/shared";
 
 /** renderer に見せてよいルームの情報。ホストの鍵は含めない。 */
 export type RoomSession = Readonly<{
@@ -26,12 +32,55 @@ export type RoomState = Readonly<
   | { kind: "error"; reason: RoomErrorReason; message: string; room: RoomSession | null }
 >;
 
+/** 操作窓から送る出題。main が検証し直す。 */
+export type QuizStartInput = Readonly<{
+  question: string;
+  /** A, B, C, D の順に 4 つ。 */
+  choices: readonly string[];
+  correct: QuizChoice;
+}>;
+
+/** 出題を始められなかった理由は、操作窓にそのまま出せる文で返す。 */
+export type QuizStartResult = Readonly<{ ok: true } | { ok: false; message: string }>;
+
+/**
+ * クイズの状態機械 (idle → open → revealed → ranking → idle)。操作窓がボタンの出し分けに使う。
+ * 正解はここに入れない (締め切りまで、操作窓の入力欄の外へ出さない)。
+ */
+export type QuizState = Readonly<
+  | { kind: "idle" }
+  // `closesAt` は、この Mac の時計での締め切り (ミリ秒)。
+  | { kind: "open"; closesAt: number; answerCount: number }
+  | { kind: "revealed" }
+  | { kind: "ranking" }
+>;
+
+export type QuizRankingEntry = Readonly<{ rank: number; name: string; correctCount: number }>;
+
+/** オーバーレイに出すクイズの画面。`null` は何も出さない。 */
+export type QuizView = Readonly<
+  | { phase: "open"; question: string; choices: readonly string[]; closesAt: number }
+  | {
+      phase: "revealed";
+      question: string;
+      choices: readonly string[];
+      correct: QuizChoice;
+      counts: Readonly<Record<QuizChoice, number>>;
+      /** 正解した人の名前。答えが速い順で、表示する数に切ってある。 */
+      winners: readonly string[];
+      /** 表示しきれなかった正解者の数。 */
+      moreWinners: number;
+    }
+  | { phase: "ranking"; scope: "top" | "final"; entries: readonly QuizRankingEntry[] }
+>;
+
 /** main から操作窓へ送るイベント。 */
 export type ControlEvent = Readonly<
   | { type: "state"; state: RoomState }
   // 記録済みのコメント全部 (読み込み時、削除の後、バックログを受け取った後)。
   | { type: "history"; comments: readonly Comment[] }
   | { type: "comment"; comment: Comment }
+  | { type: "quiz"; state: QuizState }
 >;
 
 /** main からオーバーレイ窓へ送るイベント。`comment` は今届いた新しいものだけ。 */
@@ -40,6 +89,7 @@ export type OverlayEvent = Readonly<
   | { type: "history"; comments: readonly Comment[] }
   | { type: "comment"; comment: Comment }
   | { type: "reaction"; counts: ReactionCounts }
+  | { type: "quiz"; view: QuizView | null }
 >;
 
 /** 書き出しの結果。保存先を選ばなかったときは `cancelled`。 */
@@ -58,6 +108,11 @@ export type GayagayaApi = Readonly<{
   deleteComment: (id: string) => Promise<void>;
   copyJoinUrl: () => Promise<void>;
   exportComments: () => Promise<ExportResult>;
+  /** 出題する。問題文・選択肢・正解は main だけが持ち、締め切りまでこの Mac の外へ出さない。 */
+  startQuiz: (input: QuizStartInput) => Promise<QuizStartResult>;
+  closeQuizNow: () => Promise<void>;
+  showFinalResults: () => Promise<void>;
+  hideQuiz: () => Promise<void>;
   getOverlayVisible: () => Promise<boolean>;
   setOverlayVisible: (visible: boolean) => Promise<boolean>;
   onControlEvent: (listener: (event: ControlEvent) => void) => Unsubscribe;

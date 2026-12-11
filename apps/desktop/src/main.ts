@@ -60,6 +60,10 @@ ipcMain.handle("gayagaya:copyJoinUrl", () => {
   const url = controller.joinUrl();
   if (url) clipboard.writeText(url);
 });
+ipcMain.handle("gayagaya:startQuiz", (_event, input: unknown) => controller.startQuiz(input));
+ipcMain.handle("gayagaya:closeQuizNow", () => controller.closeQuizNow());
+ipcMain.handle("gayagaya:showFinalResults", () => controller.showFinalResults());
+ipcMain.handle("gayagaya:hideQuiz", () => controller.hideQuiz());
 ipcMain.handle("gayagaya:exportComments", exportComments);
 // 窓の読み込み完了を待つ push は renderer の購読開始より早いことがあるので、
 // renderer が購読してから「今の状態をください」と頼む形にする。

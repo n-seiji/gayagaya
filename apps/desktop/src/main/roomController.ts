@@ -1,9 +1,16 @@
 import path from "node:path";
 import type { Comment, SealedComment, ServerConfig, ServerEvent } from "@gayagaya/shared";
-import type { ControlEvent, OverlayEvent, RoomSession, RoomState } from "../shared/types";
+import type {
+  ControlEvent,
+  OverlayEvent,
+  QuizStartResult,
+  RoomSession,
+  RoomState,
+} from "../shared/types";
 import { ackSeq, openCommentLog, type CommentLog } from "./commentLog";
 import { HostConnection } from "./connection";
 import { createRoomOnServer, fetchServerConfig, parseCreateRoomOptions } from "./roomApi";
+import { QuizController } from "./quizController";
 import { createRoomKeys, restoreRoomKeys, type RoomKeys } from "./roomKeys";
 import { initialRoomState, reduceRoom, roomOf, type RoomEvent } from "./roomState";
 import type { RoomStore, StoredRoom } from "./roomStore";
@@ -45,8 +52,17 @@ export class RoomController {
   private ingestQueue: Promise<void> = Promise.resolve();
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly connection: HostConnection;
+  private readonly quiz: QuizController;
 
   constructor(private readonly deps: RoomControllerDeps) {
+    this.quiz = new QuizController({
+      isConnected: () => this.state.kind === "connected",
+      send: (message) => this.connection.send(message),
+      emitControl: deps.emitControl,
+      emitOverlay: deps.emitOverlay,
+      now: () => Date.now(),
+      newId: () => crypto.randomUUID(),
+    });
     this.connection = new HostConnection({
       onEvent: (event) => this.handleServerEvent(event),
       onStatus: (status) => {
@@ -63,11 +79,13 @@ export class RoomController {
     return [
       { type: "state", state: this.state },
       { type: "history", comments: this.log?.comments() ?? [] },
+      this.quiz.controlEvent(),
     ];
   }
 
   initialOverlayEvents(): readonly OverlayEvent[] {
-    return [{ type: "history", comments: this.log?.comments() ?? [] }];
+    const quiz = this.quiz.overlayEvent();
+    return [{ type: "history", comments: this.log?.comments() ?? [] }, ...(quiz ? [quiz] : [])];
   }
 
   /** 起動時に 1 回。保存されたルームがあれば、期限内なら再接続する。 */
@@ -133,6 +151,7 @@ export class RoomController {
       };
       const room = this.sessionOf(stored.room);
       await this.deps.store.save(stored);
+      this.quiz.reset();
       this.hostKey = created.hostKey;
       this.keys = keys;
       await this.attachRoom(room);
@@ -147,10 +166,28 @@ export class RoomController {
   /** 今のルームを手元から外す。サーバーのコピーは期限で消える。コメントの記録は残す。 */
   async endRoom(): Promise<void> {
     this.connection.stop();
+    this.quiz.reset();
     await this.deps.store.clear();
     this.detachRoom();
     this.dispatch({ type: "end" });
     this.broadcastHistory();
+  }
+
+  /** `rawInput` は操作窓から来た値なので、使う前に検証する。 */
+  startQuiz(rawInput: unknown): QuizStartResult {
+    return this.quiz.start(rawInput);
+  }
+
+  closeQuizNow(): void {
+    this.quiz.closeNow();
+  }
+
+  showFinalResults(): void {
+    this.quiz.showFinalResults();
+  }
+
+  hideQuiz(): void {
+    this.quiz.hide();
   }
 
   async deleteComment(id: string): Promise<void> {
@@ -170,6 +207,7 @@ export class RoomController {
 
   stop(): void {
     this.connection.stop();
+    this.quiz.reset();
     clearTimeout(this.expiryTimer);
   }
 
@@ -200,6 +238,7 @@ export class RoomController {
     if (next.kind !== "connecting" && next.kind !== "connected" && next.kind !== "disconnected") {
       this.connection.stop();
       clearTimeout(this.expiryTimer);
+      this.quiz.reset();
     }
     this.deps.emitControl({ type: "state", state: next });
   }
@@ -241,8 +280,10 @@ export class RoomController {
       this.deps.emitOverlay({ type: "reaction", counts: event.counts });
       return;
     }
-    // クイズの答えは、出題する側 (次のコミット) が扱う。
-    if (event.type === "quiz-answer") return;
+    if (event.type === "quiz-answer") {
+      this.quiz.handleAnswer(event);
+      return;
+    }
     const isSnapshot = event.type === "snapshot";
     const delivered = isSnapshot ? event.comments : [event.comment];
     // 届いた順に 1 件ずつ、封を開け、保存して、ack する (ack は保存が終わってから送るため。封を開けるのは非同期なので、列に並べないと順番が崩れる)。

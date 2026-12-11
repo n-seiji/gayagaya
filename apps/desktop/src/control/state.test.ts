@@ -26,6 +26,15 @@ describe("applyControlEvent", () => {
     expect(next.comments).toHaveLength(1);
   });
 
+  it("quiz はクイズの状態だけを置き換える", () => {
+    const next = applyControlEvent(
+      { ...initialControlState, comments: [comment(1)] },
+      { type: "quiz", state: { kind: "open", closesAt: 5, answerCount: 2 } },
+    );
+    expect(next.quiz).toEqual({ kind: "open", closesAt: 5, answerCount: 2 });
+    expect(next.comments).toHaveLength(1);
+  });
+
   it("history は一覧を置き換え、新しい順 (seq の降順) に並べる", () => {
     const next = applyControlEvent(
       { ...initialControlState, comments: [comment(9)] },
