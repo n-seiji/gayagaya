@@ -54,7 +54,7 @@ As a participant (any phone browser):
 
 1. Open the link or scan the QR code.
 2. Enter a nickname (up to 20 characters) and press **Join**.
-3. Type a comment (up to 140 characters), pick a direction and speed under **Flow settings**, optionally pick a ｶﾞﾔ amount, and press **Send**.
+3. Type a comment (up to 140 characters), pick a direction and speed under **Flow settings**, optionally pick an amount under **Tip**, and press **Send**.
 4. Tap the reaction buttons at the bottom to send reactions.
 
 ## Run locally
