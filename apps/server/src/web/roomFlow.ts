@@ -3,16 +3,25 @@ import { fetchMe, fetchRoomInfo } from "./api";
 import { renderJoin } from "./join";
 import { renderMessage } from "./message";
 import { renderPosting } from "./postingPage";
+import { roomKeys } from "./roomKey";
 import { renderSignIn } from "./signIn";
 import { clearSignInErrorFromUrl, signInErrorFromSearch } from "./signInError";
 import { ENCRYPTION_UNAVAILABLE_TEXT, GENERIC_ERROR, ROOM_NOT_FOUND_TEXT } from "./texts";
 
+/**
+ * 投稿ページを出す。封のあて先は、参加したときに受け取った公開鍵 (退出するまでブラウザに持つ) にする。
+ * 形は保存するときとルーム情報の検証で確かめてあるので、ここで読めないのは想定外。
+ */
 const showPosting = (
   root: HTMLElement,
   roomId: string,
   me: MeResponse,
-  publicKey: Uint8Array<ArrayBuffer>,
-): void => renderPosting(root, roomId, me.user, publicKey);
+  serverPublicKey: string,
+): void => {
+  const publicKey = decodeBase64Url(roomKeys.pin(roomId, serverPublicKey));
+  if (publicKey === null) return renderMessage(root, GENERIC_ERROR, true);
+  renderPosting(root, roomId, me.user, publicKey);
+};
 
 /** Google ログインから戻った理由があれば添えて、ログイン画面を出す。 */
 const showSignIn = (root: HTMLElement, roomId: string): void => {
@@ -26,12 +35,13 @@ export const runRoomFlow = async (root: HTMLElement, roomId: string): Promise<vo
   const info = await fetchRoomInfo(roomId);
   if (info.status === "error") return renderMessage(root, info.message, true);
   // ルーム情報は誰でも読める。見つからない (404) 以外で found でないことは無いので、同じ文にそろえる。
-  if (info.status !== "found") return renderMessage(root, ROOM_NOT_FOUND_TEXT);
+  if (info.status !== "found") {
+    roomKeys.forget(roomId);
+    return renderMessage(root, ROOM_NOT_FOUND_TEXT);
+  }
   // コメントは端末の中で封をしてから送る。封をできない (WebCrypto が無い) ページでは、参加しても何も送れない。
   if (!canSeal()) return renderMessage(root, ENCRYPTION_UNAVAILABLE_TEXT, true);
-  // 形はルーム情報の検証で確かめてあるので、ここで読めないのは想定外。
-  const publicKey = decodeBase64Url(info.data.publicKey);
-  if (publicKey === null) return renderMessage(root, GENERIC_ERROR, true);
+  const publicKey = info.data.publicKey;
 
   const me = await fetchMe(roomId);
   switch (me.status) {

@@ -4,6 +4,7 @@ import { appendAll, element } from "./dom";
 import { pickFirstLine } from "./firstPost";
 import { createPostForm } from "./postForm";
 import { createReactionBar } from "./reactions";
+import { roomKeys } from "./roomKey";
 import { createSettingsCard } from "./settingsCard";
 import { loadFlowSettings } from "./settings";
 import { LEAVE_LABEL } from "./texts";
@@ -38,8 +39,9 @@ export const renderPosting = (
         form.showError(result.error);
         return;
       }
-      // 退出したら定期送信を止める。設定は localStorage に残す。
+      // 退出したら定期送信を止め、ルームの公開鍵を忘れる。設定は localStorage に残す。
       reactions.stop();
+      roomKeys.forget(roomId);
       window.location.reload();
     })();
   };
