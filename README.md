@@ -22,7 +22,7 @@ The server only relays messages. Comments are kept on the host's Mac, and the se
   and only the host's app can open it. Comments the app can't open are dropped.
 - **What the server stores.** The room's creation time, a hash of the host key, the host's public key, and comments the app hasn't acknowledged yet, still encrypted.
   For rate limits it also keeps room-creation times under a keyed hash of the network address, never the address itself.
-- **What the server can still see.** Nicknames, direction, speed, tip amounts, reactions, when each comment was sent, and the length of its ciphertext.
+- **What the server can still see.** Nicknames, direction, speed, tip amounts, reactions, when each comment was sent, the length of its ciphertext, and (during a quiz) which letter each person picked and when.
   Only the comment text is encrypted.
 - **The limit of this protection.** The participant page's JavaScript is served by the same server, so a server that served malicious JavaScript could read comments before they are encrypted.
   The encryption protects against comments leaking from the server's storage, logs or the network, not against a server that is willing to attack its own users.
@@ -35,6 +35,11 @@ The server only relays messages. Comments are kept on the host's Mac, and the se
 - **Tip amounts.** A comment can carry an amount (100 to 10,000) shown in color. Amounts are shown with 💰 and are not money; nothing is charged.
 - **Effects.** Short comments are drawn bigger. The same text repeated by several people turns into a wall of 弾幕.
   Busy moments trigger FEVER, with a glowing screen edge. Reactions have their own effects when many pile up.
+- **Quiz.** The host can run a four-choice question from the desktop app. The question and choices appear on the host's screen,
+  the audience taps A, B, C or D on their phones (20 seconds, one answer each), and the screen shows the correct answer, how many picked each choice,
+  who got it right fastest, and a ranking. People who got it right see a "Correct!" on their phone with their rank and streak.
+  The question text, the choices and the correct answer stay on the host's Mac until the reveal: the server only sees who picked which letter and when,
+  and the one correct letter at the end. Scores live in the app's memory for the current room and are lost when the room ends or the app quits.
 
 ## Use it
 

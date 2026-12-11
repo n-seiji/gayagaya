@@ -37,13 +37,13 @@
 3. 参加者が参加用 URL を開き、ニックネームを入れて参加する。Worker がルームごとの署名付き cookie を発行する
 4. 参加者のブラウザが、ルーム情報から公開鍵を読み、本文を検証して封をしてから投稿する。Worker が cookie と入力の形を検証し、Durable Object が封をしたままキュー (SQLite) に入れて、接続中のアプリへ `comment` を送る
 5. アプリは封を開け、平文を検証し、手元のファイルに書き、書き終えてから `{ type: "ack", seq }` を送る。サーバーは `seq` 以下をキューから消す。画面に流すのは、その後
-6. 参加者のブラウザは、投稿ページを出すと参加者の WebSocket (`/participant/ws`) をつなぎ、リアクションを 1 秒ぶんまとめてそこで送る。Durable Object は上限を見て、保存せず、ホストの接続だけへ転送する。参加者の接続には、何も送り返さない (→ 4.5、5.5)
+6. 参加者のブラウザは、投稿ページを出すと参加者の WebSocket (`/participant/ws`) をつなぎ、リアクションを 1 秒ぶんまとめてそこで送る。Durable Object は上限を見て、保存せず、ホストの接続だけへ転送する。リアクションには何も送り返さない (→ 4.5、5.5)。クイズの出題中だけは、同じ接続で答えを受け取り、締め切りに自分の結果だけを返す (→ 4.8)
 7. 作成から 24 時間でアラームが鳴り、サーバーは接続を閉じて、保存しているものを全部消す。アプリの手元のコメントは残る
 
 | 構成要素 | 役割 | 技術 |
 | --- | --- | --- |
 | Worker | 静的ページの配信、ルームの作成、参加者の cookie と Origin の検証、ホストのチケットの発行、Durable Object への中継 (WebSocket には接続した人の素性を付ける) | Cloudflare Workers |
-| Durable Object `Room` | 1 ルームぶんの設定と、ack 前のコメントの保持。ホストの WebSocket への配信と、参加者の WebSocket からのリアクションの受け取り (役割を分ける)。期限のアラーム | SQLite storage、Hibernatable WebSocket |
+| Durable Object `Room` | 1 ルームぶんの設定と、ack 前のコメントの保持。ホストの WebSocket への配信と、参加者の WebSocket からのリアクション・クイズの答えの受け取り (役割を分ける)。開いているクイズの出題の状態。期限のアラーム | SQLite storage、Hibernatable WebSocket |
 | 投稿ページ | ルームの確認、ニックネームでの参加、コメントの封と投稿 | Vite、素の TypeScript (フレームワークなし) |
 | デスクトップアプリ | ルームを作る、コメントを受け取って保存する、流す、一覧を見る、書き出す | Electron Forge + Vite |
 
@@ -169,6 +169,7 @@ packages/shared/
   src/superchat.ts        スパチャの金額と色の定義 (色は発表者の画面用の color と、画面部品用の uiColor)
   src/signature.ts        署名 (文字が点にほどけて流れる 2 本の列) の座標。SVG は操作窓と投稿ページがそれぞれ組む
   src/reactions.ts        リアクションの種類、コンボのしきい値
+  src/quiz.ts             クイズの選択肢・制限時間・上限の定数と、ホスト・参加者・サーバーのメッセージのスキーマ (→ 4.8)
   src/constants.ts        文字数上限、ルームの寿命、預かる件数、流れる時間、演出のしきい値など
 apps/server/              conf-board と同じ形
   wrangler.jsonc
@@ -198,6 +199,7 @@ apps/server/              conf-board と同じ形
   src/worker/roomConfig.ts  Durable Object に置く設定の型 (参加方法、許可ドメインを含む)と、期限の計算
   src/worker/commentQueue.ts  ack 前のコメントの待ち行列 (SQLite)
   src/worker/rateLimit.ts 同じ参加者の投稿間隔の制限と、IP ごとの窓の制限 (メモリだけ)
+  src/worker/quizState.ts 開いているクイズの出題 (ID、開始、締め切り) の型と KV のキー (→ 4.8)
   src/worker/test-helpers.ts / test-env.d.ts  Worker のテスト用の道具
   src/web/                投稿ページ (フレームワークなし)
     main.ts               パスを見て、案内の画面かルームの画面かを選ぶ
@@ -218,7 +220,9 @@ apps/server/              conf-board と同じ形
     flowPath.ts           向きごとの進行方向と経路の点列の計算 (形そのものは shared の flowShape.ts。テスト対象)
     flyOff.ts             送れたときに文字を飛ばす演出
     reactions.ts          リアクションのバーと 1 秒ごとの送信 (参加者の WebSocket へ)
-    participantSocket.ts  参加者の WebSocket の接続と再接続 (URL、待ち時間、閉じたあとの判断は純粋関数でテスト対象)
+    participantSocket.ts  参加者の WebSocket の接続と再接続 (URL、待ち時間、閉じたあとの判断は純粋関数でテスト対象)。届いたクイズのイベントの検証と、答えの送信
+    quizPanel.ts          クイズの答えの欄 (A〜D のボタン、残り時間、結果、紙吹雪)
+    quizState.ts          クイズの欄の状態遷移 (選ぶ → 答えた → 結果 → 消える。純粋関数、テスト対象)
     reactionBatch.ts      1 秒ぶんの押下の集計と上限 (テスト対象)
     chips.ts              チップ状の選択ボタン
     directions.ts         向きの矢印アイコン
@@ -238,6 +242,9 @@ apps/desktop/             twin と同じ形
   src/shared/canCreateRoom.ts  今の状態から新しいルームを作ってよいかの判定 (純粋関数。main の状態機械と操作窓のボタンが同じものを使う。→ 8.3)
   src/main/windows.ts     オーバーレイ窓と操作窓の生成
   src/main/roomController.ts  ルームの状態・記録・接続を持つ main の唯一の持ち主 (→ 8.3、8.4)
+  src/main/quizController.ts  クイズの進行 (idle → open → revealed → ranking → idle) と、締め切りなどのタイマー (→ 4.8)
+  src/main/quizScoring.ts 採点・順位・連続正解 (純粋関数、テスト対象)
+  src/shared/quizInput.ts 操作窓から来た出題の検証 (main と操作窓で共通)
   src/main/roomState.ts   ルームの状態機械 (純粋関数、テスト対象。→ 8.3)
   src/main/roomApi.ts     `POST /api/rooms` の呼び出し (応答の `joinUrl` は読まない)
   src/main/roomStore.ts   今のルームと鍵 (ホスト用の鍵、コメントの秘密鍵) の保存 (safeStorage)
@@ -300,11 +307,12 @@ apps/desktop/             twin と同じ形
 
 ### 4.1 サーバーに置くもの (Durable Object)
 
-ルームごとの Durable Object (`Room`) が持つのは次の 2 つだけ。IP ごとのルーム作成の記録は、別のクラス `Limiter` が持つ (→ 4.6)。ユーザーのテーブルも、スパチャの合計も、リアクションも置かない。
+ルームごとの Durable Object (`Room`) が持つのは次の 3 つだけ。IP ごとのルーム作成の記録は、別のクラス `Limiter` が持つ (→ 4.6)。ユーザーのテーブルも、スパチャの合計も、リアクションも置かない。
 
 1. 設定: KV のキー `config` に `{ createdAt, hostKeyHash, publicKey }` (と、参加方法の `access`、`allowedDomains`)。`hostKeyHash` はホスト用の鍵の SHA-256 (hex)。鍵そのものは保存しない。
    `publicKey` はホストのアプリの公開鍵 (→ 4.7)。これが無い (公開鍵を渡さない旧版のアプリが作った) ルームは、本文に封をできないので、存在しないものとして扱う
 2. コメントのキュー (SQLite のテーブル `comments`): ホストのアプリがまだ ack していないコメントだけ
+3. 開いているクイズの出題: KV のキー `quiz` に `{ id, openedAt, closesAt }` だけ (→ 4.8)。問題文・選択肢・正解・誰が答えたかは置かない。出題を閉じると消す
 
 ```sql
 CREATE TABLE comments (
@@ -395,10 +403,14 @@ CREATE TABLE comments (
 | リクエスト本文 | 4096 バイト。超えたら 400 |
 | コメントの投稿間隔 | 同じ参加者 (cookie の ID) は 1 秒に 1 件まで。超えたら 429 |
 | リアクションの間隔 | 投稿ページは 1 秒ごとに 1 メッセージを送る (`REACTION_SEND_INTERVAL_MS`)。サーバーは同じ参加者から 500 ミリ秒以上あいたものを受け付ける (`REACTION_MIN_ACCEPT_INTERVAL_MS`。1 秒に多くて 2 通)。送信の間隔より短くしてあるのは、タイマーや回線のゆらぎで 1 秒より早く着いたメッセージを捨てないため (捨てた分は再送しない)。超えたものは返信せずに捨てる (接続は開けたまま)。1 メッセージに合計 10 回ぶんまで |
-| リアクションの連投 | ユーザーごとの間隔で断られた回数が、10 秒の窓の中で 20 回に届いた接続は、1008 で閉じる (`PARTICIPANT_REJECTIONS_BEFORE_CLOSE`、`PARTICIPANT_REJECTION_WINDOW_MS`)。IP の予算で断った分は数えない。数えるのはユーザー ID ごとにメモリだけで、休止すると忘れる |
+| リアクションの連投 | ユーザーごとの間隔で断られた回数 (クイズの答えを捨てた分も同じ窓に数える) が、10 秒の窓の中で 20 回に届いた接続は、1008 で閉じる (`PARTICIPANT_REJECTIONS_BEFORE_CLOSE`、`PARTICIPANT_REJECTION_WINDOW_MS`)。IP の予算で断った分は数えない。数えるのはユーザー ID ごとにメモリだけで、休止すると忘れる |
 | コメントの IP ごとの上限 | 同じ IP は 1 つのルームで 10 秒に 150 件まで (`COMMENTS_PER_IP_PER_10S`)。超えたら 429「Too many posts from this network. Wait a few seconds.」 |
 | リアクションの IP ごとの上限 | 同じ IP は 1 つのルームで 10 秒に 1500 メッセージまで (`REACTION_REQUESTS_PER_IP_PER_10S`。名前は HTTP の頃のまま)。超えたものは返信せずに捨てる |
-| 参加者の WebSocket のメッセージ | 1024 文字まで (`MAX_PARTICIPANT_MESSAGE_CHARS`)。超える、バイナリ、JSON でない、形が違う、`reactions` 以外の種類は、1008 で接続を閉じる |
+| 参加者の WebSocket のメッセージ | 1024 文字まで (`MAX_PARTICIPANT_MESSAGE_CHARS`)。超える、バイナリ、JSON でない、形が違う、`reactions` と `quiz-answer` 以外の種類は、1008 で接続を閉じる |
+| クイズの制限時間 | ホストアプリは 20 秒に固定 (`QUIZ_DURATION_MS`)。サーバーは `quiz-open` の `durationMs` を 1〜60 秒の整数だけ受け付ける (`MIN_QUIZ_DURATION_MS`、`MAX_QUIZ_DURATION_MS`)。極端な値を弾くだけで、20 秒を決める所ではない |
+| クイズの問題文・選択肢 | 問題文は 100 文字、選択肢は 4 つで各 40 文字まで (コードポイント単位、制御文字は不可。`QUIZ_QUESTION_MAX_CHARS`、`QUIZ_CHOICE_MAX_CHARS`)。確かめるのはアプリの main だけで、サーバーには届かない |
+| クイズの結果の件数 | `quiz-close` の `results` は 1000 件まで (`MAX_QUIZ_RESULTS`)。超える形のメッセージは、ホストの接続を 1008 で閉じる。アプリは、正解者が 1000 人を超えたら速い順に 1000 人だけを載せる (遅い人は `you: null` を受け取り、正解の文字だけを見る) |
+| クイズの答えの連投 | 受け付けなかった答え (出題 ID の違い、締め切り後、答え済み、出題なし) は、リアクションの「ユーザーごとの間隔で断った回数」と同じ窓に数え、10 秒に 20 回で 1008 で閉じる。正しいページは 1 つの出題に 1 通しか送らない |
 | 参加者の WebSocket の接続 | 同じ参加者 (cookie の ID) は 1 つのルームに 1 本まで。新しい接続は古い方を 4001 で閉じる (`PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE`)。同じ IP は 1 つのルームに 1 分に 400 回までつなぎにいける (`PARTICIPANT_CONNECTS_PER_IP_PER_MINUTE`)。超えたら 429「Too many connections from this network. Wait a minute.」 |
 | 参加の IP ごとの上限 | 同じ IP は 1 つのルームに 1 分に 300 回まで (`JOINS_PER_IP_PER_MINUTE`)。超えたら 429「Too many people joined from this network. Wait a minute.」 |
 | Google ログインの IP ごとの上限 | 同じ IP は 1 つのルームに、開始 (`SIGN_IN_STARTS_PER_IP_PER_MINUTE`) と完了 (`SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE`) をそれぞれ 1 分に 300 回まで。参加とは別の予算。超えたら、投稿ページへ `?error=limited` で戻す (→ 5.4) |
@@ -442,8 +454,8 @@ CREATE TABLE comments (
 - サーバーは受け取ったら検証し、上限 (→ 4.4) を見て、通ったものをそのまま接続中のホストの接続だけへ配信する。アプリが繋がっていなければ、捨てる。
   上限を超えたものは、返信せずに捨てる (接続は開けたまま)。検証に落ちたものと、ユーザーごとの間隔で 10 秒に 20 回断られた接続は、1008 で接続を閉じる。
   ページは 1 秒に 1 通しか送らず、受け付けは 1 秒に 2 通までなので、ページが閉じられることはほぼ無い
-- **参加者の接続が受け取るものは無い。** 参加者の接続には、`snapshot` も、`comment` も、`reaction` も送らない
-  (コメントにはニックネームと封をした本文が載るので、全員の端末に流さない)。参加者が送れるのは `reactions` だけで、
+- **参加者の接続が受け取るのは、クイズのイベントだけ (→ 4.8)。** 参加者の接続には、`snapshot` も、`comment` も、`reaction` も送らない
+  (コメントにはニックネームと封をした本文が載るので、全員の端末に流さない)。参加者が送れるのは `reactions` と `quiz-answer` だけで、
   `ack` を送っても何も消えず、接続が閉じられる (→ 5.5)
 - 配信するイベントに投稿者の情報は載せない (誰が押したかは画面に出さない)
 
@@ -539,6 +551,89 @@ IP は保存も、ログへの出力も、応答への出力もしない。`HMAC
 - X25519 (または libsodium の sealed box): 古いブラウザの WebCrypto が X25519 に対応していない。依存を足すことにもなる
 - ルームごとの共通鍵を参加者に配る: 参加者の端末のどれかから漏れると、全部の封が開く。公開鍵なら、封をする側は開けない
 - 旧版 (0.0.1) が保存したルームの移行: 未リリースの機能なので、移行は作らない。秘密鍵の無い `room.json` は、壊れたものとして断らず、保存されたルームが無いものとして消す。サーバー側の、公開鍵が無いルームは存在しないものとして扱う
+
+### 4.8 クイズ
+
+ホストが 4 択の問題を出し、参加者が手元のスマホで A〜D を選び、会場の画面 (オーバーレイ) に正解と順位が出る。参加者の WebSocket とホストの WebSocket の上に載せ、新しい経路は足さない。
+
+**流れ**
+
+1. ホストが操作窓のクイズ欄に、問題文、A〜D の選択肢、正解を入れて「Start quiz」を押す。つながっているルームだけで、同時に出せるのは 1 問。制限時間は 20 秒の固定
+2. main が `quiz-open` をサーバーへ送る。サーバーは開始と締め切りを自分の時計で決め、参加者の全接続へ `quiz-open` を送る。オーバーレイは問題文・選択肢・残り秒数を出す。スマホは A〜D のボタンと残り時間だけを出す
+3. 参加者が選ぶと `quiz-answer` を送る。サーバーは受け付けた最初の 1 回だけを、ホストへ `quiz-answer` として中継する。スマホは「You picked B」を出して待つ。答えは変えられない
+4. 締め切り (20 秒 + 猶予 1 秒) か「Close now」で、アプリが採点して `quiz-close` を送る。サーバーは参加者の接続のそれぞれへ、その人の結果だけを `quiz-result` で送る。オーバーレイは正解を強調し、選択肢ごとの人数と、正解した人の名前 (速い順に 10 人まで、残りは「+N more」) を出す。スマホは正解した人に「Correct!」と順位 (「You're #3」)、2 回以上続けて正解していれば連続数、紙吹雪、振動を出す。間違い・無回答の人には、正解の文字だけを控えめに出す
+5. 発表の 10 秒後に、通算の上位 5 人を 10 秒出して消える (正解者がまだ誰もいなければ出さずに消える)。操作窓の「Show final results」は、出題中でなければいつでも上位 10 人を 30 秒出す。「Hide」はクイズの表示をすぐ消す
+
+**誰が何を知るか**
+
+| | 問題文・選択肢の文面 | 正解 | 誰がどれを選んだか | 結果 (順位・連続) |
+| --- | --- | --- | --- | --- |
+| ホストアプリ (main) | 持つ | 持つ | 受け取る (ニックネーム、選択肢、サーバーが測った経過時間) | 計算する |
+| 操作窓・オーバーレイ (renderer) | 問題文と選択肢は受け取る (オーバーレイが出すため)。正解は、締め切りの発表まで受け取らない (操作窓の入力欄の中だけ) | 発表から | 答えた人数だけ (操作窓) | 上位の表 (オーバーレイ) |
+| サーバー | **持たない** | 締め切りで `quiz-close` に載る 1 文字だけ (それまでは持たない) | 見る (ユーザー、選択肢、時刻)。保存はしない | 締め切りで受け取り、その場で各人へ渡す。保存しない |
+| 参加者のスマホ | 持たない (大きな画面だけ) | 発表の 1 文字から | 自分の分だけ | 自分の分だけ |
+
+問題文と選択肢が「この Mac の外へ出ない」のは、プロトコルに載せる場所が無いため (`quiz-open` に載るのは ID と制限時間だけ)。
+
+**メッセージ** (形は 6.3、スキーマは `packages/shared/src/quiz.ts`)
+
+| 向き | メッセージ | 内容 |
+| --- | --- | --- |
+| ホスト → サーバー | `quiz-open` | `{ quizId, durationMs }`。`quizId` はアプリが作る UUID (形は 8〜64 文字の `A-Z a-z 0-9 _ -`) |
+| ホスト → サーバー | `quiz-close` | `{ quizId, correct, results }`。`correct` は A〜D の 1 文字。`results` は正解者だけの `{ userId, rank, streak }` (1000 件まで) |
+| 参加者 → サーバー | `quiz-answer` | `{ quizId, choice }` |
+| サーバー → ホスト | `quiz-answer` | `{ quizId, choice, user: { id, name }, elapsedMs }`。受け付けた直後に 1 回だけ中継する |
+| サーバー → 参加者 | `quiz-open` | `{ quizId, remainingMs, answered }`。`answered` はその人がすでに答えた選択肢 (無ければ null) |
+| サーバー → 参加者 | `quiz-result` | `{ quizId, correct, you }`。`you` はその人が正解したときだけ `{ rank, streak }`、それ以外は null |
+
+**サーバーの扱い (`Room`)**
+
+- 開く・閉じるを受け付けるのは、ホストの接続だけ。参加者が `quiz-open` や `quiz-close` を送ると、形が違うメッセージと同じく 1008 で閉じる。開いているクイズがあっても `quiz-open` は置き換える (ホストアプリが唯一の正。落ちて再起動したあとに、古い出題が残って次を出せなくなるのを避ける)。`quiz-close` の ID が今の出題と違えば、何もしない
+- **出題の状態の置き場所と書き込み回数。** KV の 1 キー `quiz` に `{ id, openedAt, closesAt }` を置く。1 つの出題で書くのは、開くときの `put` 1 回と、閉じるときの `delete` 1 回の、2 回だけ。答えごとの書き込みは無い (無料枠の行の書き込みは 1 日 10 万。2.5)。起動後に 1 回だけ読んでメモリに持つので、答えごとの読み出しも無い。テストで、100 人が答えても `kv.put` 1 回、`kv.delete` 1 回、SQL 0 回のままなことを確かめている
+- **「誰が答えたか」は、メモリの Map (ユーザー ID → 選択肢) と、答えを受け付けた接続の attachment (`quizAnswer: { quizId, choice }`) の両方に持つ。** 休止で Map が消えても attachment が残るので、二度目は止められる。再読み込みで新しい接続に替わるときは、置き換える前の接続の attachment から引き継ぐ。そのため、再読み込みしても答え直せず、`quiz-open` の `answered` で「答え済み」の画面に戻れる。限界: 再読み込みと休止が重なると (古い接続がすでに閉じていて、Map も消えている)、答え済みを忘れうる。そのときもアプリは同じ人の 2 通目を無視する (採点の側が正)
+- **締め切りは、答えを受け付けるときの時刻の比較 (サーバーの時計) で守る。** アラームは使わない (ルームの期限のアラームと共用になり、壊しやすい)。ホストが `quiz-close` を送らなくても、締め切りを過ぎた答えは通らず、過ぎた出題の `quiz-open` は新しい接続にも送らない。`quiz-close` は締め切りを過ぎていても受け付ける (アプリは猶予を置いて閉じるため)
+- **答えの受け付け。** 出題 ID が今の出題と同じで、締め切り前で、その人がまだ答えていないときだけ、ホストへ中継する。それ以外は返信せず捨てる (接続は閉じない)。判断はメモリの比較だけ。捨てた答えは、リアクションの連投と同じ窓に数え、10 秒に 20 回で 1008 で閉じる (4.4)。形が違う答え (選択肢が A〜D でない、ID が無い) はすぐ 1008。`elapsedMs` は「サーバーが受け取った時刻 − 出題を開いた時刻」で、参加者の端末の時計は使わない
+- **ホストが繋がっていないあいだの答えは失われる** (保存しない)。ホストが再接続しても、それまでの答えは届かない。接続が切れている間に締め切りが来ると、アプリは `quiz-close` を送れず、参加者の端末には結果が届かない (スマホは、締め切りの 10 秒後に待ちの画面を消す)
+- 参加者の接続への送信は、接続ごとにその人の分を作って送る。同じイベントを全員の接続に流さないので、他人の名前・答え・結果は載らない。結果の `you` は、その接続のユーザー ID で `results` を引いて作る
+- 参加者の名前をホストへ中継するため、接続の素性 (`X-Gayagaya-Socket-Identity`) に `name` を足した。日本語を含むので、ヘッダーには `\u` エスケープした JSON で載せる。この項目が入る前に開いた接続は `name` が無くても読める
+
+**アプリ (main) の扱い**
+
+- `QuizController` がクイズの進行 (idle → open → revealed → ranking → idle)、締め切りのタイマー、成績を持つ。成績はこのルームのあいだメモリだけにあり、アプリを終える、ルームを終える (期限切れ・認証エラー・「End room」・作り直し) と消える。書き出す JSON には入れない
+- 締め切りのタイマーは 20 秒 + 猶予 1 秒 (`QUIZ_CLOSE_GRACE_MS`)。猶予は、締め切りちょうどにサーバーが受け付けた答えが、ホストに届くまでの分。参加者のカウントダウンはサーバーの締め切りで 0 になるので、結果が出るまで 1 秒ほど待ちが続く
+- 表示の時間 (`quizController.ts`): 発表 10 秒 (`QUIZ_REVEAL_MS`)、上位 5 人 10 秒 (`QUIZ_RANKING_MS`)、最終結果 30 秒 (`QUIZ_FINAL_RESULTS_MS`)。発表では名前を 10 人まで並べる。読める長さを優先して決めた値で、会場に合わせて変える (定数だけを直す)
+- 操作窓から来た出題は main で検証し直す (`shared/quizInput.ts`: 問題文 100 文字、選択肢はちょうど 4 つで各 40 文字、正解は A〜D)
+- 出題はルームが `connected` のときだけ始められる。つながっていない、出題中、サーバーへ送れない、入力が不正、のときは、理由を操作窓にそのまま返す
+- renderer へ送るイベントには、締め切りまで正解を含めない (テストで確かめる)
+
+**採点**
+
+- 正解数が多い順。同じなら、正解した問題だけの答えの時間 (サーバーが測った経過時間) の合計が短い順。それも同じなら同じ順位で、次の順位は人数ぶん飛ぶ (1, 2, 2, 4)
+- 連続正解は、正解で 1 増え、間違い・無回答で 0 に戻る (途中から参加した人は、最初に正解した問題から数える)。結果の順位は、その問題を終えた時点の通算の順位
+- アプリは、同じ人の 2 回目の答えと、制限時間を超えた答えを無視する (サーバーも弾くが、採点の側でも守る)。成績表には、正解したことのある人だけが載る
+
+**セキュリティ**
+
+- 問題文・選択肢・締め切り前の正解は、サーバーにも参加者にも届かない (上の表)。サーバーのログにも出ない
+- 参加者が他の参加者の結果・名前・答えを受け取る経路は無い (接続ごとに作って送る)。テストで、別の参加者が受け取った全フレームに、他人のユーザー ID・名前・順位が含まれないことを確かめる
+- 開く・閉じるはホストの接続だけ。ホストの接続はチケットで認証済み (5.3)。参加者が名乗る経路は無い (5.5)
+- サーバーが受け取る外部入力はすべて valibot で検証する。ページは届いたイベントを `participantEventSchema` で検証して、通らないものは捨てる。参加者のニックネームは、オーバーレイでも操作窓でも `textContent` だけで描く
+- 答えの連投は、メモリの比較だけで捨て、捨てた分は 10 秒に 20 回で接続を閉じる。1 通ごとにストレージを読み書きしない
+- 暗号化 (4.7) の対象外。ニックネームと選択肢は、コメントの本文と違い、サーバーが見る
+
+**互換性**
+
+- 配布済みのアプリ 0.0.2 は、サーバーのイベントを厳密に検証して知らない種類を捨てる。0.0.2 は `quiz-open` を送らないので、サーバーはクイズのイベントを 0.0.2 に一切送らない (ホストへ `quiz-answer` を送るのは、出題が開いているあいだだけ。テストで確かめる)。ホストのメッセージに種類を足しただけなので、0.0.2 のホストはそのまま受け付ける
+- クイズに対応したアプリは、**先にサーバーをデプロイしてから出す**。古いサーバーは `quiz-open` を不正なメッセージとして 1008 で接続を閉じる
+
+採らなかった案:
+
+- 全員の答えをサーバーに保存する (KV や SQLite): 人数ぶんの行の書き込みが 1 出題ごとに増え、無料枠 (2.5) を食う。中継だけで足りる
+- 締め切りにアラームを使う: ルームの期限のアラームと共用になる。時刻の比較だけで同じことができる
+- 問題文と選択肢をサーバー経由で参加者に配る: 参加者の端末に問題が出れば、会場の画面を見なくなる。ホストの Mac の外へ出さないことを優先した
+- 成績をファイルに残す: 正解の履歴が Mac に残り、頼まれた範囲を超える。このルームのあいだだけメモリに持つ
+- 締め切りを絶対時刻で渡す: 端末の時計のずれで数字が狂う。サーバーが数えた残りを渡し、ページが受け取った時刻に足す (誤差は片道の遅延だけ)
+- 結果に間違った人も載せる: スマホは間違った人に順位を出さないので、使わないデータを送ることになる。正解者だけを載せ、載っていない人には `you: null` を送る
 
 ## 5. 認証
 
@@ -644,17 +739,17 @@ secret は応答にも、ログにも出さない。
 
 1 つの Durable Object が、ホストの接続と参加者の接続を両方受ける。混ぜると、全員の端末に全員のコメント (投稿者名と封をした本文) が届き、参加者が `ack` でキューを消せてしまうので、役割で分ける。
 
-- 接続を受けるとき (`acceptWebSocket`) にタグ (`host`、`participant`、`user:<ユーザー ID>`) を付け、役割・ユーザー ID・IP の鍵を `serializeAttachment` に保存する。休止から戻っても読める。
+- 接続を受けるとき (`acceptWebSocket`) にタグ (`host`、`participant`、`user:<ユーザー ID>`) を付け、役割・ユーザー ID・ニックネーム・IP の鍵 (と、答えを受け付けたクイズの印。→ 4.8) を `serializeAttachment` に保存する。休止から戻っても読める。
   attachment が無い、形が違う接続は、メッセージを受け取った時点で 1008 で閉じる (ホストとは見なさない)
-- ホストだけに限るもの: 接続直後の `snapshot`、`comment` と `reaction` の配信 (`getWebSockets("host")`)、`ack`
+- ホストだけに限るもの: 接続直後の `snapshot`、`comment` と `reaction` と `quiz-answer` の配信 (`getWebSockets("host")`)、`ack`、`quiz-open`、`quiz-close`
 - **素性は Worker が付ける。** Durable Object へ入る道は Worker だけで、Worker はルームの Durable Object へ WebSocket を中継するときに、ヘッダー `X-Gayagaya-Socket-Identity` を必ず上書きし (ホストの経路も参加者の経路も `forwardSocket` を通る)、`Cookie` は渡さない。
   クライアントが同じ名前のヘッダーを付けても残らないので、参加者が host を名乗れない。ヘッダーが無い・形が違う接続は 400 で受け付けない
 - 参加者の経路 `GET /api/rooms/<id>/participant/ws` が確かめるもの: cookie (他の参加者向け API と同じ `authenticate`)、`Origin` が自分のオリジンと一致すること (無くても拒否)、`Upgrade: websocket`。
   ブラウザは WebSocket の接続要求にも `Origin` を付けるので、別のサイトのページが訪問者の cookie でこの接続を開けない
-- 参加者の接続が送れるのは `reactions` だけ。参加者の接続へは、何も送らない。ユーザーごとの間隔で断られ続けた接続は 1008 で閉じる (連投で無料枠の Durable Object のリクエストを使い切られないため。IP の予算で断った分は数えず、同じ Wi-Fi の人は閉じない)
+- 参加者の接続が送れるのは `reactions` と `quiz-answer` だけ。参加者の接続へ送るのは、クイズの `quiz-open` と `quiz-result` だけ (→ 4.8)。ユーザーごとの間隔で断られ続けた接続 (捨てたクイズの答えを含む) は 1008 で閉じる (連投で無料枠の Durable Object のリクエストを使い切られないため。IP の予算で断った分は数えず、同じ Wi-Fi の人は閉じない)
 - 1 人 1 本。同じ人が新しくつなぐと古い接続を 4001 で閉じる (同じ cookie の別のタブ、切れたことに気づかない古い接続)。ページは 4001 を受けたらすぐには再接続せず、そのタブが画面に戻ったときに接続を取り返す (すぐ取り返すと、2 つのタブが奪い合う)。
   退出で、その人の接続を閉じる。ルームの期限では、全部の接続を 1001 で閉じる
-- 配布済みのデスクトップアプリ (0.0.2) の経路 (`host/ws`、チケット、`serverEventSchema`、`hostMessageSchema`) は変えていない
+- 配布済みのデスクトップアプリ (0.0.2) の経路 (`host/ws`、チケット) は変えていない。`serverEventSchema` と `hostMessageSchema` には種類を足しただけで、0.0.2 が使う `snapshot`・`comment`・`reaction`・`ack` の形はそのまま。足した種類は、ホストが `quiz-open` を送った出題のあいだだけ使われる (→ 4.8)
 - デプロイすると Durable Object が入れ替わって接続が切れるので、以前のコードが受けたタグの無い接続は残らない (アプリは再接続する)
 
 ## 6. API
@@ -683,7 +778,7 @@ secret は応答にも、ログにも出さない。
 | GET | `/api/auth/google/callback?code=&state=` | `state` の cookie | 302 で `/r/<id>`。「確認済み」cookie を付け、`state` の cookie を消す | 302 で `/r/<id>?error=<コード>` (→ 5.4)。`state` の cookie が使えなければ 302 で `/?error=expired` |
 | POST | `/api/rooms/<id>/leave` | cookie (有効ならその人の WebSocket を閉じる。無効でも退出できる) | 204 と、cookie を消す `Set-Cookie` | 403 (Origin) → 404 |
 | POST | `/api/rooms/<id>/comments` | `{ body, direction?, superchatAmount?, flowSpeed?, clientId }`。`body` は封をした文字列 (→ 4.7) | 201 `{ comment }` (`comment.body` も封をしたまま) | 404 / 401 (cookie が無い) → 403 (Origin) → 400 (検証) → 404 → 429 (投稿間隔、同じ IP の投稿が多すぎる) |
-| GET | `/api/rooms/<id>/participant/ws` | cookie、`Origin`、`Upgrade: websocket` (→ 5.5) | 101 (WebSocket)。受け取るものは無く、送れるのは `reactions` だけ (→ 6.3) | 404 / 401 (cookie が無い) → 403 (Origin が無い・違う) → 426「Connect with a WebSocket.」(Upgrade が無い) → 404 → 429「Too many connections from this network. Wait a minute.」(同じ IP の接続が多すぎる) |
+| GET | `/api/rooms/<id>/participant/ws` | cookie、`Origin`、`Upgrade: websocket` (→ 5.5) | 101 (WebSocket)。受け取るのはクイズのイベントだけで、送れるのは `reactions` と `quiz-answer` だけ (→ 6.3) | 404 / 401 (cookie が無い) → 403 (Origin が無い・違う) → 426「Connect with a WebSocket.」(Upgrade が無い) → 404 → 429「Too many connections from this network. Wait a minute.」(同じ IP の接続が多すぎる) |
 
 - `comments` の `direction` の省略時は `rtl`、`flowSpeed` の省略時は `normal`、`superchatAmount` の省略時は通常のコメント。`clientId` は UUID。`body` は base64url の封で、サーバーは中身を検証せず、空白の除去もしない。封をしていない (平文の) 本文は、形が合わないので 400。形だけ合う平文は通るが、アプリが開けず捨てる
 - 401 は「Join the room first.」、403 は「Request blocked: the origin doesn't match.」、429 は、ユーザーの間隔なら「Too fast. Wait a second.」、同じ IP の予算なら「Too many posts from this network. Wait a few seconds.」(参加は「Too many people joined from this network. Wait a minute.」、ルームの作成は「You can create up to 3 rooms per 24 hours.」)。
@@ -724,28 +819,39 @@ type SealedComment = {
 type ServerEvent =
   | { type: "snapshot"; comments: SealedComment[] } // 接続の直後に 1 回。ack されていないコメントを古い順に
   | { type: "comment"; comment: SealedComment } // 新しい投稿
-  | { type: "reaction"; counts: Partial<Record<ReactionId, number>> }; // 1 人の 1 秒ぶん。投稿者は載せない
+  | { type: "reaction"; counts: Partial<Record<ReactionId, number>> } // 1 人の 1 秒ぶん。投稿者は載せない
+  | { type: "quiz-answer"; quizId: string; choice: "A" | "B" | "C" | "D"; user: { id: string; name: string }; elapsedMs: number }; // 出題を開いたホストにだけ届く (→ 4.8)
 
-type HostMessage = { type: "ack"; seq: number }; // seq 以下のコメントをサーバーが捨ててよい
+type HostMessage =
+  | { type: "ack"; seq: number } // seq 以下のコメントをサーバーが捨ててよい
+  | { type: "quiz-open"; quizId: string; durationMs: number } // 1000〜60000 の整数
+  | { type: "quiz-close"; quizId: string; correct: "A" | "B" | "C" | "D"; results: { userId: string; rank: number; streak: number }[] }; // results は正解者だけ、1000 件まで
 ```
 
 - `snapshot` は、アプリが手元の一覧を埋めるためだけに使う。画面に流すのは `comment` だけ。
   アプリが繋がっていなかったあいだの分や、再接続のたびの分が、全部流れ直すのを防ぐ (→ 8.4)
-- `ack` の `seq` は 0 以上の整数。それ以外のメッセージ (JSON でない、形が違う、バイナリ) を受け取ると、サーバーは警告を出して 1008 で接続を閉じる
+- `ack` の `seq` は 0 以上の整数。`quiz-open` と `quiz-close` の形が違うものも含め、それ以外のメッセージ (JSON でない、形が違う、バイナリ) を受け取ると、サーバーは警告を出して 1008 で接続を閉じる
 - 期限になると、サーバーは 1001「room expired」で接続を閉じる。アプリは 1001 を、ルームの期限切れとして扱う (→ 8.4)
 - 1 つのルームにホストの接続が複数あれば、全部に配信する (参加者の接続には配信しない)。どれかの `ack` で、全部の接続に共通のキューから消える
 - アプリ側は受け取ったイベントを valibot で検証する。検証に落ちたイベントは捨てて `console.error` に出す。検証に通ったコメントは、そのあと封を開ける (→ 8.4)
 - Hibernatable WebSocket を使い、配信は毎回 `ctx.getWebSockets("host")` を走査する (参加者の接続には配信しない。→ 5.5)
 
-参加者の接続 (`/participant/ws`) は、サーバーから何も送らない。参加者 → サーバーは `ParticipantMessage` だけ:
+参加者の接続 (`/participant/ws`) へサーバーが送るのは、クイズの `ParticipantEvent` だけ。参加者 → サーバーは `ParticipantMessage` だけ:
 
 ```ts
-type ParticipantMessage = { type: "reactions"; counts: Partial<Record<ReactionId, number>> }; // 1 秒ぶん。空、合計 10 回超、一覧にない種類は不可
+type ParticipantMessage =
+  | { type: "reactions"; counts: Partial<Record<ReactionId, number>> } // 1 秒ぶん。空、合計 10 回超、一覧にない種類は不可
+  | { type: "quiz-answer"; quizId: string; choice: "A" | "B" | "C" | "D" }; // 1 つの出題に 1 人 1 回
+
+type ParticipantEvent = // その人の接続にだけ送る。他の人の情報は載らない (→ 4.8)
+  | { type: "quiz-open"; quizId: string; remainingMs: number; answered: "A" | "B" | "C" | "D" | null } // 出題の開始と、出題中につないだ人への再送。remainingMs はサーバーの時計での締め切りまでの残り
+  | { type: "quiz-result"; quizId: string; correct: "A" | "B" | "C" | "D"; you: { rank: number; streak: number } | null }; // you は正解した人だけ
 ```
 
 - `type` で分けてあるので、別の種類のメッセージを足せる
+- ページは届いた文字列を `participantEventSchema` で検証し、通らないものは捨てる
 - 形が違う、JSON でない、バイナリ、1024 文字超は、1008「invalid message」で閉じる。`ack` もここに入る (参加者の `ack` は何も消さない)
-- 上限を超えたものは、返信せず捨てる。接続は開けたまま
+- 上限を超えたものと、受け付けなかったクイズの答えは、返信せず捨てる。接続は開けたまま
 - 別の接続に置き換えたときは 4001、期限では 1001、退出では 1001 で閉じる
 
 ### 6.4 ページと静的ファイル
@@ -766,8 +872,14 @@ type ParticipantMessage = { type: "reactions"; counts: Partial<Record<ReactionId
   - ルームがあれば、`GET .../me` で参加済みかを確かめる。参加済みなら投稿ページ、401 なら参加画面。ルーム情報の `publicKey` は、ここで読んで投稿ページに渡す
 - 参加画面: ニックネームの入力欄 (20 文字まで) (ラベルは「Nickname」)と「Join」ボタンだけ。前に参加したときのニックネームを `localStorage` (`gayagaya:nickname`) から入れておく。
   空白だけのあいだはボタンを押せない。サーバーが返したエラーの文 (ニックネームの検証など) は、そのままフォームの中に出す
-- 参加済み (投稿ページ): 上から順に、上部のバー、設定のカード、投稿のカード、リアクションのバーを置く
+- 参加済み (投稿ページ): 上から順に、上部のバー、(出題中だけ) クイズの答えの欄、設定のカード、投稿のカード、リアクションのバーを置く
   - 上部のバー: ブランド表示、ニックネーム、退出 (「Leave」)。退出は `leave` を呼び、リアクションの定期送信と参加者の WebSocket を止めて、ページを読み込み直す (参加画面に戻る)。向きと速度の設定は残す
+  - クイズの答えの欄: 出題が来ると上部のバーの下に出る (投稿フォームとリアクションは出題中も使える)。A〜D のボタンを 2 x 2 に並べる (高さ 72px、360px 幅でも 1 つが幅 140px ほど)。問題文と選択肢の文面は届かないので出さない (大きな画面で見る)。状態は 選ぶ → 答えた → 結果 → 消える。
+    - 選ぶ: 「Quiz time」、残り秒数と棒、4 つのボタン。押すと送って「You picked B」になる。変えられない。接続が閉じているあいだはボタンを押せなくして「Reconnecting…」を出し、送れたときだけ「答えた」ことにする
+    - 結果: 正解した人には「Correct!」、順位 (「You're #3」)、2 回以上続けていれば連続数 (「3 in a row」)、紙吹雪、`navigator.vibrate` の短い振動。間違い・無回答の人には「The answer was C」だけを控えめに出す。タップで閉じ、8 秒 (`QUIZ_RESULT_DISPLAY_MS`) で消える。締め切りの 10 秒後 (`QUIZ_RESULT_WAIT_MS`) まで結果が来なければ、待ちの画面を消す
+    - **時計のずれ:** サーバーは絶対時刻でなく残りミリ秒 (`remainingMs`) を渡し、ページは受け取った時刻 (`Date.now()`) に足して締め切りを作る。端末の時計がずれていても数字は狂わない (誤差は片道の遅延ぶん)。数字 (秒) と棒の両方を出す
+    - 再読み込み・再接続すると、サーバーが出題中なら `quiz-open` (答え済みなら `answered` つき) を送り直すので、ボタンまたは「答え済み」の画面に戻る
+    - 動きを減らす設定のときは、紙吹雪と棒の動きを省く (振動は動きではないので残す)
   - 設定のカード (上): 折り畳めるカード (`details`)。見出しは「Flow settings」で、閉じていても今の向きと速度を右に出す。開くと向きと速度をチップ状のボタンで並べ、「Your direction and speed are remembered for next time.」の説明を付ける
     - 向き (8 種類。既定は `rtl`)。矢印のアイコンで示し、方角の名前は画面に出さない (4.2)。読み上げ用の名前は「Flows right to left」のような英文。選んだ値は `localStorage` (`gayagaya:direction`) に保存し、次回も引き継ぐ
     - 速度 (Slow 9 秒 / Normal 6 秒 / Fast 4 秒 / Ultrafast 0.8 秒。既定は `normal`。Ultrafast は読ませるつもりのない速さ。チップは「Ultrafast」が 360px の画面で 1 段に収まらないので、2 列 2 段に並べる)。
@@ -811,6 +923,8 @@ preload が公開する API (`window.gayagaya`) は次だけ。
 | `deleteComment(id)` | 手元の記録からコメントを消す |
 | `copyJoinUrl()` | 参加用 URL をクリップボードに入れる |
 | `exportComments()` | 保存先を選ばせて JSON で書き出す。結果は `saved` (パス付き) か `cancelled` |
+| `startQuiz(input)` | クイズを出す。入力は `{ question, choices, correct }`。main が検証し直し、結果は `{ ok: true }` か `{ ok: false, message }`。問題文・選択肢・正解は main だけが持つ (→ 4.8) |
+| `closeQuizNow()` / `showFinalResults()` / `hideQuiz()` | 今すぐ閉じる / 上位 10 人の最終結果を出す / クイズの表示を消す |
 | `getOverlayVisible()` / `setOverlayVisible(visible)` | オーバーレイ窓の表示 / 非表示 |
 | `onControlEvent(listener)` / `onOverlayEvent(listener)` | 窓へのイベントの購読 |
 
@@ -821,9 +935,11 @@ main から窓へ送るイベント (`src/shared/types.ts`):
 | 操作窓 | `state` | ルームの状態 (→ 8.3)。状態が変わるたびに送る |
 | 操作窓 | `history` | 記録済みのコメント全部。読み込み時、削除の後、バックログを受け取った後、ルームを手放した後 |
 | 操作窓 | `comment` | 今届いた新しいコメント 1 件 |
+| 操作窓 | `quiz` | クイズの状態 (`idle` / `open` と、答えた人数・締め切り / `revealed` / `ranking`)。正解は載せない |
 | オーバーレイ窓 | `history` | 記録済みのコメント全部。合計金額の基準にだけ使い、流さず、祝わない (→ 8.6) |
 | オーバーレイ窓 | `comment` | 今届いた新しいコメント 1 件。これだけを流す |
 | オーバーレイ窓 | `reaction` | リアクションの回数 (→ 8.5) |
+| オーバーレイ窓 | `quiz` | クイズの画面 (出題中 / 発表 / 順位)。`null` なら消す。出題中の画面に正解は載せない (→ 4.8) |
 
 どのイベントにも、ホスト用の鍵も、コメントの秘密鍵も含めない (テストで確かめる)。ルームの情報として窓に見せるのは `roomId`、`joinUrl` (アプリが接続先と `roomId` から組み立てたもの)、`expiresAt` だけ。
 
@@ -846,7 +962,8 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 - 大きさは本文のコードポイント数で 4 段階。6 文字以下は 44px、20 文字以下は 34px、50 文字以下は 28px、それより長いと 24px。短いコメントほど目立ち、長いコメントは画面を覆わない
 - 雰囲気 (mood) は NFKC で正規化した本文に正規表現を順に当てて決める。`kusa` (w・草だけ) は緑、`clap` (8 が 3 つ以上だけ) は黄、`shout` (`!` が 2 つ以上で終わる、または `!?` か `?!` を含む) は出てくるときに少し大きく弾む。弾みは本文を入れた内側の `span` だけを 1.4 倍から等倍へ 280 ミリ秒で戻す (WAAPI の `transform: scale`、左端中央を起点)。外側の箱を拡大すると移動の `translate` の座標まで倍になって画面の外で弾んでしまうため。箱の大きさと縁取り・色は外側の要素のままで、どのコメントも同じ 2 重の構造にする。どれでもなければ `plain`。mood は CSS のクラスだけを決め、色は CSS に置く。スパチャの色は mood の色より優先する
 - 縁取りは `-webkit-text-stroke` と `paint-order: stroke fill` に柔らかい影を足したもので、どの大きさでも字形を痩せさせない。太さは em で指定する。フォントは macOS の日本語向けにヒラギノ角ゴ、太さ 800
-- 流れる文字は濃さ 0.2 の半透明にして、後ろの画面を隠さない (`style.css` の `--comment-opacity`)。元のコメント、スパチャ、壁の複製はどの速さ・向きでも同じ濃さで、残像はその 0.7 倍。中央の文字、スパチャの上部表示、リアクション、ゲージは半透明にしない。
+- 流れる文字は濃さ 0.2 の半透明にして、後ろの画面を隠さない (`style.css` の `--comment-opacity`)。元のコメント、スパチャ、壁の複製はどの速さ・向きでも同じ濃さで、残像はその 0.7 倍。中央の文字、スパチャの上部表示、リアクション、ゲージ、クイズの画面は半透明にしない。
+  クイズは別の層 (`.quiz-layer`、`z-index: 5`) に置き、濃い地に大きな白い文字で出す。窓ごとクリックを通すので、この層もマウスを取らない。コメントや絵文字は下を流れ続けるが、カードの後ろでは見えない (読めることを優先した)。文字はすべて `textContent`
   採らなかった案 (2026-12-12 に試作を見て決めた): 文字をぼかす・モザイクを掛ける、進む向きの後ろへ薄くなる勾配にする (向きごとの角度の計算が要り、縦に流れる文字では 1 行の高さの中で濃淡が割れる)
 
 位置は `src/overlay/lanes.ts` と `flow.ts` の純粋関数で計算する。
@@ -1161,6 +1278,7 @@ Google の Cloud Console で OAuth クライアント (ウェブアプリケー�
 | 11 | ルームごとの任意の「Google ログイン必須」(5.4) | Worker のテスト (`googleRooms.test.ts`、`googleSignIn.test.ts`、`emailDomain.test.ts`): `/api/config` は資格情報の有無で変わり secret を載せない / 作成の本文の検証 (公開鍵、許可ドメインの正規化・重複・件数・ホスト名、nickname との組み合わせ) と、資格情報が無いときの 400、断った作成が枠を使わない / 開始は PKCE と state を付けた 302 と `__Host-` の cookie / 完了はコードの交換に verifier を送り、確認済みの cookie にメールも Google の ID も入らず、ログにも出ない / ID トークンの署名・`aud`・`iss`・期限・`email_verified`、許可ドメイン (大文字小文字、サブドメイン、似た名前)、Google の拒否、state の不一致、交換の失敗、state の cookie が使えないときの `/?error=expired` への 302、要求のオリジンから作る `redirect_uri`、IP の上限 / 参加は確認済みの cookie が無い・別のルーム・期限切れ・state の cookie や session の取り違えで 403、あれば参加して確認済みを消す / `/me` の `verified`。Google の通信は fetch のスタブ、鍵は jose で作った RSA。アプリ: `roomController.test.ts` (指定を JSON で送る、400 の文、不正な指定を送らない、設定の取得)、`createForm.test.ts`。**本物の Google の資格情報でのログインは未確認**。操作窓と投稿ページの見た目も、実機では確かめていない |
 
 | 12 | コメント本文の暗号化 (4.7) | `sealedBody.test.ts`: 日本語・絵文字・ZWJ の往復 / 同じ本文でも毎回違う封 / 別のルーム ID、1 バイトの書き換え、別の鍵では開かない / 壊れた入力は投げずに失敗 / 絵文字 140 個の封が `MAX_SEALED_BODY_LENGTH` ちょうど。Worker のテスト (`comments.test.ts`、`rooms.test.ts`): 平文の本文は 400 / 封をしたまま配信・保存し、保存した行に平文が無い / 公開鍵の無い・形の違う作成は 400 / 公開鍵の無い旧ルームはどの入口も 404。投稿ページ (`api.test.ts`): 送る本文は封で、平文はリクエストに載らず、封の検証に落ちる本文は送らない。アプリ (`roomController.test.ts`、`roomStore.test.ts`): 開けないコメントは捨てて ack だけ返し前後は通る / 2,000 件の `snapshot` を順に記録して 1 回だけ ack / 秘密鍵が画面・記録・ログに出ない / 0.0.1 の `room.json` は消して「ルームなし」。**実機 (Electron、スマホのブラウザ) と、HTTPS でない端末の行き止まりの画面は未確認** |
+| 13 | クイズ (4.8): 出題・答え・結果の中継、アプリの採点と進行、操作窓のクイズ欄、オーバーレイの画面、参加者の答えの欄 | Worker のテスト (`quiz.test.ts`): 開く・閉じるはホストだけで、参加者が送ると 1008 / open が全員に届き、出題中につないだ人にも届く (答え済みなら選択肢つき。再読み込みしても答え直せない)、締め切り後は届かない / 最初の答えだけがユーザー名と経過時間つきでホストに届き、2 回目・別の ID・締め切り後・出題なしは届かず接続も閉じない、不正な選択肢は 1008、捨てた答えを送り続けると 1008 / 参加者は自分の結果だけを受け取り (結果の無い人は `you: null`)、他の参加者のフレームに他人のユーザー ID・名前・順位が載らない / 休止 (evict) のあとも答え済みと出題が残る / 100 人が答えても書き込みは put 1 回と delete 1 回、SQL 0 回 / 出題を開かないホスト (0.0.2) にクイズのイベントは届かない。アプリ・ページのテスト: `quizScoring.test.ts` (順位の同点、正解数と合計時間、連続正解、無回答、途中参加、2 回目と遅い答えの無視、1000 件の上限)、`quizController.test.ts` (状態の遷移とタイマー、発表・順位・最終結果、締め切り前に正解が出ない)、`quizInput.test.ts`、`roomController.test.ts` (ソケットに問題文が載らない)、`quizControls.test.ts`、`quizFormat.test.ts`、`quizState.test.ts`、`participantSocket.test.ts` (届いたイベントの検証)。実機: 実アプリの画面の見え方、実ブラウザでの A〜D の操作・振動・紙吹雪、100 人の負荷、再接続は未確認 |
 
 実機で確かめる項目は、この文書の改訂では実施していない。デプロイ先での動作、スマホからの参加も未確認。
 
@@ -1222,6 +1340,13 @@ IP ごとの上限 (4.6) で決まったこと:
     - 採らなかった案: 公開鍵を参加用 URL の `#` 以降に載せる (守りがほとんど増えず、ルーム ID を声で伝えにくくなり、QR が細かくなり、Google ログインの移動で失われる)
     - 採らなかった案: X25519 (古いブラウザの WebCrypto が対応していない)、ルームごとの共通鍵 (参加者の 1 台から漏れると全部が開く)
     - 未リリースなので、公開鍵の無い旧ルームと、秘密鍵の無い旧版の `room.json` は、移行せずに存在しないものとして扱う
+
+クイズ (4.8) で決まったこと (本人の承認):
+
+26. クイズは 4 択で、制限時間は 20 秒に固定、1 人 1 回で変更不可。問題文・選択肢・締め切り前の正解は、ホストの Mac の外へ出さない。サーバーが知るのは、出題 ID、開始と締め切り、誰がどの文字をいつ答えたか、締め切りの正解の 1 文字と正解者の順位だけ
+    - 順位は、正解数が多い順、同じなら正解した問題の答えの時間の合計が短い順、それも同じなら同順位。答えの時間は、サーバーの受信時刻 − 出題を開いた時刻 (参加者の端末の時計は使わない)
+    - 成績はアプリのメモリだけに置き、アプリを終える・ルームを終えると消える (許容した)
+    - 答えは保存せず中継する (無料枠の行の書き込みは 1 日 10 万)。ホストが繋がっていないあいだの答えは失われる (許容した)
 
 金額の 5 段階と色の対応 (4.3 の表)、リアクションの種類と演出の中身、しきい値 (8.5、8.6)、ルームの寿命と預かる件数、ニックネームの長さは、設計側で決めた値。変えるときは `packages/shared/src/` の `superchat.ts`、`reactions.ts`、`constants.ts` だけを直す。
 
