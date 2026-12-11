@@ -1,12 +1,21 @@
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
-import { NICKNAME_MAX_CHARS } from "./constants";
+import { MAX_COMMENT_BODY_CHARS, NICKNAME_MAX_CHARS } from "./constants";
+import { createRoomRequestSchema } from "./roomAccess";
 import {
+  commentTextSchema,
   createCommentRequestSchema,
   hostMessageSchema,
   joinRequestSchema,
   roomIdSchema,
 } from "./schemas";
+import {
+  MAX_SEALED_BODY_LENGTH,
+  MIN_SEALED_BODY_LENGTH,
+  encodeBase64Url,
+  generateRoomKeyPair,
+  seal,
+} from "./sealedBody";
 
 describe("joinRequestSchema", () => {
   it("前後の空白を取り除く", () => {
@@ -40,9 +49,8 @@ describe("joinRequestSchema の文字種", () => {
   });
 });
 
-describe("createCommentRequestSchema の本文の文字種", () => {
-  const parseBody = (body: string): boolean =>
-    v.is(createCommentRequestSchema, { body, clientId: crypto.randomUUID() });
+describe("commentTextSchema (封をする前と開けた後の本文)", () => {
+  const accepts = (body: string): boolean => v.is(commentTextSchema, body);
 
   it.each([
     ["NUL", "a\u0000b"],
@@ -52,14 +60,54 @@ describe("createCommentRequestSchema の本文の文字種", () => {
     ["左から右への埋め込み", "a\u202ab"],
     ["方向の分離 (isolate)", "a\u2066b"],
     ["方向の分離の終わり", "a\u2069b"],
+    ["空白だけ", "   "],
   ])("本文に %s を含むと落ちる", (_label, body) => {
-    expect(parseBody(body)).toBe(false);
+    expect(accepts(body)).toBe(false);
   });
 
   it("ZWJ や異体字セレクタを使う絵文字、日本語、アラビア語は通る", () => {
     for (const body of ["👨\u200d👩\u200d👧", "❤\ufe0f", "こんにちは！", "مرحبا بالعالم"]) {
-      expect(parseBody(body)).toBe(true);
+      expect(accepts(body)).toBe(true);
     }
+  });
+
+  it("前後の空白を取り除き、140 文字 (コードポイント) まで通る", () => {
+    expect(v.parse(commentTextSchema, "  やあ  ")).toBe("やあ");
+    expect(accepts("🎉".repeat(MAX_COMMENT_BODY_CHARS))).toBe(true);
+    expect(accepts("🎉".repeat(MAX_COMMENT_BODY_CHARS + 1))).toBe(false);
+  });
+});
+
+describe("createCommentRequestSchema の本文 (封をした文字列)", () => {
+  const parseBody = (body: string): boolean =>
+    v.is(createCommentRequestSchema, { body, clientId: crypto.randomUUID() });
+
+  it("封をした本文は通り、平文や短すぎる・長すぎる・base64url でない文字列は落ちる", async () => {
+    const pair = await generateRoomKeyPair();
+    expect(parseBody(await seal("こんにちは", pair.publicKey, "room-0123456789abcdef"))).toBe(true);
+    expect(parseBody("こんにちは")).toBe(false);
+    expect(parseBody("hello")).toBe(false);
+    expect(parseBody("a".repeat(MIN_SEALED_BODY_LENGTH - 1))).toBe(false);
+    expect(parseBody("a".repeat(MAX_SEALED_BODY_LENGTH + 1))).toBe(false);
+    expect(parseBody(`${"a".repeat(MIN_SEALED_BODY_LENGTH)}=`)).toBe(false);
+  });
+});
+
+describe("createRoomRequestSchema の公開鍵", () => {
+  it("65 バイトの非圧縮の点だけ通し、無い・形が違う鍵は落とす", async () => {
+    const { publicKey } = await generateRoomKeyPair();
+    const valid = encodeBase64Url(publicKey);
+    expect(v.is(createRoomRequestSchema, { publicKey: valid })).toBe(true);
+    expect(v.is(createRoomRequestSchema, {})).toBe(false);
+    expect(v.is(createRoomRequestSchema, { publicKey: encodeBase64Url(publicKey.slice(1)) })).toBe(
+      false,
+    );
+    const compressedPrefix = Uint8Array.from(publicKey);
+    compressedPrefix[0] = 0x02;
+    expect(v.is(createRoomRequestSchema, { publicKey: encodeBase64Url(compressedPrefix) })).toBe(
+      false,
+    );
+    expect(v.is(createRoomRequestSchema, { publicKey: "not base64url!" })).toBe(false);
   });
 });
 

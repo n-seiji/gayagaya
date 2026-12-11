@@ -2,13 +2,16 @@ import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { MAX_ALLOWED_DOMAINS } from "./constants";
 import { createRoomRequestSchema } from "./roomAccess";
+import { encodeBase64Url, generateRoomKeyPair } from "./sealedBody";
 
-const parse = (input: unknown) => v.safeParse(createRoomRequestSchema, input);
+const publicKey = encodeBase64Url((await generateRoomKeyPair()).publicKey);
+/** 公開鍵は必須なので、ここで見たい指定にはいつも添える。 */
+const parse = (input: object) => v.safeParse(createRoomRequestSchema, { publicKey, ...input });
 
 describe("createRoomRequestSchema", () => {
   it("何も指定しなければニックネームだけで入るルームになる", () => {
     const result = parse({});
-    expect(result.success && result.output).toEqual({ access: "nickname" });
+    expect(result.success && result.output).toEqual({ access: "nickname", publicKey });
   });
 
   it("google では許可ドメインを小文字にし、前後の空白と重複を取り除く", () => {
@@ -19,12 +22,17 @@ describe("createRoomRequestSchema", () => {
     expect(result.success && result.output).toEqual({
       access: "google",
       allowedDomains: ["example.com", "sub.example.co.jp"],
+      publicKey,
     });
   });
 
   it("許可ドメインは空でもよい (どの Google アカウントでも入れる)", () => {
     const result = parse({ access: "google", allowedDomains: [] });
-    expect(result.success && result.output).toEqual({ access: "google", allowedDomains: [] });
+    expect(result.success && result.output).toEqual({
+      access: "google",
+      allowedDomains: [],
+      publicKey,
+    });
   });
 
   it("許可ドメインは google のときだけ指定できる", () => {

@@ -1,9 +1,9 @@
 import {
   apiErrorResponseSchema,
-  createRoomRequestSchema,
+  createRoomOptionsSchema,
   roomCreatedSchema,
   serverConfigSchema,
-  type CreateRoomRequest,
+  type RoomOptions,
   type ServerConfig,
 } from "@gayagaya/shared";
 import * as v from "valibot";
@@ -21,23 +21,24 @@ const createdRoomSchema = v.omit(roomCreatedSchema, ["joinUrl"]);
 export type CreatedRoom = Readonly<v.InferOutput<typeof createdRoomSchema>>;
 
 /** 操作窓から来たルームの指定を、サーバーに送る前に検証する。足りない項目は既定で補う。 */
-export const parseCreateRoomOptions = (raw: unknown): CreateRoomRequest => {
-  const parsed = v.safeParse(createRoomRequestSchema, raw ?? {});
+export const parseCreateRoomOptions = (raw: unknown): RoomOptions => {
+  const parsed = v.safeParse(createRoomOptionsSchema, raw ?? {});
   if (!parsed.success) {
     throw new UserFacingError(parsed.issues[0]?.message ?? "The room settings aren't valid.");
   }
   return parsed.output;
 };
 
-/** `POST /api/rooms`。ホストの鍵はこの応答でしか渡されない。 */
+/** `POST /api/rooms`。ホストの鍵はこの応答でしか渡されない。`publicKey` は、参加者がコメントに封をする宛先。 */
 export const createRoomOnServer = async (
   serverUrl: string,
-  options: CreateRoomRequest,
+  options: RoomOptions,
+  publicKey: string,
 ): Promise<CreatedRoom> => {
   const response = await fetch(new URL("/api/rooms", serverUrl), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(options),
+    body: JSON.stringify({ ...options, publicKey }),
   });
   if (response.status === HTTP_TOO_MANY_REQUESTS || response.status === HTTP_BAD_REQUEST) {
     throw await rejectedRequest(response);

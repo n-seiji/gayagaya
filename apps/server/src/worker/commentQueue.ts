@@ -4,8 +4,9 @@ import {
   isDirection,
   isFlowSpeed,
   isSuperchatAmount,
-  type Comment,
   type CreateCommentInput,
+  type SealedBody,
+  type SealedComment,
   type SessionUser,
 } from "@gayagaya/shared";
 
@@ -24,9 +25,10 @@ type CommentRow = Readonly<{
 const COLUMNS =
   "seq, id, body, direction, superchat_amount, flow_speed, created_at, user_id, user_name";
 
-const rowToComment = (row: CommentRow): Comment => ({
+const rowToComment = (row: CommentRow): SealedComment => ({
   id: row.id,
-  body: row.body,
+  // 保存するのは検証済みの封だけなので、読み戻すときに検証し直さない。
+  body: row.body as SealedBody,
   direction: isDirection(row.direction) ? row.direction : DEFAULT_DIRECTION,
   superchatAmount:
     row.superchat_amount !== null && isSuperchatAmount(row.superchat_amount)
@@ -68,7 +70,7 @@ export class CommentQueue {
   }
 
   /** 追加して返す。上限を超えたぶんは古いものから捨てる。 */
-  enqueue(user: SessionUser, input: CreateCommentInput, now: number): Comment {
+  enqueue(user: SessionUser, input: CreateCommentInput, now: number): SealedComment {
     const id = crypto.randomUUID();
     const row = this.sql
       .exec<{ seq: number }>(
@@ -102,7 +104,7 @@ export class CommentQueue {
   }
 
   /** 預かり中のコメントを clientId で探す。ack 済みで消えたものは見つからない。 */
-  findByClientId(clientId: string): Comment | null {
+  findByClientId(clientId: string): SealedComment | null {
     const row = this.sql
       .exec<CommentRow>(`SELECT ${COLUMNS} FROM comments WHERE client_id = ?`, clientId)
       .toArray()[0];
@@ -110,7 +112,7 @@ export class CommentQueue {
   }
 
   /** 預かり中のコメントを古い順に返す。 */
-  list(): Comment[] {
+  list(): SealedComment[] {
     return this.sql
       .exec<CommentRow>(`SELECT ${COLUMNS} FROM comments ORDER BY seq ASC`)
       .toArray()

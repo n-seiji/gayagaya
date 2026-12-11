@@ -8,6 +8,8 @@ export type RoomConfig = Readonly<{
   createdAt: number;
   /** ホストキーの SHA-256 (hex)。キー自体は保存しない。 */
   hostKeyHash: string;
+  /** ホストアプリの公開鍵 (base64url)。投稿ページがコメントの本文に封をする宛先。これが無い (公開鍵を渡さない旧版で作った) ルームは、封をできないので使えない。 */
+  publicKey?: string;
   /** 参加方法。このフィールドが入る前に作られたルームには無く、ニックネームだけのルームとして扱う。 */
   access?: RoomAccess;
   /** `access` が google のときの許可ドメイン (小文字、重複なし)。空なら、どの Google アカウントでもよい。メールアドレスは保存しない。 */

@@ -2,14 +2,13 @@ import {
   MAX_COMMENT_BODY_CHARS,
   NICKNAME_MAX_CHARS,
   codePointLength,
-  createCommentRequestSchema,
+  commentTextSchema,
   joinRequestSchema,
 } from "@gayagaya/shared";
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { FIRST_POST_TEMPLATES, createNudge, pickFirstLine } from "./firstPost";
 
-const CLIENT_ID = "ce622bd8-4635-4a9e-850a-644da0ee6020";
 const NICKNAMES = [
   "Seiji",
   "せいじ",
@@ -34,14 +33,14 @@ describe("pickFirstLine", () => {
     expect(new Set(lines).size).toBe(FIRST_POST_TEMPLATES.length);
   });
 
-  it("どの言い回しも、どのニックネームでも、サーバーの検証を通り、上限内で、そのまま送れる", () => {
+  it("どの言い回しも、どのニックネームでも、本文の検証を通り、上限内で、そのまま送れる", () => {
     for (const nickname of NICKNAMES) {
       expect(v.safeParse(joinRequestSchema, { nickname }).success).toBe(true);
       for (const index of FIRST_POST_TEMPLATES.keys()) {
         const body = lineFor(index, nickname);
         expect(body.trim()).toBe(body);
         expect(codePointLength(body)).toBeLessThanOrEqual(MAX_COMMENT_BODY_CHARS);
-        const parsed = v.safeParse(createCommentRequestSchema, { body, clientId: CLIENT_ID });
+        const parsed = v.safeParse(commentTextSchema, body);
         expect(parsed.success, body).toBe(true);
       }
     }

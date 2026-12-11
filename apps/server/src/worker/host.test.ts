@@ -1,5 +1,5 @@
 import { SELF, env } from "cloudflare:test";
-import type { Comment } from "@gayagaya/shared";
+import type { SealedComment } from "@gayagaya/shared";
 import { describe, expect, it, vi } from "vitest";
 import { SignJWT } from "jose";
 import {
@@ -60,16 +60,16 @@ describe("ホスト認証", () => {
 describe("コメントの預かりと ack", () => {
   it("後から接続したホストは、預かったコメントを古い順に snapshot で受け取る", async () => {
     const room = await createRoom();
-    const first = await postedComment(await joinRoom(room.roomId), { body: "1番目" });
-    const second = await postedComment(await joinRoom(room.roomId), { body: "2番目" });
+    const first = await postedComment(await joinRoom(room.roomId), { text: "1番目" });
+    const second = await postedComment(await joinRoom(room.roomId), { text: "2番目" });
     expect(await snapshotComments(room)).toEqual([first, second]);
   });
 
   it("ack した seq 以下は、次の接続の snapshot に出ない", async () => {
     const room = await createRoom();
-    const comments: Comment[] = [];
-    for (const body of ["1", "2", "3"]) {
-      comments.push(await postedComment(await joinRoom(room.roomId), { body }));
+    const comments: SealedComment[] = [];
+    for (const text of ["1", "2", "3"]) {
+      comments.push(await postedComment(await joinRoom(room.roomId), { text }));
     }
     const host = await connectHostWs(room);
     await host.waitForCount(1);

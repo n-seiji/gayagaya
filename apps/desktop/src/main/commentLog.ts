@@ -9,7 +9,10 @@ import * as v from "valibot";
  * seq は途中が欠けても、順番が前後しても構わない: サーバーの seq は再利用されないので、
  * ここで伝えた値以下のコメントはもう届かないと言える。既に伝えた値以下しか無ければ null。
  */
-export const ackSeq = (delivered: readonly Comment[], alreadyAcked: number): number | null => {
+export const ackSeq = (
+  delivered: readonly Readonly<{ seq: number }>[],
+  alreadyAcked: number,
+): number | null => {
   const highest = delivered.reduce((max, c) => Math.max(max, c.seq), alreadyAcked);
   return highest > alreadyAcked ? highest : null;
 };

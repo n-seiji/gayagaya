@@ -2,16 +2,26 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Comment } from "@gayagaya/shared";
+import {
+  decodeBase64Url,
+  seal,
+  type Comment,
+  type SealedBody,
+  type SealedComment,
+} from "@gayagaya/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlEvent, OverlayEvent, RoomState } from "../shared/types";
 import { RoomController } from "./roomController";
+import { createRoomKeys } from "./roomKeys";
 import type { RoomStore, StoredRoom } from "./roomStore";
 
 const ORIGIN = "http://localhost:5180";
+const ROOM_ID = "room-0123456789abcdef";
+const fixtureKeys = await createRoomKeys();
 const stored: StoredRoom = {
-  room: { roomId: "room-0123456789abcdef", expiresAt: Date.now() + 3_600_000, access: "nickname" },
+  room: { roomId: ROOM_ID, expiresAt: Date.now() + 3_600_000, access: "nickname" },
   hostKey: "secret-host-key",
+  keys: fixtureKeys.stored,
 };
 
 const comment = (seq: number): Comment => ({
@@ -23,6 +33,12 @@ const comment = (seq: number): Comment => ({
   seq,
   createdAt: seq,
   user: { id: "u-1", name: "Aさん" },
+});
+
+/** サーバーから届く形 (本文は、ホストの公開鍵あてに封をしてある)。 */
+const sealed = async (seq: number, text = comment(seq).body): Promise<SealedComment> => ({
+  ...comment(seq),
+  body: (await seal(text, fixtureKeys.keys.publicKey, ROOM_ID)) as SealedBody,
 });
 
 /** ack を受け取った瞬間に、記録ファイルに何行あったかを控える (保存の前に ack していないことの確認)。 */
@@ -139,7 +155,7 @@ afterEach(async () => {
 describe("RoomController", () => {
   it("接続していなかった間のバックログ (snapshot) は記録して一覧に出すが、画面には流さない", async () => {
     const { socket } = await start();
-    await deliver(socket, { type: "snapshot", comments: [comment(1), comment(2)] });
+    await deliver(socket, { type: "snapshot", comments: [await sealed(1), await sealed(2)] });
 
     expect(overlay.filter((e) => e.type === "comment")).toEqual([]);
     expect(control.filter((e) => e.type === "comment")).toEqual([]);
@@ -150,28 +166,31 @@ describe("RoomController", () => {
 
   it("今届いたコメントは一覧と画面の両方に出す", async () => {
     const { socket } = await start();
-    await deliver(socket, { type: "comment", comment: comment(3) });
+    await deliver(socket, { type: "comment", comment: await sealed(3) });
     expect(control).toContainEqual({ type: "comment", comment: comment(3) });
     expect(overlay).toContainEqual({ type: "comment", comment: comment(3) });
   });
 
   it("ack は記録を書き終えてから、保存した最大の seq で 1 回だけ送る", async () => {
     const { socket } = await start();
-    await deliver(socket, { type: "snapshot", comments: [comment(1), comment(2), comment(5)] });
+    await deliver(socket, {
+      type: "snapshot",
+      comments: [await sealed(1), await sealed(2), await sealed(5)],
+    });
     expect(socket.acks).toEqual([{ seq: 5, linesOnDisk: 3 }]);
 
-    await deliver(socket, { type: "comment", comment: comment(6) });
+    await deliver(socket, { type: "comment", comment: await sealed(6) });
     expect(socket.acks.at(-1)).toEqual({ seq: 6, linesOnDisk: 4 });
     expect(socket.acks).toHaveLength(2);
   });
 
   it("同じコメントが再送されても二重に記録せず、流さず、ack だけ返す", async () => {
     const { socket } = await start();
-    await deliver(socket, { type: "comment", comment: comment(1) });
+    await deliver(socket, { type: "comment", comment: await sealed(1) });
     const flowed = overlay.filter((e) => e.type === "comment").length;
 
     // アプリの ack がサーバーに届かなかったとき、再接続後の snapshot に同じコメントが残る。
-    await deliver(socket, { type: "snapshot", comments: [comment(1), comment(2)] });
+    await deliver(socket, { type: "snapshot", comments: [await sealed(1), await sealed(2)] });
     expect(overlay.filter((e) => e.type === "comment")).toHaveLength(flowed);
     expect(readFileSyncSafe(FakeSocket.logFile).split("\n").filter(Boolean)).toHaveLength(2);
     expect(socket.acks.at(-1)?.seq).toBe(2);
@@ -186,7 +205,7 @@ describe("RoomController", () => {
 
   it("renderer に送るどのイベントにもホストの鍵は含まれない", async () => {
     const { socket } = await start();
-    await deliver(socket, { type: "snapshot", comments: [comment(1)] });
+    await deliver(socket, { type: "snapshot", comments: [await sealed(1)] });
     expect(JSON.stringify([...control, ...overlay])).not.toContain("secret-host-key");
   });
 
@@ -196,7 +215,7 @@ describe("RoomController", () => {
     await fs.writeFile(path.join(dir, "rooms"), "");
     vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await deliver(socket, { type: "comment", comment: comment(1) });
+    await deliver(socket, { type: "comment", comment: await sealed(1) });
 
     expect(socket.acks).toEqual([]);
     expect(socket.closed).toBe(true);
@@ -212,8 +231,8 @@ describe("RoomController", () => {
       overlay.push(event);
     });
 
-    await deliver(socket, { type: "comment", comment: comment(1) });
-    await deliver(socket, { type: "comment", comment: comment(2) });
+    await deliver(socket, { type: "comment", comment: await sealed(1) });
+    await deliver(socket, { type: "comment", comment: await sealed(2) });
 
     expect(readFileSyncSafe(FakeSocket.logFile).split("\n").filter(Boolean)).toHaveLength(2);
     expect(socket.acks.at(-1)?.seq).toBe(2);
@@ -223,10 +242,10 @@ describe("RoomController", () => {
 
   it("ack が届く前に手元で消したコメントは、再接続の snapshot で戻らず、ack だけ返す", async () => {
     const { socket, controller } = await start();
-    await deliver(socket, { type: "comment", comment: comment(1) });
+    await deliver(socket, { type: "comment", comment: await sealed(1) });
     await controller.deleteComment("c-1");
 
-    await deliver(socket, { type: "snapshot", comments: [comment(1), comment(2)] });
+    await deliver(socket, { type: "snapshot", comments: [await sealed(1), await sealed(2)] });
 
     const ids = (): string[] => readFileSyncSafe(FakeSocket.logFile).split("\n").filter(Boolean);
     expect(ids()).toHaveLength(1);
@@ -235,6 +254,138 @@ describe("RoomController", () => {
       comments: [comment(2)],
     });
     expect(socket.acks.at(-1)?.seq).toBe(2);
+  });
+
+  describe("封をしたコメント", () => {
+    const logged = (): string[] => readFileSyncSafe(FakeSocket.logFile).split("\n").filter(Boolean);
+
+    it("開けないコメント (別の鍵で封をした、書き換えられた、平文) は捨てるが、ack には数え、前後のコメントは通す", async () => {
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { socket } = await start();
+      const stranger = await createRoomKeys();
+      const foreign = {
+        ...comment(2),
+        body: (await seal("よそ宛て", stranger.keys.publicKey, ROOM_ID)) as SealedBody,
+      };
+      const good = await sealed(1);
+      const tampered = {
+        ...(await sealed(3)),
+        body: `${(await sealed(3)).body.slice(0, -2)}AA` as SealedBody,
+      };
+      // 平文を投げ込まれても、形が base64url なら受信の検証は通る。開けない点で、別の鍵と同じ扱いになる。
+      const plain = { ...comment(4), body: "hello".repeat(30) as SealedBody };
+
+      await deliver(socket, {
+        type: "snapshot",
+        comments: [good, foreign, tampered, plain, await sealed(5)],
+      });
+
+      expect(logged().map((line) => JSON.parse(line).id)).toEqual(["c-1", "c-5"]);
+      expect(socket.acks).toEqual([{ seq: 5, linesOnDisk: 2 }]);
+      // 記録に出すのは、どのコメントかだけ。本文も鍵も出さない。
+      expect(errors.mock.calls.flat().join("\n")).not.toMatch(/よそ宛て|hellohello/);
+    });
+
+    it("開けても本文の検証に通らないコメント (改行入り) は捨てるが、ack には数える", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { socket } = await start();
+      await deliver(socket, { type: "comment", comment: await sealed(1, "a\nb") });
+      expect(logged()).toEqual([]);
+      expect(overlay.filter((e) => e.type === "comment")).toEqual([]);
+      expect(socket.acks.at(-1)?.seq).toBe(1);
+    });
+
+    it("開いたコメントは、前後の空白を取り除いた平文で記録し、画面に出す", async () => {
+      const { socket } = await start();
+      await deliver(socket, { type: "comment", comment: await sealed(1, "  やあ  ") });
+      expect(overlay).toContainEqual({
+        type: "comment",
+        comment: { ...comment(1), body: "やあ" },
+      });
+      expect(readFileSyncSafe(FakeSocket.logFile)).not.toContain(
+        (await sealed(1)).body.slice(0, 20),
+      );
+    });
+
+    it("2,000 件の snapshot も、届いた順に記録し、全部を保存してから最大の seq で 1 回だけ ack する", async () => {
+      const { socket } = await start();
+      const comments = await Promise.all(Array.from({ length: 2000 }, (_, i) => sealed(i + 1)));
+      await deliver(socket, { type: "snapshot", comments });
+      await vi.waitFor(() => expect(socket.acks).toHaveLength(1), { timeout: 20_000 });
+      expect(socket.acks).toEqual([{ seq: 2000, linesOnDisk: 2000 }]);
+      expect(logged().map((line) => JSON.parse(line).seq)).toEqual(
+        Array.from({ length: 2000 }, (_, i) => i + 1),
+      );
+    }, 30_000);
+
+    it("snapshot の直後に届いたコメントも、snapshot の全件を処理したあとに記録・ack する", async () => {
+      const { socket } = await start();
+      const comments = await Promise.all(Array.from({ length: 200 }, (_, i) => sealed(i + 1)));
+      socket.emit("message", { data: JSON.stringify({ type: "snapshot", comments }) });
+      socket.emit("message", {
+        data: JSON.stringify({ type: "comment", comment: await sealed(201) }),
+      });
+      await vi.waitFor(() => expect(socket.acks).toHaveLength(2), { timeout: 20_000 });
+      expect(socket.acks).toEqual([
+        { seq: 200, linesOnDisk: 200 },
+        { seq: 201, linesOnDisk: 201 },
+      ]);
+    }, 30_000);
+
+    it("ルームを作ったとき、送った公開鍵あての封だけを開ける。秘密鍵は保存にだけ渡り、画面にも記録にも出ない", async () => {
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warns = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const roomId = "created-room-0123456789";
+      let sentBody: { publicKey: string } | undefined;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: URL, init?: RequestInit) => {
+          if (url.pathname !== "/api/rooms") return Response.json({ ticket: "t" });
+          sentBody = JSON.parse(String(init?.body));
+          return Response.json(
+            { roomId, hostKey: "k", joinUrl: "", expiresAt: Date.now() + 3_600_000 },
+            { status: 201 },
+          );
+        }),
+      );
+      const save = vi.fn(async () => {});
+      const controller = newController(roomStore({ load: async () => null, save }));
+      await controller.start();
+      await controller.createRoom();
+      FakeSocket.logFile = path.join(dir, "rooms", `${roomId}.ndjson`);
+      const socket = await openSocket();
+
+      const publicKey = decodeBase64Url(sentBody?.publicKey ?? "");
+      if (publicKey === null) throw new Error("公開鍵が送られなかった");
+      const body = (await seal("作ったばかりのルーム", publicKey, roomId)) as SealedBody;
+      await deliver(socket, { type: "comment", comment: { ...comment(1), body } });
+
+      expect(overlay).toContainEqual({
+        type: "comment",
+        comment: { ...comment(1), body: "作ったばかりのルーム" },
+      });
+      const savedKeys = (save.mock.calls[0] as unknown as [StoredRoom])[0].keys;
+      expect(savedKeys.publicKey).toBe(sentBody?.publicKey);
+      expect(savedKeys.privateKey.length).toBeGreaterThan(0);
+      const everythingElse = JSON.stringify([
+        control,
+        overlay,
+        errors.mock.calls,
+        warns.mock.calls,
+        readFileSyncSafe(FakeSocket.logFile),
+        controller.exportSource(),
+      ]);
+      expect(everythingElse).not.toContain(savedKeys.privateKey);
+    });
+
+    it("保存した鍵が壊れていたら、接続せずに読み込みの失敗にする", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const broken: StoredRoom = { ...stored, keys: { ...stored.keys, privateKey: "AAAA" } };
+      const controller = newController(roomStore({ load: async () => broken }));
+      await controller.start();
+      expect(lastState()).toMatchObject({ kind: "error", reason: "storage" });
+      expect(FakeSocket.current).toBeUndefined();
+    });
   });
 
   it("参加用 URL は保存されたものやサーバーの返した文字列ではなく、接続先と roomId から作る", async () => {
@@ -315,7 +466,10 @@ describe("RoomController", () => {
       await controller.start();
       await controller.createRoom();
       const request = roomRequest(requests);
-      expect(JSON.parse(String(request?.init?.body))).toEqual({ access: "nickname" });
+      expect(JSON.parse(String(request?.init?.body))).toEqual({
+        access: "nickname",
+        publicKey: expect.any(String),
+      });
       expect(new Headers(request?.init?.headers).get("Content-Type")).toBe("application/json");
       expect(lastState()).toMatchObject({ kind: "connecting", room: { access: "nickname" } });
     });
@@ -329,6 +483,7 @@ describe("RoomController", () => {
       expect(JSON.parse(String(roomRequest(requests)?.init?.body))).toEqual({
         access: "google",
         allowedDomains: ["example.com"],
+        publicKey: expect.any(String),
       });
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({ room: expect.objectContaining({ access: "google" }) }),

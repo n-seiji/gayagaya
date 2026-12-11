@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { publicKeySchema } from "./publicKey";
 import { MAX_ALLOWED_DOMAINS, MAX_DOMAIN_CHARS, MAX_DOMAIN_LABEL_CHARS } from "./constants";
 
 /** ルームへの入り方。`google` は Google ログイン済みの人だけがニックネームを決めて入れる。 */
@@ -52,16 +53,27 @@ export const allowedDomainsSchema = v.pipe(
   v.transform((domains) => [...new Set(domains)]),
 );
 
-/** `POST /api/rooms` のリクエスト。本文は省略でき、そのときはニックネームだけで入るルームになる。 */
+const roomOptionEntries = {
+  access: v.optional(roomAccessSchema, DEFAULT_ROOM_ACCESS),
+  allowedDomains: v.optional(allowedDomainsSchema),
+};
+
+const domainsNeedGoogle = (request: Readonly<{ access: RoomAccess; allowedDomains?: unknown }>) =>
+  request.allowedDomains === undefined || request.access === "google";
+const DOMAINS_NEED_GOOGLE_MESSAGE = "Allowed domains only work with Google sign-in.";
+
+/** 操作窓で選ぶルームの指定。本文は省略でき、そのときはニックネームだけで入るルームになる。 */
+export const createRoomOptionsSchema = v.pipe(
+  v.object(roomOptionEntries),
+  v.check((request) => domainsNeedGoogle(request), DOMAINS_NEED_GOOGLE_MESSAGE),
+);
+export type RoomOptions = Readonly<v.InferOutput<typeof createRoomOptionsSchema>>;
+
+/** `POST /api/rooms` のリクエスト。指定に、本文の封を開けるホストアプリの公開鍵を添える (必須)。 */
 export const createRoomRequestSchema = v.pipe(
-  v.object({
-    access: v.optional(roomAccessSchema, DEFAULT_ROOM_ACCESS),
-    allowedDomains: v.optional(allowedDomainsSchema),
-  }),
-  v.check(
-    (request) => request.allowedDomains === undefined || request.access === "google",
-    "Allowed domains only work with Google sign-in.",
-  ),
+  // 公開鍵が無いときも、キー欠落の英語の文でなく、鍵の文を返す (公開鍵を送らない旧版のアプリは、この文をそのまま操作窓に出す)。空の文字列は鍵の形の検証で落ちる。
+  v.object({ ...roomOptionEntries, publicKey: v.optional(publicKeySchema, "") }),
+  v.check((request) => domainsNeedGoogle(request), DOMAINS_NEED_GOOGLE_MESSAGE),
 );
 export type CreateRoomRequest = Readonly<v.InferOutput<typeof createRoomRequestSchema>>;
 

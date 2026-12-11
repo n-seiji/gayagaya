@@ -1,10 +1,11 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import type { CreateCommentInput } from "@gayagaya/shared";
+import type { CreateCommentInput, SealedBody } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import { CommentQueue } from "./commentQueue";
 
+/** キューは封の中身を見ず、そのまま預かるだけ。短い目印を封の代わりに使う。 */
 const input = (body: string): CreateCommentInput => ({
-  body,
+  body: body as SealedBody,
   direction: "rtl",
   flowSpeed: "normal",
   clientId: crypto.randomUUID(),

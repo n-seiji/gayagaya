@@ -10,13 +10,18 @@ import { describe, expect, it, vi } from "vitest";
 import { CONFIG_KEY } from "./roomConfig";
 import * as tokens from "./tokens";
 import {
+  IP_HEADER,
   ORIGIN,
+  TEST_PUBLIC_KEY,
   UNKNOWN_ROOM_ID,
   connectHostWs,
   cookieFrom,
   createRoom,
   joinRoom,
+  postComment,
   postJson,
+  randomIp,
+  requestRoomAt,
 } from "./test-helpers";
 
 const NOT_FOUND_MESSAGE = ROOM_NOT_FOUND_MESSAGE;
@@ -39,6 +44,53 @@ describe("POST /api/rooms", () => {
   });
 });
 
+describe("POST /api/rooms の公開鍵", () => {
+  const createWith = (body: unknown): Promise<Response> =>
+    SELF.fetch(`${ORIGIN}/api/rooms`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", [IP_HEADER]: randomIp() },
+      body: JSON.stringify(body),
+    });
+
+  // 公開鍵を送らない旧版 (0.0.1) のアプリは、この文をそのまま操作窓に出す。
+  it.each([
+    ["本文が空", undefined],
+    ["公開鍵が無い", { access: "nickname" }],
+    ["公開鍵が文字列でない", { publicKey: 5 }],
+    ["公開鍵が base64url でない", { publicKey: "not base64url!" }],
+    ["公開鍵が 64 バイト", { publicKey: TEST_PUBLIC_KEY.slice(0, 86) }],
+    ["公開鍵が圧縮形式 (先頭が 0x04 でない)", { publicKey: `A${TEST_PUBLIC_KEY.slice(1)}` }],
+  ])("%s なら 400「The public key isn't valid.」で、ルームは作られない", async (_label, body) => {
+    const res = await createWith(body);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("The public key isn't valid.");
+  });
+
+  it("渡した公開鍵を、ルーム情報から読み戻せる", async () => {
+    const room = await createRoom();
+    const res = await SELF.fetch(`${ORIGIN}/api/rooms/${room.roomId}`);
+    expect(v.parse(roomInfoSchema, await res.json()).publicKey).toBe(TEST_PUBLIC_KEY);
+  });
+
+  it("公開鍵を持たない (この変更の前に作られた) ルームは、どの入口からも存在しないものとして扱う", async () => {
+    const room = await createRoom();
+    const joined = await joinRoom(room.roomId);
+    await runInDurableObject(env.ROOM.getByName(room.roomId), (_instance, state) => {
+      const { publicKey: _dropped, ...legacy } =
+        state.storage.kv.get<Record<string, unknown>>(CONFIG_KEY) ?? {};
+      state.storage.kv.put(CONFIG_KEY, legacy);
+    });
+    expect((await SELF.fetch(`${ORIGIN}/api/rooms/${room.roomId}`)).status).toBe(404);
+    expect((await postJson(`/api/rooms/${room.roomId}/join`, { nickname: "a" })).status).toBe(404);
+    expect((await postComment(joined)).status).toBe(404);
+    const ticket = await SELF.fetch(`${ORIGIN}/api/rooms/${room.roomId}/host/ws-ticket`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${room.hostKey}` },
+    });
+    expect(ticket.status).toBe(404);
+  });
+});
+
 describe("GET /api/rooms/<roomId>", () => {
   it("作ったルームの roomId と expiresAt を返す", async () => {
     const room = await createRoom();
@@ -48,6 +100,7 @@ describe("GET /api/rooms/<roomId>", () => {
       roomId: room.roomId,
       expiresAt: room.expiresAt,
       access: "nickname",
+      publicKey: TEST_PUBLIC_KEY,
     });
   });
 });
@@ -243,7 +296,7 @@ describe("Durable Object の上限エラー", () => {
       spy.mockImplementationOnce(() => {
         throw new Error("Exceeded allowed rows written in Durable Objects free tier.");
       });
-      const limited = await SELF.fetch(`${ORIGIN}/api/rooms`, { method: "POST" });
+      const limited = await requestRoomAt(ORIGIN);
       expect(limited.status).toBe(503);
       expect(((await limited.json()) as { error: string }).error).toBe(
         "Today's limit has been reached. Try again tomorrow.",
@@ -252,7 +305,7 @@ describe("Durable Object の上限エラー", () => {
       spy.mockImplementationOnce(() => {
         throw new Error("boom");
       });
-      const broken = await SELF.fetch(`${ORIGIN}/api/rooms`, { method: "POST" });
+      const broken = await requestRoomAt(ORIGIN);
       expect(broken.status).toBe(500);
     } finally {
       spy.mockRestore();

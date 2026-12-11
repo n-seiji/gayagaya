@@ -2,12 +2,18 @@ import { SELF } from "cloudflare:test";
 import {
   createCommentResponseSchema,
   meResponseSchema,
+  encodeBase64Url,
+  generateRoomKeyPair,
+  importPrivateKey,
+  open,
   roomCreatedSchema,
+  seal,
   serverEventSchema,
   wsTicketResponseSchema,
-  type Comment,
   type MeResponse,
+  type OpenResult,
   type RoomCreated,
+  type SealedComment,
   type ServerEvent,
 } from "@gayagaya/shared";
 import * as v from "valibot";
@@ -30,17 +36,32 @@ export const randomIp = (): string =>
 /** ローカルの開発と同じホスト名。IP ごとの上限を掛けない。 */
 export const LOCAL_ORIGIN = "http://localhost";
 
-/** `POST /api/rooms` を、任意のオリジンとヘッダー (`CF-Connecting-IP`、`Origin` など) で送る。 */
+/** テストのホストアプリの鍵。ルームを作るたびに作り直すと遅いので、1 組を使い回す。 */
+const hostKeys = await generateRoomKeyPair();
+const hostPrivateKey = await importPrivateKey(hostKeys.privateKeyPkcs8);
+export const TEST_PUBLIC_KEY = encodeBase64Url(hostKeys.publicKey);
+
+/** 投稿ページと同じ封をする。 */
+export const sealForRoom = (text: string, roomId: string): Promise<string> =>
+  seal(text, hostKeys.publicKey, roomId);
+
+/** ホストアプリと同じに封を開ける。 */
+export const openForRoom = (sealed: string, roomId: string): Promise<OpenResult> =>
+  open(sealed, hostPrivateKey, hostKeys.publicKey, roomId);
+
+/** `POST /api/rooms` を、任意のオリジンとヘッダー (`CF-Connecting-IP`、`Origin` など) で送る。本文は公開鍵だけ。 */
 export const requestRoomAt = (
   origin: string,
   headers: Record<string, string> = {},
-): Promise<Response> => SELF.fetch(`${origin}/api/rooms`, { method: "POST", headers });
+): Promise<Response> =>
+  SELF.fetch(`${origin}/api/rooms`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify({ publicKey: TEST_PUBLIC_KEY }),
+  });
 
 export const createRoom = async (ip: string = randomIp()): Promise<RoomCreated> => {
-  const res = await SELF.fetch(`${ORIGIN}/api/rooms`, {
-    method: "POST",
-    headers: { [IP_HEADER]: ip },
-  });
+  const res = await requestRoomAt(ORIGIN, { [IP_HEADER]: ip });
   expect(res.status).toBe(201);
   return v.parse(roomCreatedSchema, await res.json());
 };
@@ -80,20 +101,29 @@ export const postJson = (
     body: JSON.stringify(body),
   });
 
-export const postComment = (
+/**
+ * `text` を封をして `body` に入れて送る。`body` を渡したときは封をせずそのまま送る (形の検証を見るとき用)。
+ * 本文以外の `overrides` はリクエストにそのまま足す。
+ */
+export const postComment = async (
   session: Joined,
-  overrides: Record<string, unknown> = {},
+  { text = "こんにちは", ...overrides }: Record<string, unknown> & { text?: string } = {},
 ): Promise<Response> =>
   postJson(
     `/api/rooms/${session.roomId}/comments`,
-    { body: "こんにちは", direction: "rtl", clientId: crypto.randomUUID(), ...overrides },
+    {
+      body: await sealForRoom(text, session.roomId),
+      direction: "rtl",
+      clientId: crypto.randomUUID(),
+      ...overrides,
+    },
     { Cookie: session.cookie, [IP_HEADER]: session.ip },
   );
 
 export const postedComment = async (
   session: Joined,
-  overrides: Record<string, unknown> = {},
-): Promise<Comment> => {
+  overrides: Record<string, unknown> & { text?: string } = {},
+): Promise<SealedComment> => {
   const res = await postComment(session, overrides);
   expect(res.status).toBe(201);
   return v.parse(createCommentResponseSchema, await res.json()).comment;
@@ -145,7 +175,7 @@ export const connectHostWs = async (room: RoomCreated) => {
 };
 
 /** 新しく接続して、最初の snapshot に載っているコメントを返す。 */
-export const snapshotComments = async (room: RoomCreated): Promise<readonly Comment[]> => {
+export const snapshotComments = async (room: RoomCreated): Promise<readonly SealedComment[]> => {
   const host = await connectHostWs(room);
   await host.waitForCount(1);
   host.ws.close();

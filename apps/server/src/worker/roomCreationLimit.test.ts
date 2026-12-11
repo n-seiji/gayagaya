@@ -1,4 +1,4 @@
-import { SELF, env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import {
   ROOM_CREATIONS_PER_IP,
   ROOM_CREATION_LIMIT_MESSAGE,
@@ -17,8 +17,7 @@ import {
   requestRoomAt,
 } from "./test-helpers";
 
-const requestRoom = (ip: string): Promise<Response> =>
-  SELF.fetch(`${ORIGIN}/api/rooms`, { method: "POST", headers: { [IP_HEADER]: ip } });
+const requestRoom = (ip: string): Promise<Response> => requestRoomAt(ORIGIN, { [IP_HEADER]: ip });
 
 const limiterFor = async (ip: string) => {
   const key = await clientIpKey(

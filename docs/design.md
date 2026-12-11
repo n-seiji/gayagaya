@@ -4,7 +4,7 @@
 
 画面の上をコメントが流れるアプリ。ホスト (画面を映している人) が Mac のデスクトップアプリで 24 時間のルームを作り、
 参加者はそのルームの URL からニックネームだけで入って投稿する。コメントはホストの Mac の Electron アプリが透明なウィンドウに流す。
-サーバーはコメントを中継するだけで、データの置き場所はホストのアプリ。
+サーバーはコメントを中継するだけで、データの置き場所はホストのアプリ。コメントの本文は、参加者のブラウザでホストのアプリの公開鍵あてに暗号化してから送るので、サーバーは平文を持たない (→ 4.7)。
 
 この文書は実装者向け。会話の経緯を知らない前提で、決めたことと、決めた理由、採らなかった案を書く。
 この文書のとおりに実装する。書いてあることは、コミット 14ea624 の時点のコードに合わせてある。
@@ -24,19 +24,19 @@
   (ニックネームで参加して投稿)   │ cookie の検証、Origin の確認   │ 設定 (作成時刻、鍵のハッシュ)
                               │                          │ 受け取り確認 (ack) の前のコメントだけ
 ホストの Mac (Electron) ◀──WebSocket (短命のチケットで接続)──┘
-  ├─ main: 鍵の保存、接続、コメントの記録 (ファイル)、ack
+  ├─ main: 鍵の保存、接続、コメントの封を開ける、コメントの記録 (ファイル)、ack
   ├─ オーバーレイ窓: 透明・クリック透過・最前面。コメントを流す
   └─ 操作窓: 参加用 URL と QR、コメント一覧、ユーザーごとのスパチャ合計金額、削除、書き出し
 ```
 
 データの流れ:
 
-1. アプリが `POST /api/rooms` を呼ぶ。Worker がルーム ID とホスト用の鍵を乱数で作り、Durable Object に鍵のハッシュだけを渡す。
+1. アプリがコメントの鍵ペア (ECDH P-256) を作り、公開鍵を添えて `POST /api/rooms` を呼ぶ。Worker がルーム ID とホスト用の鍵を乱数で作り、Durable Object に鍵のハッシュと公開鍵を渡す。
    Durable Object は設定を保存し、作成の 24 時間後にアラームを 1 つ仕掛ける。応答 (`roomId`、`hostKey`、`joinUrl`、`expiresAt`) に鍵が載るのはこの 1 回だけ。アプリは `joinUrl` を使わず、参加用 URL を接続先と `roomId` から自分で組み立てる (→ 6.1)
-2. アプリは鍵を暗号化して保存し、`ws-ticket` で取ったチケットで WebSocket をつなぐ。つなぐとすぐ、ack されていないコメントが `snapshot` で届く
+2. アプリはホスト用の鍵と秘密鍵を暗号化して保存し、`ws-ticket` で取ったチケットで WebSocket をつなぐ。つなぐとすぐ、ack されていないコメントが `snapshot` で届く
 3. 参加者が参加用 URL を開き、ニックネームを入れて参加する。Worker がルームごとの署名付き cookie を発行する
-4. 参加者がコメントを投稿する。Worker が cookie と入力を検証し、Durable Object がキュー (SQLite) に入れて、接続中のアプリへ `comment` を送る
-5. アプリはコメントを手元のファイルに書き、書き終えてから `{ type: "ack", seq }` を送る。サーバーは `seq` 以下をキューから消す。画面に流すのは、その後
+4. 参加者のブラウザが、ルーム情報から公開鍵を読み、本文を検証して封をしてから投稿する。Worker が cookie と入力の形を検証し、Durable Object が封をしたままキュー (SQLite) に入れて、接続中のアプリへ `comment` を送る
+5. アプリは封を開け、平文を検証し、手元のファイルに書き、書き終えてから `{ type: "ack", seq }` を送る。サーバーは `seq` 以下をキューから消す。画面に流すのは、その後
 6. リアクションは保存せず、そのままアプリへ転送する
 7. 作成から 24 時間でアラームが鳴り、サーバーは接続を閉じて、保存しているものを全部消す。アプリの手元のコメントは残る
 
@@ -44,7 +44,7 @@
 | --- | --- | --- |
 | Worker | 静的ページの配信、ルームの作成、参加者の cookie の検証、ホストのチケットの発行、Durable Object への中継 | Cloudflare Workers |
 | Durable Object `Room` | 1 ルームぶんの設定と、ack 前のコメントの保持。WebSocket の配信。期限のアラーム | SQLite storage、Hibernatable WebSocket |
-| 投稿ページ | ルームの確認、ニックネームでの参加、コメント投稿 | Vite、素の TypeScript (フレームワークなし) |
+| 投稿ページ | ルームの確認、ニックネームでの参加、コメントの封と投稿 | Vite、素の TypeScript (フレームワークなし) |
 | デスクトップアプリ | ルームを作る、コメントを受け取って保存する、流す、一覧を見る、書き出す | Electron Forge + Vite |
 
 Durable Object のインスタンスはルームごとに 1 つ (`env.ROOM.getByName(roomId)`)。ルームの間で状態は共有しない。
@@ -60,8 +60,9 @@ Durable Object のインスタンスはルームごとに 1 つ (`env.ROOM.getBy
 5. ホストの Mac の画面全体に、クリックを邪魔しない透明な窓でコメントを流す
 6. アプリで参加用 URL と QR コードを見せる、コメント一覧とユーザーごとのスパチャ合計金額を見る、コメントを消す、ルームのコメントを JSON で書き出す
 7. コメントの正本はホストのアプリ。手元のファイルに書いてから ack を送り、サーバーはその分を消す (→ 8.4)
-8. リアクション: Google Meet のように絵文字をワンタップで飛ばす。同じリアクションが短時間に集まると、種類ごとの演出が出る (→ 4.5、8.5)
-9. スパチャの演出: 高額スパチャの表示、合計金額の節目のお祝い (→ 8.6)
+8. コメントの本文は、ホストのアプリの公開鍵あてに暗号化して送る。サーバーは平文を持たない (→ 4.7)
+9. リアクション: Google Meet のように絵文字をワンタップで飛ばす。同じリアクションが短時間に集まると、種類ごとの演出が出る (→ 4.5、8.5)
+10. スパチャの演出: 高額スパチャの表示、合計金額の節目のお祝い (→ 8.6)
 
 やらないこと (頼まれていないので作らない。または、採らないと決めた):
 
@@ -69,6 +70,8 @@ Durable Object のインスタンスはルームごとに 1 つ (`env.ROOM.getBy
 - ウェブからのルーム作成 (ルームはアプリからだけ作る。→ 11 の 6)
 - ルームの期限の延長や変更。ルームを期限より前にサーバーから消すこと (アプリの「End room」は、アプリがルームを手放すだけ。→ 8.3)
 - サーバーがコメントを期限まで持ち続けること (→ 11 の 8)
+- 悪意のある JavaScript を配るサーバーへの対策 (投稿ページの JavaScript は同じサーバーが配る。コメントの暗号化はこれを防がない。→ 4.7)
+- ニックネーム、向き、速度、スパチャの金額、リアクションの暗号化 (サーバーが見える。→ 4.7)
 - メールアドレスや参加者の一覧のサーバーでの保存 (→ 5.1、5.4)。ニックネームの重複の禁止や、なりすましの対策
 - 表示するディスプレイの選択 (プライマリディスプレイ固定)
 - 投稿ページでのコメント一覧表示 (一覧はアプリだけで見る)
@@ -152,6 +155,8 @@ packages/shared/
   src/index.ts            全部をまとめて export する
   src/schemas.ts          valibot のスキーマ (API の入出力、WebSocket のイベントとメッセージ)
   src/types.ts            スキーマから導出した型
+  src/sealedBody.ts       コメント本文の封 (`seal` / `open`、鍵ペアの生成、base64url、封の長さの定数。→ 4.7)
+  src/publicKey.ts        ホストの公開鍵のスキーマ
   src/directions.ts       向きの定義
   src/flowShape.ts        向きごとの道の形 (まっすぐ・ジグザグ・カーブ) と、その波の計算 (オーバーレイと投稿ページで共通)
   src/superchat.ts        スパチャの金額と色の定義 (色は発表者の画面用の color と、画面部品用の uiColor)
@@ -227,7 +232,9 @@ apps/desktop/             twin と同じ形
   src/main/roomController.ts  ルームの状態・記録・接続を持つ main の唯一の持ち主 (→ 8.3、8.4)
   src/main/roomState.ts   ルームの状態機械 (純粋関数、テスト対象。→ 8.3)
   src/main/roomApi.ts     `POST /api/rooms` の呼び出し (応答の `joinUrl` は読まない)
-  src/main/roomStore.ts   今のルームと鍵の保存 (safeStorage)
+  src/main/roomStore.ts   今のルームと鍵 (ホスト用の鍵、コメントの秘密鍵) の保存 (safeStorage)
+  src/main/roomKeys.ts    コメントの鍵ペアの生成と、保存した鍵の読み込み (秘密鍵は main の中だけ。→ 4.7)
+  src/main/sealedComments.ts  届いたコメントの封を開け、平文を検証して `Comment` にする
   src/main/commentLog.ts  コメントの記録 (ndjson)、削除した id の記録 (`.deleted`)、ack する seq の決め方
   src/main/exportRoom.ts  JSON の書き出し
   src/main/connection.ts  チケットの取得、WebSocket 接続と再接続
@@ -287,7 +294,8 @@ apps/desktop/             twin と同じ形
 
 ルームごとの Durable Object (`Room`) が持つのは次の 2 つだけ。IP ごとのルーム作成の記録は、別のクラス `Limiter` が持つ (→ 4.6)。ユーザーのテーブルも、スパチャの合計も、リアクションも置かない。
 
-1. 設定: KV のキー `config` に `{ createdAt, hostKeyHash }`。`hostKeyHash` はホスト用の鍵の SHA-256 (hex)。鍵そのものは保存しない
+1. 設定: KV のキー `config` に `{ createdAt, hostKeyHash, publicKey }` (と、参加方法の `access`、`allowedDomains`)。`hostKeyHash` はホスト用の鍵の SHA-256 (hex)。鍵そのものは保存しない。
+   `publicKey` はホストのアプリの公開鍵 (→ 4.7)。これが無い (公開鍵を渡さない旧版のアプリが作った) ルームは、本文に封をできないので、存在しないものとして扱う
 2. コメントのキュー (SQLite のテーブル `comments`): ホストのアプリがまだ ack していないコメントだけ
 
 ```sql
@@ -297,7 +305,7 @@ CREATE TABLE comments (
   client_id TEXT NOT NULL UNIQUE,         -- 二重送信の防止 (conf-board と同じ)
   user_id TEXT NOT NULL,                  -- 参加のたびに作る乱数 (→ 5.2)
   user_name TEXT NOT NULL,                -- ニックネーム
-  body TEXT NOT NULL,
+  body TEXT NOT NULL,                     -- 封をした本文 (→ 4.7)。サーバーは平文を持たない。列の名前は body のまま
   direction TEXT NOT NULL,
   superchat_amount INTEGER,               -- スパチャの金額 (単位はｶﾞﾔ)。NULL なら通常のコメント
   flow_speed TEXT NOT NULL,               -- 投稿ページで選んだ速度 (slow / normal / fast)
@@ -373,7 +381,8 @@ CREATE TABLE comments (
 
 | 項目 | 値 |
 | --- | --- |
-| コメント本文 | 1〜140 文字 (コードポイント単位。conf-board の `codePointLength` と同じ数え方。前後の空白は取り除いてから数える)。制御文字 (`\p{Cc}`) と、表示の向きを上書きする文字 (U+202A–U+202E、U+2066–U+2069) は 400。絵文字の連結 (ZWJ) と異体字セレクタは通す |
+| コメント本文 (平文) | 1〜140 文字 (コードポイント単位。conf-board の `codePointLength` と同じ数え方。前後の空白は取り除いてから数える)。制御文字 (`\p{Cc}`) と、表示の向きを上書きする文字 (U+202A–U+202E、U+2066–U+2069) は不可。絵文字の連結 (ZWJ) と異体字セレクタは通す。確かめるのは、封をする前の投稿ページと、封を開けた後のアプリ。サーバーは平文を見ないので確かめない |
+| コメント本文 (封をしたもの) | base64url (`A-Z a-z 0-9 _ -`) で 126〜871 文字 (`MIN_SEALED_BODY_LENGTH`、`MAX_SEALED_BODY_LENGTH`)。サーバーが確かめるのは、この形と長さだけ。超えたら 400「The comment isn't valid.」。上限は、1 文字 4 バイトの絵文字を 140 個並べた本文の封の長さ (→ 4.7) |
 | ニックネーム | 1〜20 文字 (コードポイント単位。前後の空白は取り除いてから数える)。制御文字 (`\p{Cc}`) と書式文字 (`\p{Cf}`。ゼロ幅スペースや向きの制御など) は 400 |
 | リクエスト本文 | 4096 バイト。超えたら 400 |
 | コメントの投稿間隔 | 同じ参加者 (cookie の ID) は 1 秒に 1 件まで。超えたら 429 |
@@ -475,6 +484,35 @@ IP は保存も、ログへの出力も、応答への出力もしない。`HMAC
 - 形式が正しく存在しないルーム ID への問い合わせは、これまでどおり Durable Object に届く (→ 2.5)。この制限では減らない
 - Durable Object が休止して作り直されると、メモリの窓は空になる。ルームの作成の窓だけは、ストレージに書くので残る
 
+### 4.7 コメント本文の暗号化 (封)
+
+コメントの本文は、参加者のブラウザで、ホストのアプリの公開鍵あてに暗号化 (封) してから送る。サーバー (Worker と Durable Object) は封をした文字列を中継・預かるだけで、平文を持たず、読めない。読めるのはホストの Mac のアプリだけ。
+実装は `packages/shared/src/sealedBody.ts` の 1 か所で、WebCrypto の上に作る (ブラウザ、Electron の main、vitest のどれでも同じコードが動く。依存は足さない)。
+
+- 鍵ペア: アプリがルームを作るとき、main プロセスで ECDH P-256 の鍵ペアを作る。P-256 にするのは、古いスマホのブラウザの WebCrypto が X25519 に対応していないため。
+  公開鍵 (非圧縮の点 65 バイトの base64url) を `POST /api/rooms` の `publicKey` (必須) に載せる。サーバーは形 (base64url、65 バイト、先頭 0x04) だけ確かめ、設定に保存し、`GET /api/rooms/<id>` で返す。投稿ページはそこから読む
+- 秘密鍵は main プロセスの中だけに置く。`safeStorage` で暗号化して `room.json` に保存し (ホスト用の鍵と同じ扱い。→ 5.3)、読み込むときは書き出せない形で読む。`RoomSession`、IPC、renderer、書き出し、ログ、エラーメッセージには出さない
+- 封をする (`seal`): 使い捨ての ECDH 鍵ペアを作り、受け取る人の公開鍵と ECDH → HKDF-SHA-256 → AES-256-GCM (nonce は 12 バイトの乱数)。HKDF の `info` に、固定の名札、ルーム ID、使い捨ての公開鍵、受け取る人の公開鍵を入れる。
+  別のルームや別の鍵で作った封は、開かない。出力は base64url(`使い捨ての公開鍵 65 ‖ nonce 12 ‖ 暗号文とタグ`)。同じ本文でも毎回違う文字列になる
+- 封を開ける (`open`): 逆の手順。壊れた入力、書き換え、別のルーム、別の鍵は、例外でなく失敗の値を返す。理由は区別せず、鍵の中身はどこにも出さない
+- 長さ: 本文は最大 140 コードポイントで、1 コードポイントは UTF-8 で最大 4 バイト。封は 65 + 12 + 140 × 4 + 16 = 653 バイトで、base64url にして 871 文字 (`MAX_SEALED_BODY_LENGTH`)。最小は本文 1 バイトの 126 文字 (`MIN_SEALED_BODY_LENGTH`)
+- 平文の検証 (1〜140 文字、制御文字と表示の向きを上書きする文字を除く) は、投稿ページが封をする前と、アプリが封を開けた後に行う (`commentTextSchema`)。サーバーは平文を見ないので、これは検証しない。サーバーが確かめるのは、封の形と長さだけ (4.4)
+- 型: サーバーとアプリの間を流れるコメント (`SealedComment`、本文は封をしたままの `SealedBody`) と、アプリの中のコメント (`Comment`、本文は平文) を別の型にする。平文の `string` を封として渡すと、コンパイルが落ちる
+- 投稿ページは、画面に出すもの (プレビュー、飛んでいく文字、最初の 1 通) に、送る前の平文を使う。応答の `body` は読まない。ブラウザに WebCrypto が無い (HTTPS でも localhost でもない) ページでは、参加の前に行き止まりの画面を出す (「Comments are encrypted on your device before they're sent, and this page can't do that. Open it over a secure (HTTPS) connection.」)
+- アプリは、開けない・平文の検証に落ちたコメントを捨てる (ログには `seq` だけ。本文も鍵も出さない)。捨てても ack には数える。数えないと、サーバーが同じコメントを送り直し続け、後ろのコメントの ack も進まない (→ 8.4)
+
+暗号化しないもの (本人の決定): ニックネーム、向き、流れる速度、スパチャの金額、リアクション。サーバーが見えるのは、これらと、投稿の時刻、封の長さ (本文の長さがおおよそ分かる)、投稿の件数。
+
+**限界。** 投稿ページの JavaScript は同じサーバーが配る。だから、この仕組みが守るのは、サーバーや通信経路のログと保存からコメントが漏れること、サーバーの預かりに平文が残ることで、悪意のある JavaScript を配るサーバーは防げない (その JavaScript は、封をする前の平文を読める)。
+公開鍵をサーバーが持つのも同じ理由による。公開鍵を参加用 URL の `#` 以降 (QR) に載せても、ページの JavaScript が同じサーバー由来なので、守りはほとんど増えない。一方で、ルーム ID を声で伝えにくくなり、QR が細かくなり、Google ログインの移動で `#` が失われる。
+
+採らなかった案:
+
+- 公開鍵を参加用 URL の `#` 以降に載せる: 上の理由
+- X25519 (または libsodium の sealed box): 古いブラウザの WebCrypto が X25519 に対応していない。依存を足すことにもなる
+- ルームごとの共通鍵を参加者に配る: 参加者の端末のどれかから漏れると、全部の封が開く。公開鍵なら、封をする側は開けない
+- 旧版 (0.0.1) が保存したルームの移行: 未リリースの機能なので、移行は作らない。秘密鍵の無い `room.json` は、壊れたものとして断らず、保存されたルームが無いものとして消す。サーバー側の、公開鍵が無いルームは存在しないものとして扱う
+
 ## 5. 認証
 
 ### 5.1 参加者: ニックネームだけ
@@ -522,6 +560,7 @@ IP は保存も、ログへの出力も、応答への出力もしない。`HMAC
   サーバーが保存するのは鍵の SHA-256 だけ。全ルーム共通のトークンは無い
 - アプリは鍵を `safeStorage` で暗号化して保存する (`src/main/roomStore.ts`)。OS の暗号化が使えない環境では、平文では書かず、ルームを作らない。
   renderer には渡さない (→ 8.1)。鍵を失ったら、そのルームには戻れない。再発行する API は無い
+- コメントの封を開ける秘密鍵 (→ 4.7) も、ホスト用の鍵と同じ `room.json` に、同じ `safeStorage` で暗号化して保存する。公開鍵は秘密ではないので平文で書く
 - ホスト用の API は `Authorization: Bearer <鍵>` を必須にする。Worker は鍵の SHA-256 を Durable Object に渡し、定数時間で比べる
 - WebSocket は接続時にヘッダーを付けられないので、先にチケットを取る:
   1. `POST /api/rooms/<ルーム ID>/host/ws-ticket` (Bearer 必須) → 30 秒で切れる署名付きチケット (JWT、`aud: "host-ws"`、`sub` にルーム ID) を返す
@@ -543,7 +582,7 @@ Google ログインは、デプロイした人が `GOOGLE_CLIENT_ID` と `GOOGLE
 どちらかが無い、または空なら使えず、`GET /api/config` は `{ googleSignIn: false }` を返し、`access: "google"` のルームの作成は 400 で断る。
 secret は応答にも、ログにも出さない。
 
-- 作成: `POST /api/rooms` に `{ access?: "nickname" | "google", allowedDomains?: string[] }` を送る (本文は省略できる)。
+- 作成: `POST /api/rooms` に `{ publicKey, access?: "nickname" | "google", allowedDomains?: string[] }` を送る (`publicKey` は必須。→ 4.7。指定が無ければ `access` は `nickname`)。
   `allowedDomains` は google のときだけ。小文字にして重複を取り除き、ホスト名として検証する (ドットで区切った 2 つ以上のラベル、`@` や `*` は不可)。10 件まで、空でもよい (空ならどの Google アカウントでもよい)。
   検証と資格情報の確認は、作成の枠を取る前に行い、断った作成は 1 日 3 つの枠を使わない。Durable Object の設定 (`RoomConfig`) に `access` と `allowedDomains` を置く。
   このフィールドが入る前のルームは `access` が無く、ニックネームのルームとして読む。`GET /api/rooms/<id>` が返す新しい項目は `access` だけで、許可ドメインは返さない
@@ -591,21 +630,21 @@ secret は応答にも、ログにも出さない。
 
 | メソッド | パス | 入力 | 成功 | 失敗 (評価の順) |
 | --- | --- | --- | --- | --- |
-| POST | `/api/rooms` | 省略可 `{ access?, allowedDomains? }` (→ 5.4)。認証は無い。`Origin` があれば自分のオリジンと同じであること | 201 `{ roomId, hostKey, joinUrl, expiresAt }` (`Cache-Control: no-store`)。`joinUrl` は `<リクエストのオリジン>/r/<roomId>`。アプリはこの値を使わず、読みも保存もしない (参加用 URL は接続先と `roomId` から組み立てる) | 403 (Origin があって、リクエストのオリジンと違う) → 400 (本文の検証、Google の資格情報が無いのに `google`) → 429 (同じ IP が 24 時間に 3 つ作った)、500、503 |
+| POST | `/api/rooms` | `{ publicKey, access?, allowedDomains? }` (→ 4.7、5.4)。`publicKey` は必須。認証は無い。`Origin` があれば自分のオリジンと同じであること | 201 `{ roomId, hostKey, joinUrl, expiresAt }` (`Cache-Control: no-store`)。`joinUrl` は `<リクエストのオリジン>/r/<roomId>`。アプリはこの値を使わず、読みも保存もしない (参加用 URL は接続先と `roomId` から組み立てる) | 403 (Origin があって、リクエストのオリジンと違う) → 400 (本文の検証、公開鍵が無い・形が違う、Google の資格情報が無いのに `google`) → 429 (同じ IP が 24 時間に 3 つ作った)、500、503 |
 | GET | `/api/config` | なし | 200 `{ googleSignIn }` (Google の資格情報が両方あれば true) | なし |
-| GET | `/api/rooms/<id>` | なし | 200 `{ roomId, expiresAt, access }` | 404 (ルームが無い、期限切れ) |
+| GET | `/api/rooms/<id>` | なし | 200 `{ roomId, expiresAt, access, publicKey }` | 404 (ルームが無い、期限切れ、公開鍵が無い旧版のルーム) |
 | POST | `/api/rooms/<id>/join` | `{ nickname }` | 200 `{ user: { id, name }, expiresAt }` と `Set-Cookie` | 403 (Origin) → 404 → 429 (同じ IP の参加が多すぎる) → 403 (google のルームで「確認済み」cookie が無い) → 400 (ニックネームの検証) |
 | GET | `/api/rooms/<id>/me` | cookie | 200 `{ user: { id, name }, expiresAt }` | 404 → 401 (参加していない。本文は `{ error, verified }`。`verified` は google のルームで確認済みのときだけ true) |
 | GET | `/api/rooms/<id>/auth/google` | なし (ブラウザの移動) | 302 で Google の認可画面へ。`state` の cookie を付ける | 302 で `/r/<id>` へ (ルームが無い)、`/r/<id>?error=limited` (IP の上限)、`?error=failed` (google のルームでない、資格情報が無い) |
 | GET | `/api/auth/google/callback?code=&state=` | `state` の cookie | 302 で `/r/<id>`。「確認済み」cookie を付け、`state` の cookie を消す | 302 で `/r/<id>?error=<コード>` (→ 5.4)。`state` の cookie が使えなければ 302 で `/?error=expired` |
 | POST | `/api/rooms/<id>/leave` | cookie は見ない | 204 と、cookie を消す `Set-Cookie` | 403 (Origin) → 404 |
-| POST | `/api/rooms/<id>/comments` | `{ body, direction?, superchatAmount?, flowSpeed?, clientId }` | 201 `{ comment }` | 404 / 401 (cookie が無い) → 403 (Origin) → 400 (検証) → 404 → 429 (投稿間隔、同じ IP の投稿が多すぎる) |
+| POST | `/api/rooms/<id>/comments` | `{ body, direction?, superchatAmount?, flowSpeed?, clientId }`。`body` は封をした文字列 (→ 4.7) | 201 `{ comment }` (`comment.body` も封をしたまま) | 404 / 401 (cookie が無い) → 403 (Origin) → 400 (検証) → 404 → 429 (投稿間隔、同じ IP の投稿が多すぎる) |
 | POST | `/api/rooms/<id>/reactions` | `{ counts }` (種類 → 回数) | 204 | 404 / 401 → 403 → 400 → 404 → 429 (間隔、同じ IP のリクエストが多すぎる) |
 
-- `comments` の `direction` の省略時は `rtl`、`flowSpeed` の省略時は `normal`、`superchatAmount` の省略時は通常のコメント。`clientId` は UUID。本文は前後の空白を取り除く
+- `comments` の `direction` の省略時は `rtl`、`flowSpeed` の省略時は `normal`、`superchatAmount` の省略時は通常のコメント。`clientId` は UUID。`body` は base64url の封で、サーバーは中身を検証せず、空白の除去もしない。封をしていない (平文の) 本文は、形が合わないので 400。形だけ合う平文は通るが、アプリが開けず捨てる
 - 401 は「Join the room first.」、403 は「Request blocked: the origin doesn't match.」、429 は、ユーザーの間隔なら「Too fast. Wait a second.」(コメントもリアクションも同じ文)、同じ IP の予算なら「Too many posts from this network. Wait a few seconds.」(参加は「Too many people joined from this network. Wait a minute.」、ルームの作成は「You can create up to 3 rooms per 24 hours.」)。
   どれも、確かめる順は書いてある順 (ユーザーの間隔が先)。上限の数字は 4.4、仕組みは 4.6
-- 400 は、検証に落ちた最初の項目の文。JSON として読めない、または形が合わないときは「The request isn't valid.」、4096 バイトを超えると「The request is too large.」。検証の文は `packages/shared/src/schemas.ts` にあり、例はニックネームの「Use 1–20 characters.」「That name has characters that can't be used.」
+- 400 は、検証に落ちた最初の項目の文。JSON として読めない、または形が合わないときは「The request isn't valid.」、4096 バイトを超えると「The request is too large.」。ルームの作成で公開鍵が無い・形が違うときは「The public key isn't valid.」(公開鍵を送らない旧版のアプリは、これをそのまま操作窓に出す)。検証の文は `packages/shared/src/schemas.ts` にあり、例はニックネームの「Use 1–20 characters.」「That name has characters that can't be used.」
 - `comments` と `reactions` の 404 / 401 は、cookie が有効ならそのまま通り、無ければルームの有無で分ける (ルームが無ければ 404、あれば 401)
 - `POST /api/rooms` は認証が無いので、IP ごとの上限 (→ 4.6) と Origin の確認で抑える。IP は `CF-Connecting-IP` から取り、保存しない。
   Origin は、付いているときだけ自分のオリジンと同じか確かめ、違えば 403 (枠は使わない)。別のページが訪問者のブラウザからルームを作らせ、そのネットワークの 3 枠を使い切らせるのを防ぐ。
@@ -626,9 +665,10 @@ secret は応答にも、ログにも出さない。
 サーバー → アプリ (`ServerEvent`) と、アプリ → サーバー (`HostMessage`):
 
 ```ts
-type Comment = {
+// サーバーを通るコメント。アプリは封を開けて、本文が平文の Comment にしてから記録・表示する (→ 4.7)
+type SealedComment = {
   id: string; // サーバーが付ける UUID
-  body: string;
+  body: string; // 封をした本文 (SealedBody)
   direction: Direction;
   superchatAmount: SuperchatAmount | null;
   flowSpeed: FlowSpeed;
@@ -638,8 +678,8 @@ type Comment = {
 };
 
 type ServerEvent =
-  | { type: "snapshot"; comments: Comment[] } // 接続の直後に 1 回。ack されていないコメントを古い順に
-  | { type: "comment"; comment: Comment } // 新しい投稿
+  | { type: "snapshot"; comments: SealedComment[] } // 接続の直後に 1 回。ack されていないコメントを古い順に
+  | { type: "comment"; comment: SealedComment } // 新しい投稿
   | { type: "reaction"; counts: Partial<Record<ReactionId, number>> }; // 1 人の 1 秒ぶん。投稿者は載せない
 
 type HostMessage = { type: "ack"; seq: number }; // seq 以下のコメントをサーバーが捨ててよい
@@ -650,7 +690,7 @@ type HostMessage = { type: "ack"; seq: number }; // seq 以下のコメントを
 - `ack` の `seq` は 0 以上の整数。それ以外のメッセージ (JSON でない、形が違う、バイナリ) を受け取ると、サーバーは警告を出して 1008 で接続を閉じる
 - 期限になると、サーバーは 1001「room expired」で接続を閉じる。アプリは 1001 を、ルームの期限切れとして扱う (→ 8.4)
 - 1 つのルームに複数の接続があれば、全部に配信する。どれかの `ack` で、全部の接続に共通のキューから消える
-- アプリ側は受け取ったイベントを valibot で検証する。検証に落ちたイベントは捨てて `console.error` に出す
+- アプリ側は受け取ったイベントを valibot で検証する。検証に落ちたイベントは捨てて `console.error` に出す。検証に通ったコメントは、そのあと封を開ける (→ 8.4)
 - Hibernatable WebSocket を使い、配信は毎回 `ctx.getWebSockets()` を走査する (conf-board と同じ)
 
 ### 6.4 ページと静的ファイル
@@ -667,7 +707,8 @@ type HostMessage = { type: "ack"; seq: number }; // seq 以下のコメントを
 - `/r/<ルーム ID>`: まず `GET /api/rooms/<ルーム ID>` でルームを確かめる。ID の形式が正しくないときは、API を呼ばずに同じ画面を出す
   - ルームが無い (404): 「This room doesn't exist. Rooms disappear 24 hours after they're created.」
   - 確かめられない (通信できない、想定外の応答): 「Something went wrong. Try again.」(または、サーバーが返した文) をエラーとして出す
-  - ルームがあれば、`GET .../me` で参加済みかを確かめる。参加済みなら投稿ページ、401 なら参加画面
+  - ルームがあっても、ブラウザに WebCrypto が無ければ (HTTPS でも localhost でもないページ)、参加の前にエラーの行き止まりの画面を出す (「Comments are encrypted on your device before they're sent, and this page can't do that. Open it over a secure (HTTPS) connection.」)。コメントは端末で封をしてから送るため (→ 4.7)
+  - ルームがあれば、`GET .../me` で参加済みかを確かめる。参加済みなら投稿ページ、401 なら参加画面。ルーム情報の `publicKey` は、ここで読んで投稿ページに渡す
 - 参加画面: ニックネームの入力欄 (20 文字まで) (ラベルは「Nickname」)と「Join」ボタンだけ。前に参加したときのニックネームを `localStorage` (`gayagaya:nickname`) から入れておく。
   空白だけのあいだはボタンを押せない。サーバーが返したエラーの文 (ニックネームの検証など) は、そのままフォームの中に出す
 - 参加済み (投稿ページ): 上から順に、上部のバー、設定のカード、投稿のカード、リアクションのバーを置く
@@ -700,7 +741,7 @@ type HostMessage = { type: "ack"; seq: number }; // seq 以下のコメントを
 
 ### 8.1 プロセスの分担
 
-- main (`RoomController`): ルームの状態、ホスト用の鍵、コメントの記録、WebSocket 接続、ack、サーバーの API の呼び出し。受け取ったものを 2 つの窓へ IPC で配る
+- main (`RoomController`): ルームの状態、ホスト用の鍵、コメントの封を開ける秘密鍵、コメントの記録、WebSocket 接続、ack、サーバーの API の呼び出し。受け取ったものを 2 つの窓へ IPC で配る
 - renderer (オーバーレイ窓、操作窓): 表示だけ。鍵にも Node の API にもサーバーへの通信にも触れない
 
 状態と通信を main に置く理由: 鍵を renderer に渡さずに済み、接続が 1 本で済み、記録と ack の順序 (→ 8.4) を 1 か所で守れる。
@@ -731,7 +772,7 @@ main から窓へ送るイベント (`src/shared/types.ts`):
 | オーバーレイ窓 | `comment` | 今届いた新しいコメント 1 件。これだけを流す |
 | オーバーレイ窓 | `reaction` | リアクションの回数 (→ 8.5) |
 
-どのイベントにも鍵は含めない (テストで確かめる)。ルームの情報として窓に見せるのは `roomId`、`joinUrl` (アプリが接続先と `roomId` から組み立てたもの)、`expiresAt` だけ。
+どのイベントにも、ホスト用の鍵も、コメントの秘密鍵も含めない (テストで確かめる)。ルームの情報として窓に見せるのは `roomId`、`joinUrl` (アプリが接続先と `roomId` から組み立てたもの)、`expiresAt` だけ。
 
 macOS では窓を全部閉じてもアプリは終わらず、コメントの受け取りと保存を続ける (終わるのは Cmd + Q のとき)。
 アプリを開き直す (Dock のアイコン) と、閉じた窓を作り直す。
@@ -871,11 +912,12 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 - 開くとき、最後の改行より後ろに書きかけの断片が残っていれば捨てる (落ちた拍子に切れた行。直さずに追記すると次のコメントが断片に続いて読めなくなり、ack で既にサーバーから消えた後なので失う)。一時ファイルに書いて置き換える
 - 手元で削除したコメントの `id` は、同じ場所の `rooms/<ルーム ID>.ndjson.deleted` (1 行 1 id、追記専用) に覚える。削除したコメントが、ack が届く前の再接続の `snapshot` で戻ってくるのを防ぐため。
   書き込みは先頭にも改行を置き、前回が途中で切れていても次の id とつながらない。開くときに読み、記録からもその `id` を除く (削除の途中で落ちても、開き直せば消えた状態になる)。削除した `id` のコメントは記録に足さない
-- 今のルームの情報 (`roomId`、`expiresAt`) と暗号化した鍵は、データフォルダの `room.json` (権限 0600)。ルームを手放すと消す。参加用 URL (`joinUrl`) は保存せず、読み込むたびに接続先と `roomId` から組み立てる。コメントの記録は消さない。アプリが古い記録を消すことは無い
+- 今のルームの情報 (`roomId`、`expiresAt`)、暗号化した鍵 (ホスト用の鍵と、コメントの秘密鍵)、公開鍵は、データフォルダの `room.json` (権限 0600)。0.0.1 が保存した、秘密鍵の無い `room.json` は、壊れたものとは扱わず、保存されたルームが無いものとして消す。ルームを手放すと消す。参加用 URL (`joinUrl`) は保存せず、読み込むたびに接続先と `roomId` から組み立てる。コメントの記録は消さない。アプリが古い記録を消すことは無い
 
 届いたコメントの扱い:
 
-1. 届いた順に 1 件ずつ (`snapshot` は 1 回ぶんをまとめて) 記録に書く。書き終えるまで次を処理しない。1 回の処理が失敗しても (窓が閉じていて送れない、など) 列は止めず、ログに残して次へ進む
+1. 届いた順に 1 件ずつ (`snapshot` は 1 回ぶんをまとめて)、封を開け、平文を検証し、記録に書く。封を開けるのは非同期なので、処理は 1 本の列に並べる (コメントの順番と、ack が処理済みより先に出ないことを守る。`snapshot` は最大 2,000 件)。書き終えるまで次を処理しない。
+   開けない・検証に落ちたコメントは捨て (ログには `seq` だけ)、記録にも画面にも出さないが、ack には数える (→ 4.7)。1 回の処理が失敗しても (窓が閉じていて送れない、など) 列は止めず、ログに残して次へ進む
 2. 今届いた `comment` は、操作窓の一覧とオーバーレイの両方へ送る。流すのはこの経路だけ
 3. `snapshot` で届いた分 (繋がっていなかったあいだの分) は、記録に足して一覧に出すが、画面には流さない (オーバーレイには `history` として合計の基準だけを渡す)
 4. 書き終えてから、保存した中で最大の `seq` を `ack` で送る。手元で削除済みで記録に足さなかったコメントの `seq` も、受け取った扱いで ack に含める。保存していない `seq` は送らない。
@@ -1033,7 +1075,7 @@ Google の Cloud Console で OAuth クライアント (ウェブアプリケー�
 - 接続先を変えるときは、作り直す。アプリが保存するのは、ルームの情報とコメントの記録だけで、接続先は保存しない
 - 未確認: 実際に `make` で作ったアプリが、デプロイ先につながること。このリポジトリでは、デプロイも、パッケージしたアプリの起動も、まだ確かめていない
 
-アプリのデータ (アプリのデータフォルダ。→ 8.4): `room.json` (今のルーム。鍵は `safeStorage` で暗号化)、`rooms/<ルーム ID>.ndjson` (コメントの記録)、`rooms/<ルーム ID>.ndjson.deleted` (手元で削除したコメントの id)。
+アプリのデータ (アプリのデータフォルダ。→ 8.4): `room.json` (今のルーム。ホスト用の鍵と秘密鍵は `safeStorage` で暗号化)、`rooms/<ルーム ID>.ndjson` (コメントの記録)、`rooms/<ルーム ID>.ndjson.deleted` (手元で削除したコメントの id)。
 
 ## 10. 実装の順番
 
@@ -1057,7 +1099,9 @@ Google の Cloud Console で OAuth クライアント (ウェブアプリケー�
 | 8 | コンボ: 判定、7 種類の演出、ゲージ、全部盛り | `combo.ts` のテスト: 5 秒間に 10 回で演出が 1 回出る / 9 回では出ない / 5 秒より前の分は数えない / 演出後 10 秒は同じ種類が出ない / 種類ごとに別々に数える / 3 回からゲージが出る / 30 秒以内に 4 種類で全部盛りが出て、60 秒は出直さない。実機: 7 種類それぞれの演出が出る |
 | 9 | スパチャの演出 (8.6) | `milestones.ts` のテスト: 節目の判定 (またいだときだけ返す、一度に複数またいだら一番上の節目を返す、履歴の読み込みでは祝わない)。実機: 5,000ｶﾞﾔで上部に表示、10,000ｶﾞﾔで紙吹雪 / 合計が 10,000ｶﾞﾔを超えた瞬間に表示が出て、アプリを再起動しても出直さない |
 | 10 | IP ごとの上限 (4.6): ルームの作成 (同じ IP は 24 時間に 3 つ)、1 つのルームでのコメント・リアクション・参加の予算。アプリは作成の 429 の文を出す | Worker のテスト (`roomCreationLimit.test.ts`、`ipLimits.test.ts`、`clientIp.test.ts`、`rateLimit.test.ts`): 4 つ目は 429 で別の IP は作れる / localhost では 4 つ目も作れる (ヘッダーの有無を問わない)、localhost でなくヘッダーも無いときは共通の区画で 429 / IPv6 は同じ /64 で同じ鍵、省略形・IPv4 射影・壊れた入力 / `POST /api/rooms` の別オリジンは 403 で枠を使わず、同じオリジンと Origin 無しは作れる / IP の窓で断られても、ユーザーの間隔は使わない / 同時に作っても 3 つまで / 窓から出た分だけ空く / アラームでストレージが空になる (新しい分が残れば掛け直す) / 作れなかったときは枠を使わない / 保存に IP が残らない / 同じ IP の別々のユーザーは予算まで通り、超えたら 429 / 参加し直しても予算は戻らない / 参加の上限。アプリ: `roomController.test.ts` で 429 の文が操作窓に出る。実機: デプロイ先で `CF-Connecting-IP` が付くこと、同じ Wi-Fi の複数人での投稿は未確認 |
-| 11 | ルームごとの任意の「Google ログイン必須」(5.4) | Worker のテスト (`googleRooms.test.ts`、`googleSignIn.test.ts`、`emailDomain.test.ts`): `/api/config` は資格情報の有無で変わり secret を載せない / 作成の本文の検証 (省略、許可ドメインの正規化・重複・件数・ホスト名、nickname との組み合わせ) と、資格情報が無いときの 400、断った作成が枠を使わない / 開始は PKCE と state を付けた 302 と `__Host-` の cookie / 完了はコードの交換に verifier を送り、確認済みの cookie にメールも Google の ID も入らず、ログにも出ない / ID トークンの署名・`aud`・`iss`・期限・`email_verified`、許可ドメイン (大文字小文字、サブドメイン、似た名前)、Google の拒否、state の不一致、交換の失敗、state の cookie が使えないときの `/?error=expired` への 302、要求のオリジンから作る `redirect_uri`、IP の上限 / 参加は確認済みの cookie が無い・別のルーム・期限切れ・state の cookie や session の取り違えで 403、あれば参加して確認済みを消す / `/me` の `verified`。Google の通信は fetch のスタブ、鍵は jose で作った RSA。アプリ: `roomController.test.ts` (指定を JSON で送る、400 の文、不正な指定を送らない、設定の取得)、`createForm.test.ts`。**本物の Google の資格情報でのログインは未確認**。操作窓と投稿ページの見た目も、実機では確かめていない |
+| 11 | ルームごとの任意の「Google ログイン必須」(5.4) | Worker のテスト (`googleRooms.test.ts`、`googleSignIn.test.ts`、`emailDomain.test.ts`): `/api/config` は資格情報の有無で変わり secret を載せない / 作成の本文の検証 (公開鍵、許可ドメインの正規化・重複・件数・ホスト名、nickname との組み合わせ) と、資格情報が無いときの 400、断った作成が枠を使わない / 開始は PKCE と state を付けた 302 と `__Host-` の cookie / 完了はコードの交換に verifier を送り、確認済みの cookie にメールも Google の ID も入らず、ログにも出ない / ID トークンの署名・`aud`・`iss`・期限・`email_verified`、許可ドメイン (大文字小文字、サブドメイン、似た名前)、Google の拒否、state の不一致、交換の失敗、state の cookie が使えないときの `/?error=expired` への 302、要求のオリジンから作る `redirect_uri`、IP の上限 / 参加は確認済みの cookie が無い・別のルーム・期限切れ・state の cookie や session の取り違えで 403、あれば参加して確認済みを消す / `/me` の `verified`。Google の通信は fetch のスタブ、鍵は jose で作った RSA。アプリ: `roomController.test.ts` (指定を JSON で送る、400 の文、不正な指定を送らない、設定の取得)、`createForm.test.ts`。**本物の Google の資格情報でのログインは未確認**。操作窓と投稿ページの見た目も、実機では確かめていない |
+
+| 12 | コメント本文の暗号化 (4.7) | `sealedBody.test.ts`: 日本語・絵文字・ZWJ の往復 / 同じ本文でも毎回違う封 / 別のルーム ID、1 バイトの書き換え、別の鍵では開かない / 壊れた入力は投げずに失敗 / 絵文字 140 個の封が `MAX_SEALED_BODY_LENGTH` ちょうど。Worker のテスト (`comments.test.ts`、`rooms.test.ts`): 平文の本文は 400 / 封をしたまま配信・保存し、保存した行に平文が無い / 公開鍵の無い・形の違う作成は 400 / 公開鍵の無い旧ルームはどの入口も 404。投稿ページ (`api.test.ts`): 送る本文は封で、平文はリクエストに載らず、封の検証に落ちる本文は送らない。アプリ (`roomController.test.ts`、`roomStore.test.ts`): 開けないコメントは捨てて ack だけ返し前後は通る / 2,000 件の `snapshot` を順に記録して 1 回だけ ack / 秘密鍵が画面・記録・ログに出ない / 0.0.1 の `room.json` は消して「ルームなし」。**実機 (Electron、スマホのブラウザ) と、HTTPS でない端末の行き止まりの画面は未確認** |
 
 実機で確かめる項目は、この文書の改訂では実施していない。デプロイ先での動作、スマホからの参加も未確認。
 
@@ -1112,6 +1156,13 @@ IP ごとの上限 (4.6) で決まったこと:
     - 「スパチャ」の英語の呼び名は、まだ決めていない。投稿ページでは中立な「ｶﾞﾔ」を見出しに使う
 19. ローカルの開発 (ホスト名が localhost、127.0.0.1、[::1]) は IP ごとの上限を掛けない → 4.6。ヘッダーが無いことを目印にしない。IPv6 は /64 で数える。`POST /api/rooms` は Origin があれば確かめる
 20. IP ごとの上限の数は、100〜200 人が 1 つの NAT の内側にいる会場を想定して、コメント 10 秒に 150 件、リアクション 10 秒に 1500 リクエスト、参加 1 分に 300 回にした (→ 4.6)。無料枠の容量は別の問題で、見積もりは 2.5
+
+コメントの暗号化 (4.7) で決まったこと:
+
+25. コメントの本文は、参加者のブラウザでホストのアプリの公開鍵あてに暗号化し、サーバーは平文を持たない。ニックネーム・向き・速度・スパチャの金額・リアクションは暗号化しない (本人の決定)。保存や通信のログからコメントが漏れることを防ぐのが目的で、悪意のある JavaScript を配るサーバーは防げない (投稿ページの JavaScript を同じサーバーが配るため)
+    - 採らなかった案: 公開鍵を参加用 URL の `#` 以降に載せる (守りがほとんど増えず、ルーム ID を声で伝えにくくなり、QR が細かくなり、Google ログインの移動で失われる)
+    - 採らなかった案: X25519 (古いブラウザの WebCrypto が対応していない)、ルームごとの共通鍵 (参加者の 1 台から漏れると全部が開く)
+    - 未リリースなので、公開鍵の無い旧ルームと、秘密鍵の無い旧版の `room.json` は、移行せずに存在しないものとして扱う
 
 金額の 5 段階と色の対応 (4.3 の表)、リアクションの種類と演出の中身、しきい値 (8.5、8.6)、ルームの寿命と預かる件数、ニックネームの長さは、設計側で決めた値。変えるときは `packages/shared/src/` の `superchat.ts`、`reactions.ts`、`constants.ts` だけを直す。
 

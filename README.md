@@ -8,7 +8,7 @@ It's definitely gonna be a blast.
 
 gayagaya is an app where comments and reactions from the audience flow across the host's screen.
 The host creates a room that lasts 24 hours from the desktop app. People join from a link or QR code with just a nickname.
-The server only relays messages. Comments are kept on the host's Mac.
+The server only relays messages. Comments are kept on the host's Mac, and the server can't read them: each comment is encrypted in the participant's browser for the host's app.
 
 ## How it works
 
@@ -17,8 +17,17 @@ The server only relays messages. Comments are kept on the host's Mac.
 - **Relay, ack, local file.** Comments go from the participant's phone to the server and on to the host's app.
   The app writes each comment to a file on the Mac, then tells the server it has it, and the server deletes its copy.
   If the app is offline, the server holds up to 2,000 comments for it.
-- **What the server stores.** The room's creation time, a hash of the host key, and comments the app hasn't acknowledged yet.
+- **Encrypted comments.** The app makes a key pair when it creates a room and keeps the private key on the Mac (encrypted with the OS keychain).
+  It sends only the public key to the server. The participant's page encrypts each comment for that key (ECDH P-256, HKDF-SHA-256, AES-256-GCM) before sending it,
+  and only the host's app can open it. Comments the app can't open are dropped.
+- **What the server stores.** The room's creation time, a hash of the host key, the host's public key, and comments the app hasn't acknowledged yet, still encrypted.
   For rate limits it also keeps room-creation times under a keyed hash of the network address, never the address itself.
+- **What the server can still see.** Nicknames, direction, speed, ｶﾞﾔ (superchat) amounts, reactions, when each comment was sent, and the length of its ciphertext.
+  Only the comment text is encrypted.
+- **The limit of this protection.** The participant page's JavaScript is served by the same server, so a server that served malicious JavaScript could read comments before they are encrypted.
+  The encryption protects against comments leaking from the server's storage, logs or the network, not against a server that is willing to attack its own users.
+  For the same reason the public key is held by the server and isn't put in the link or QR code.
+  The page needs HTTPS (or `localhost`) because browsers only offer encryption there.
 - **Limits.** One comment per second per person. Per network (IP address): up to 3 rooms per 24 hours,
   and caps on comments, reactions and joins per room, sized for a venue of 100 to 200 people behind one Wi-Fi.
   Local development on `localhost` is not limited by network.

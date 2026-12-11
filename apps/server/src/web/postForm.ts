@@ -132,6 +132,7 @@ const createErrorLine = () => {
 /** 投稿のカード (設計書 7)。見出し、本文、スパチャ、プレビュー、エラー、送信ボタンをまとめる。 */
 export const createPostForm = (
   roomId: string,
+  publicKey: Uint8Array<ArrayBuffer>,
   initialFlow: FlowSettings,
   firstLine: string,
 ): PostForm => {
@@ -188,7 +189,7 @@ export const createPostForm = (
     busy = true;
     refreshSubmit();
     error.show("");
-    const result = await postComment(roomId, {
+    const result = await postComment(roomId, publicKey, {
       body: sent.text,
       direction: flow.direction,
       flowSpeed: flow.flowSpeed,

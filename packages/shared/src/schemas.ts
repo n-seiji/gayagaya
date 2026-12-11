@@ -10,6 +10,8 @@ import {
 import { DEFAULT_DIRECTION, DIRECTIONS } from "./directions";
 import { REACTION_IDS } from "./reactions";
 import { roomAccessSchema } from "./roomAccess";
+import { publicKeySchema } from "./publicKey";
+import { MAX_SEALED_BODY_LENGTH, MIN_SEALED_BODY_LENGTH } from "./sealedBody";
 import { SUPERCHAT_AMOUNTS } from "./superchat";
 
 /** コードポイント単位での文字数 (サロゲートペア絵文字等を1文字として数える)。 */
@@ -25,7 +27,11 @@ const FORMAT_CHARS = /\p{Cf}/u;
  */
 const BIDI_CONTROL_CHARS = /[\u202A-\u202E\u2066-\u2069]/u;
 
-const commentBodySchema = v.pipe(
+/**
+ * 利用者が書いた本文 (平文)。投稿ページが封をする前と、ホストアプリが封を開いた後に検証する。
+ * サーバーは平文を見ないので、この検証はサーバーでは走らない。
+ */
+export const commentTextSchema = v.pipe(
   v.string(),
   v.trim(),
   v.check(
@@ -38,16 +44,28 @@ const commentBodySchema = v.pipe(
   ),
 );
 
+/**
+ * 封をした本文 (`seal` の出力)。サーバーは中身を読めないので、確かめるのは形 (base64url と長さ) だけ。
+ * 前後の空白を取り除いたり文字の種類を調べたりはしない。
+ */
+export const sealedBodySchema = v.pipe(
+  v.string(),
+  v.regex(/^[A-Za-z0-9_-]+$/, "The comment isn't valid."),
+  v.minLength(MIN_SEALED_BODY_LENGTH, "The comment isn't valid."),
+  v.maxLength(MAX_SEALED_BODY_LENGTH, "The comment isn't valid."),
+  v.brand("SealedBody"),
+);
+
 export const directionSchema = v.picklist(DIRECTIONS, "Pick a valid direction.");
 
 export const superchatAmountSchema = v.picklist(SUPERCHAT_AMOUNTS, "Pick a valid ｶﾞﾔ amount.");
 
 export const flowSpeedSchema = v.custom<FlowSpeed>(isFlowSpeed, "Pick a valid speed.");
 
-/** コメント投稿リクエスト `{ body, direction, superchatAmount?, flowSpeed?, clientId }`。
+/** コメント投稿リクエスト `{ body, direction, superchatAmount?, flowSpeed?, clientId }`。`body` は封をした文字列。
  *  向きの省略時は既定の `rtl`、速度の省略時は `normal`、金額の省略時は通常コメントの `null`。 */
 export const createCommentRequestSchema = v.object({
-  body: commentBodySchema,
+  body: sealedBodySchema,
   direction: v.optional(directionSchema, DEFAULT_DIRECTION),
   superchatAmount: v.optional(superchatAmountSchema),
   flowSpeed: v.optional(flowSpeedSchema, DEFAULT_FLOW_SPEED),
@@ -83,9 +101,8 @@ export const sessionUserSchema = v.object({
   name: v.string(),
 });
 
-export const commentSchema = v.object({
+const commentFields = {
   id: v.string(),
-  body: v.string(),
   direction: directionSchema,
   // スパチャの金額。null なら通常のコメント。
   superchatAmount: v.nullable(superchatAmountSchema),
@@ -93,10 +110,19 @@ export const commentSchema = v.object({
   seq: v.number(),
   createdAt: v.number(),
   user: sessionUserSchema,
-});
+};
+
+/**
+ * サーバーを通るコメント (本文は封をしたまま)。サーバーとホストアプリの間はこの形だけが流れる。
+ * ホストアプリは封を開いて `commentSchema` の形にしてから、記録・表示する。
+ */
+export const sealedCommentSchema = v.object({ ...commentFields, body: sealedBodySchema });
+
+/** ホストアプリの中のコメント (本文は平文)。サーバーには送らず、手元の記録と画面だけに使う。 */
+export const commentSchema = v.object({ ...commentFields, body: v.string() });
 
 export const createCommentResponseSchema = v.object({
-  comment: commentSchema,
+  comment: sealedCommentSchema,
 });
 
 /** URL に載せるルーム ID。推測されない長さのランダム文字列 (URL-safe) だけを受け付ける。 */
@@ -119,6 +145,8 @@ export const roomInfoSchema = v.object({
   expiresAt: v.number(),
   // どの参加画面を出すかを決めるだけ。許可ドメインは載せない。
   access: roomAccessSchema,
+  // 投稿ページが本文に封をする宛先 (ホストアプリの公開鍵)。
+  publicKey: publicKeySchema,
 });
 
 /** 参加リクエスト `{ nickname }`。前後の空白は取り除いてから文字数を数える。 */
@@ -156,11 +184,11 @@ export const serverEventSchema = v.variant("type", [
   // 接続直後に 1 回。アプリがまだ ack していないコメントを古い順に載せる。
   v.object({
     type: v.literal("snapshot"),
-    comments: v.array(commentSchema),
+    comments: v.array(sealedCommentSchema),
   }),
   v.object({
     type: v.literal("comment"),
-    comment: commentSchema,
+    comment: sealedCommentSchema,
   }),
   // 投稿者の情報は載せない (設計書 4.5)。
   v.object({

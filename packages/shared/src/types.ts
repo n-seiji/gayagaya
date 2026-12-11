@@ -8,11 +8,15 @@ import type {
   reactionCountsSchema,
   roomCreatedSchema,
   roomInfoSchema,
+  sealedCommentSchema,
   serverEventSchema,
   sessionUserSchema,
 } from "./schemas";
 
+/** ホストアプリの中のコメント。本文は平文。 */
 export type Comment = Readonly<v.InferOutput<typeof commentSchema>>;
+/** サーバーを通るコメント。本文は封をしたままで、ホストアプリの main が開くまで読めない。 */
+export type SealedComment = Readonly<v.InferOutput<typeof sealedCommentSchema>>;
 export type SessionUser = Readonly<v.InferOutput<typeof sessionUserSchema>>;
 export type ServerEvent = Readonly<v.InferOutput<typeof serverEventSchema>>;
 export type HostMessage = Readonly<v.InferOutput<typeof hostMessageSchema>>;

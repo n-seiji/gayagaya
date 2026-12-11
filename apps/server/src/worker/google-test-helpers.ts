@@ -1,7 +1,7 @@
 import { SELF, env } from "cloudflare:test";
 import { exportJWK, generateKeyPair, SignJWT, type JWK, type CryptoKey } from "jose";
 import { vi } from "vitest";
-import { ORIGIN, IP_HEADER, randomIp } from "./test-helpers";
+import { ORIGIN, IP_HEADER, TEST_PUBLIC_KEY, randomIp } from "./test-helpers";
 
 /** vitest.config.ts の bindings と同じダミー値。 */
 export const TEST_CLIENT_ID = "test-client-id.apps.googleusercontent.com";
@@ -126,7 +126,7 @@ export const requestRoomWith = (
   SELF.fetch(`${ORIGIN}/api/rooms`, {
     method: "POST",
     headers: { "Content-Type": "application/json", [IP_HEADER]: randomIp(), ...headers },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ publicKey: TEST_PUBLIC_KEY, ...(body as object) }),
   });
 
 export const createGoogleRoom = async (allowedDomains?: readonly string[]): Promise<string> => {

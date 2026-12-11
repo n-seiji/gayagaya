@@ -1,20 +1,24 @@
-import { MAX_REQUEST_BODY_BYTES } from "@gayagaya/shared";
+import { env, runInDurableObject } from "cloudflare:test";
+import { MAX_COMMENT_BODY_CHARS, MAX_REQUEST_BODY_BYTES } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import {
   connectHostWs,
   createRoom,
   joinRoom,
+  openForRoom,
   postComment,
   postJson,
   postReaction,
   postedComment,
+  sealForRoom,
+  snapshotComments,
 } from "./test-helpers";
 
 describe("POST /api/rooms/<roomId>/comments", () => {
   it("セッションが無ければ 401", async () => {
     const room = await createRoom();
     const res = await postJson(`/api/rooms/${room.roomId}/comments`, {
-      body: "x",
+      body: await sealForRoom("x", room.roomId),
       clientId: crypto.randomUUID(),
     });
     expect(res.status).toBe(401);
@@ -27,8 +31,34 @@ describe("POST /api/rooms/<roomId>/comments", () => {
     expect(res.status).toBe(201);
     const data = (await res.json()) as { comment: { user: unknown; body: string } };
     expect(Object.keys(data)).toEqual(["comment"]);
-    expect(data.comment.body).toBe("こんにちは");
+    expect(data.comment.body).not.toContain("こんにちは");
+    expect(await openForRoom(data.comment.body, room.roomId)).toEqual({
+      ok: true,
+      plaintext: "こんにちは",
+    });
     expect(data.comment.user).toEqual(session.me.user);
+  });
+
+  it("封をしていない本文 (平文) は 400 で、どこにも預からない", async () => {
+    const room = await createRoom();
+    const session = await joinRoom(room.roomId);
+    for (const body of ["こんにちは", "hello", "a".repeat(100)]) {
+      expect((await postComment(session, { body })).status).toBe(400);
+    }
+    expect(await snapshotComments(room)).toEqual([]);
+  });
+
+  it("サーバーは封をした本文をそのまま預かって配信し、平文を保存しない", async () => {
+    const room = await createRoom();
+    const text = "ひみつのコメント🎉";
+    const posted = await postedComment(await joinRoom(room.roomId), { text });
+    const [delivered] = await snapshotComments(room);
+    expect(delivered?.body).toBe(posted.body);
+    expect(await openForRoom(posted.body, room.roomId)).toEqual({ ok: true, plaintext: text });
+    const stored = await runInDurableObject(env.ROOM.getByName(room.roomId), (_instance, state) =>
+      JSON.stringify(state.storage.sql.exec("SELECT * FROM comments").toArray()),
+    );
+    expect(stored).not.toContain(text);
   });
 
   it("seq はルームごとに増える", async () => {
@@ -45,12 +75,16 @@ describe("POST /api/rooms/<roomId>/comments", () => {
     expect((await postComment(session, { superchatAmount: 123 })).status).toBe(400);
   });
 
-  it("本文はコードポイント単位で数える (絵文字 140 個は 201、141 個は 400)", async () => {
+  it("上限の長さの本文 (4 バイトの絵文字 140 個) を封にした長さは通り、それより長い封は 400", async () => {
     const room = await createRoom();
-    const ok = await postComment(await joinRoom(room.roomId), { body: "🎉".repeat(140) });
-    expect(ok.status).toBe(201);
-    const tooLong = await postComment(await joinRoom(room.roomId), { body: "🎉".repeat(141) });
-    expect(tooLong.status).toBe(400);
+    const session = await joinRoom(room.roomId);
+    expect((await postComment(session, { text: "🎉".repeat(MAX_COMMENT_BODY_CHARS) })).status).toBe(
+      201,
+    );
+    const body = await sealForRoom("🎉".repeat(MAX_COMMENT_BODY_CHARS), room.roomId);
+    expect((await postComment(await joinRoom(room.roomId), { body: `${body}AAAA` })).status).toBe(
+      400,
+    );
   });
 
   it("スパチャの金額と速度が保存され、省略した速度は normal になる", async () => {
@@ -83,7 +117,10 @@ describe("POST /api/rooms/<roomId>/comments", () => {
     const session = await joinRoom(room.roomId);
     const foreign = await postJson(
       `/api/rooms/${room.roomId}/comments`,
-      { body: "x", clientId: crypto.randomUUID() },
+      {
+        body: await sealForRoom("x", room.roomId),
+        clientId: crypto.randomUUID(),
+      },
       { Cookie: session.cookie, Origin: "http://evil.example.com" },
     );
     expect(foreign.status).toBe(403);

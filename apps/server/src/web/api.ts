@@ -2,7 +2,10 @@ import {
   apiErrorResponseSchema,
   meResponseSchema,
   meSignedOutSchema,
+  commentTextSchema,
   roomInfoSchema,
+  seal,
+  type CreateCommentInput,
   type Direction,
   type FlowSpeed,
   type MeResponse,
@@ -22,6 +25,7 @@ export type FetchResult<T> =
   | Readonly<{ status: "signed-out"; verified: boolean }>
   | Readonly<{ status: "error"; message: string }>;
 
+/** 投稿の中身。`body` は利用者が書いた平文で、`postComment` が検証して封をしてから送る。 */
 export type CommentPayload = Readonly<{
   body: string;
   direction: Direction;
@@ -129,17 +133,27 @@ export const leave = async (roomId: string): Promise<ApiResult<undefined>> => {
   }
 };
 
+/**
+ * 本文を検証し、ホストアプリの公開鍵あてに封をして送る。平文はこの関数から外へ出さない
+ * (応答の本文も読まない。画面には送る前の平文を使う)。
+ */
 export const postComment = async (
   roomId: string,
+  publicKey: Uint8Array<ArrayBuffer>,
   payload: CommentPayload,
 ): Promise<ApiResult<undefined>> => {
-  const { superchatAmount, ...rest } = payload;
+  const { superchatAmount, body, ...rest } = payload;
+  const text = v.safeParse(commentTextSchema, body);
+  if (!text.success) return { ok: false, error: text.issues[0]?.message ?? GENERIC_ERROR };
   try {
-    const response = await postJson(roomUrl(roomId, "/comments"), {
+    // 型を付けて、平文の `body` を載せるとコンパイルが落ちるようにする。
+    const request: CreateCommentInput = {
       ...rest,
+      body: await seal(text.output, publicKey, roomId),
       clientId: crypto.randomUUID(),
       ...(superchatAmount === undefined ? {} : { superchatAmount }),
-    });
+    };
+    const response = await postJson(roomUrl(roomId, "/comments"), request);
     if (!response.ok) return { ok: false, error: await errorMessageFrom(response) };
     return { ok: true, data: undefined };
   } catch (error) {

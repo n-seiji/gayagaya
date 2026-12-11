@@ -67,7 +67,7 @@ const authenticate = async (
 export const createRoom = async (request: Request, env: Env): Promise<Response> => {
   const foreign = rejectForeignOriginIfPresent(request);
   if (foreign) return foreign;
-  // 本文は省略できる (古いホストアプリは送らない)。断る本文は、作成の枠を取る前に断る。
+  // 公開鍵が無い・形が違う本文 (本文が空のときも) は、作成の枠を取る前に断る。
   const parsed = await parseJsonBody(request, createRoomRequestSchema, {});
   if (!parsed.ok) return parsed.response;
   if (parsed.value.access === "google" && googleCredentials(env) === null) {
@@ -120,7 +120,12 @@ const createRoomRecord = async (
 export const getRoomInfo = async (env: Env, roomId: string): Promise<Response> => {
   const room = await requireRoom(env, roomId);
   if (room instanceof Response) return room;
-  const body: RoomInfo = { roomId, expiresAt: room.expiresAt, access: room.access };
+  const body: RoomInfo = {
+    roomId,
+    expiresAt: room.expiresAt,
+    access: room.access,
+    publicKey: room.publicKey,
+  };
   return jsonResponse(body);
 };
 

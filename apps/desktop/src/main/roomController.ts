@@ -1,11 +1,13 @@
 import path from "node:path";
-import type { Comment, ServerConfig, ServerEvent } from "@gayagaya/shared";
+import type { Comment, SealedComment, ServerConfig, ServerEvent } from "@gayagaya/shared";
 import type { ControlEvent, OverlayEvent, RoomSession, RoomState } from "../shared/types";
 import { ackSeq, openCommentLog, type CommentLog } from "./commentLog";
 import { HostConnection } from "./connection";
 import { createRoomOnServer, fetchServerConfig, parseCreateRoomOptions } from "./roomApi";
+import { createRoomKeys, restoreRoomKeys, type RoomKeys } from "./roomKeys";
 import { initialRoomState, reduceRoom, roomOf, type RoomEvent } from "./roomState";
 import type { RoomStore, StoredRoom } from "./roomStore";
+import { openComment } from "./sealedComments";
 import { joinUrlFor, type ServerUrlResolution } from "./serverUrl";
 import { UserFacingError } from "./userFacingError";
 
@@ -37,6 +39,7 @@ export type RoomControllerDeps = Readonly<{
 export class RoomController {
   private state: RoomState = initialRoomState;
   private hostKey: string | undefined;
+  private keys: RoomKeys | undefined;
   private log: CommentLog | undefined;
   private lastAcked = 0;
   private ingestQueue: Promise<void> = Promise.resolve();
@@ -82,6 +85,13 @@ export class RoomController {
       return;
     }
     if (!stored) return;
+    try {
+      this.keys = await restoreRoomKeys(stored.keys);
+    } catch (error) {
+      console.error(error);
+      this.dispatch({ type: "storage-failed", message: LOAD_FAILED_MESSAGE });
+      return;
+    }
     this.hostKey = stored.hostKey;
     const room = this.sessionOf(stored.room);
     this.dispatch({ type: "restore", room, now: Date.now() });
@@ -110,14 +120,21 @@ export class RoomController {
       if (!(await this.deps.store.canPersist())) {
         throw new UserFacingError("Can't save the room key: OS encryption isn't available here.");
       }
-      const created = await createRoomOnServer(this.deps.server.origin, options);
+      const { keys, stored: storedKeys } = await createRoomKeys();
+      const created = await createRoomOnServer(
+        this.deps.server.origin,
+        options,
+        storedKeys.publicKey,
+      );
       const stored: StoredRoom = {
         room: { roomId: created.roomId, expiresAt: created.expiresAt, access: options.access },
         hostKey: created.hostKey,
+        keys: storedKeys,
       };
       const room = this.sessionOf(stored.room);
       await this.deps.store.save(stored);
       this.hostKey = created.hostKey;
+      this.keys = keys;
       await this.attachRoom(room);
       this.dispatch({ type: "created", room });
       if (this.isConnecting()) this.connect(room);
@@ -204,6 +221,7 @@ export class RoomController {
     clearTimeout(this.expiryTimer);
     this.log = undefined;
     this.hostKey = undefined;
+    this.keys = undefined;
   }
 
   private watchExpiry(room: RoomSession): void {
@@ -225,19 +243,28 @@ export class RoomController {
     }
     const isSnapshot = event.type === "snapshot";
     const delivered = isSnapshot ? event.comments : [event.comment];
-    // 届いた順に 1 件ずつ保存して ack する (ack は保存が終わってから送るため)。
+    // 届いた順に 1 件ずつ、封を開け、保存して、ack する (ack は保存が終わってから送るため。封を開けるのは非同期なので、列に並べないと順番が崩れる)。
     // 1 件の失敗 (窓が閉じていて送れない等) で列が止まると、以後のコメントが保存も ack もされない。
     this.ingestQueue = this.ingestQueue
       .then(() => this.ingest(delivered, isSnapshot))
       .catch((error: unknown) => console.error("コメントの処理に失敗しました", error));
   }
 
-  private async ingest(delivered: readonly Comment[], isSnapshot: boolean): Promise<void> {
+  /**
+   * 開けない・検証に落ちたコメントは捨てるが、ack には数える (数えないと、サーバーが毎回同じものを送り直し、
+   * 後ろのコメントの ack も進まない)。
+   */
+  private async ingest(delivered: readonly SealedComment[], isSnapshot: boolean): Promise<void> {
     const log = this.log;
-    if (!log) return;
+    const keys = this.keys;
+    if (!log || !keys) return;
+    const roomId = roomOf(this.state)?.roomId;
+    if (roomId === undefined) return;
+    const opened = await Promise.all(delivered.map((sealed) => openComment(sealed, keys, roomId)));
+    const comments = opened.filter((comment): comment is Comment => comment !== null);
     let added: readonly Comment[];
     try {
-      added = await log.append(delivered);
+      added = await log.append(comments);
     } catch (error) {
       console.error(error);
       this.dispatch({ type: "storage-failed", message: WRITE_FAILED_MESSAGE });

@@ -3,6 +3,7 @@ import * as v from "valibot";
 import {
   DEFAULT_FLOW_SPEED,
   FLOW_SPEEDS,
+  MIN_SEALED_BODY_LENGTH,
   commentSchema,
   createCommentRequestSchema,
   flowDurationMs,
@@ -33,7 +34,8 @@ describe("コメントの流れる速度", () => {
 });
 
 const validRequest = {
-  body: "こんにちは",
+  // 封をした本文の形だけを満たす文字列 (ここは速度の検証を見るので、開ける必要は無い)。
+  body: "A".repeat(MIN_SEALED_BODY_LENGTH),
   direction: "rtl",
   clientId: "a3f3c1d2-5f74-4b8e-9f4a-2c1e6d7b8a90",
 };

@@ -3,6 +3,9 @@ import { ROOM_NOT_FOUND_MESSAGE, type GoogleSignInError } from "@gayagaya/shared
 // 参加者のページに出る文言。画面ごとの文字列はここに集める (向きの読み上げ名は directions.ts、速度の名前は shared)。
 export const ROOM_NOT_FOUND_TEXT = ROOM_NOT_FOUND_MESSAGE;
 export const GENERIC_ERROR = "Something went wrong. Try again.";
+/** 暗号が使えないページ (HTTPS でも localhost でもない) の行き止まり。コメントは端末の中で暗号化してから送る。 */
+export const ENCRYPTION_UNAVAILABLE_TEXT =
+  "Comments are encrypted on your device before they're sent, and this page can't do that. Open it over a secure (HTTPS) connection.";
 
 export const LANDING_NOTE =
   "Hosts create rooms in the gayagaya desktop app. Join with the link or QR code the host shows.";

@@ -3,6 +3,7 @@ import {
   COMMENTS_PER_IP_PER_10S,
   JOINS_PER_IP_PER_MINUTE,
   REACTION_REQUESTS_PER_IP_PER_10S,
+  type SealedBody,
 } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import { clientIpKey } from "./clientIp";
@@ -19,6 +20,7 @@ import {
   postJson,
   postReaction,
   randomIp,
+  sealForRoom,
 } from "./test-helpers";
 
 const IP_LIMITED_MESSAGE = "Too many posts from this network. Wait a few seconds.";
@@ -39,7 +41,12 @@ const inRoom = <T>(roomId: string, task: (room: Room) => Promise<T>): Promise<T>
   runInDurableObject(env.ROOM.getByName(roomId), (instance) => task(instance));
 
 const commentInput = () =>
-  ({ body: "hi", direction: "rtl", flowSpeed: "normal", clientId: crypto.randomUUID() }) as const;
+  ({
+    body: "hi" as SealedBody,
+    direction: "rtl",
+    flowSpeed: "normal",
+    clientId: crypto.randomUUID(),
+  }) as const;
 
 /** 別々のユーザーが、同じ IP の鍵 (null なら鍵なし) から `count` 件投稿する。通った件数を返す。 */
 const postManyComments = (roomId: string, key: string | null, count: number): Promise<number> =>
@@ -175,10 +182,14 @@ describe("ローカルのホスト名 (localhost)", () => {
       LOCAL_ORIGIN,
     );
     expect(joined.status).toBe(200);
-    const post = () =>
+    const post = async () =>
       postJson(
         `/api/rooms/${room.roomId}/comments`,
-        { body: "hi", direction: "rtl", clientId: crypto.randomUUID() },
+        {
+          body: await sealForRoom("hi", room.roomId),
+          direction: "rtl",
+          clientId: crypto.randomUUID(),
+        },
         { Cookie: cookieFrom(joined) },
         LOCAL_ORIGIN,
       );

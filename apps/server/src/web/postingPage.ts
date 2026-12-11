@@ -20,9 +20,14 @@ const createTopBar = (user: SessionUser, onLeave: () => void): HTMLElement => {
 };
 
 /** 参加済みの画面。上から、上部のバー、設定、投稿、リアクションのバーを置く (設計書 7)。 */
-export const renderPosting = (root: HTMLElement, roomId: string, user: SessionUser): void => {
+export const renderPosting = (
+  root: HTMLElement,
+  roomId: string,
+  user: SessionUser,
+  publicKey: Uint8Array<ArrayBuffer>,
+): void => {
   const flow = loadFlowSettings();
-  const form = createPostForm(roomId, flow, pickFirstLine(Math.random, user.name));
+  const form = createPostForm(roomId, publicKey, flow, pickFirstLine(Math.random, user.name));
   const reactions = createReactionBar(roomId);
   const settings = createSettingsCard(flow, form.setFlow);
 

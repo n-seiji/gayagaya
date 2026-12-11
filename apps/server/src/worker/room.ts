@@ -12,11 +12,11 @@ import {
   SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE,
   SIGN_IN_STARTS_PER_IP_PER_MINUTE,
   hostMessageSchema,
-  type Comment,
   type CreateCommentInput,
   type CreateRoomRequest,
   type ReactionCounts,
   type RoomAccess,
+  type SealedComment,
   type ServerEvent,
   type SessionUser,
 } from "@gayagaya/shared";
@@ -36,7 +36,7 @@ type RateLimited = Readonly<{ ok: false; reason: "rate_limited" }>;
 type IpRateLimited = Readonly<{ ok: false; reason: "ip_rate_limited" }>;
 
 export type PostCommentResult =
-  | Readonly<{ ok: true; comment: Comment }>
+  | Readonly<{ ok: true; comment: SealedComment }>
   | NotFound
   | RateLimited
   | IpRateLimited;
@@ -55,7 +55,11 @@ export type AdmitSignInResult =
     }>
   | NotFound
   | IpRateLimited;
-export type RoomInfoResult = Readonly<{ expiresAt: number; access: RoomAccess }>;
+export type RoomInfoResult = Readonly<{
+  expiresAt: number;
+  access: RoomAccess;
+  publicKey: string;
+}>;
 export type SignInStep = "start" | "callback";
 export type HostKeyResult = "ok" | "denied" | "not_found";
 
@@ -63,7 +67,7 @@ const WS_CLOSE_GOING_AWAY = 1001;
 const WS_CLOSE_POLICY_VIOLATION = 1008;
 
 /**
- * 1 ルーム = 1 インスタンスの Durable Object。保存するのは設定 (作成時刻、ホストキーのハッシュ、参加方法、Google ログインの許可ドメイン) と、
+ * 1 ルーム = 1 インスタンスの Durable Object。保存するのは設定 (作成時刻、ホストキーのハッシュ、ホストアプリの公開鍵、参加方法、Google ログインの許可ドメイン) と、
  * ホストアプリが受け取り確認していないコメントだけ。作成から ROOM_TTL_MS 後のアラームで全部消える。
  * 投稿と参加の IP ごとの上限は、この中のメモリだけで数える (休止して忘れても、上限が緩むだけ)。
  * IP の鍵が null (Cloudflare の外) のときは IP ごとの上限を掛けず、ユーザーごとの上限だけ見る。
@@ -103,6 +107,7 @@ export class Room extends DurableObject<Env> {
     const config: RoomConfig = {
       createdAt: Date.now(),
       hostKeyHash,
+      publicKey: options.publicKey,
       access: options.access,
       ...(options.allowedDomains === undefined ? {} : { allowedDomains: options.allowedDomains }),
     };
@@ -116,7 +121,9 @@ export class Room extends DurableObject<Env> {
 
   async getInfo(): Promise<RoomInfoResult | null> {
     const config = this.activeConfig();
-    return config ? { expiresAt: expiresAtOf(config), access: accessOf(config) } : null;
+    return config?.publicKey === undefined
+      ? null
+      : { expiresAt: expiresAtOf(config), access: accessOf(config), publicKey: config.publicKey };
   }
 
   /** 参加してよいかを 1 回の呼び出しで答える。ルームの期限は cookie の期限に使う。 */
@@ -247,7 +254,10 @@ export class Room extends DurableObject<Env> {
 
   private activeConfig(): RoomConfig | null {
     const config = this.ctx.storage.kv.get<RoomConfig>(CONFIG_KEY);
-    return config && !isExpired(config, Date.now()) ? config : null;
+    // 公開鍵が無いルームは、本文に封をできない (旧版のアプリが作った)。存在しないものとして扱う。
+    return config && config.publicKey !== undefined && !isExpired(config, Date.now())
+      ? config
+      : null;
   }
 
   /** `getWebSockets()` は休止からの復帰後も Runtime が復元する一覧なので、毎回これを走査する。 */

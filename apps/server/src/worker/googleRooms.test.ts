@@ -5,7 +5,14 @@ import { describe, expect, it } from "vitest";
 import worker from "./index";
 import { CONFIG_KEY, type RoomConfig } from "./roomConfig";
 import { createGoogleRoom, envWith, requestRoomWith } from "./google-test-helpers";
-import { IP_HEADER, ORIGIN, createRoom, randomIp, requestRoomAt } from "./test-helpers";
+import {
+  IP_HEADER,
+  ORIGIN,
+  TEST_PUBLIC_KEY,
+  createRoom,
+  randomIp,
+  requestRoomAt,
+} from "./test-helpers";
 
 /** Google の資格情報が無いデプロイ。 */
 const withoutGoogle = (request: Request): Promise<Response> =>
@@ -34,7 +41,7 @@ describe("GET /api/config", () => {
 });
 
 describe("POST /api/rooms の参加方法", () => {
-  it("本文が無ければニックネームのルームになり、情報に access が載る", async () => {
+  it("指定が公開鍵だけならニックネームのルームになり、情報に access が載る", async () => {
     const room = await createRoom();
     expect(await infoOf(room.roomId)).toMatchObject({ access: "nickname" });
   });
@@ -43,7 +50,7 @@ describe("POST /api/rooms の参加方法", () => {
     const roomId = await createGoogleRoom(["example.com"]);
     const info = await infoOf(roomId);
     expect(info.access).toBe("google");
-    expect(Object.keys(info).sort()).toEqual(["access", "expiresAt", "roomId"]);
+    expect(Object.keys(info).sort()).toEqual(["access", "expiresAt", "publicKey", "roomId"]);
   });
 
   it("許可ドメインは小文字にして、重複を除いて保存する", async () => {
@@ -60,7 +67,7 @@ describe("POST /api/rooms の参加方法", () => {
       new Request(`${ORIGIN}/api/rooms`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ access: "google" }),
+        body: JSON.stringify({ access: "google", publicKey: TEST_PUBLIC_KEY }),
       }),
     );
     expect(res.status).toBe(400);

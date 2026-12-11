@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@gayagaya/shared";
+import { MIN_SEALED_BODY_LENGTH, type ServerEvent } from "@gayagaya/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   HostConnection,
@@ -18,7 +18,8 @@ const config: ConnectionConfig = {
 
 const validComment = {
   id: "c-1",
-  body: "やあ",
+  // 封をした本文の形だけを満たす文字列。ここでは受信の検証を見るので、開ける必要は無い。
+  body: "A".repeat(MIN_SEALED_BODY_LENGTH),
   direction: "rtl",
   superchatAmount: 500,
   flowSpeed: "slow",
@@ -74,7 +75,13 @@ describe("parseServerEvent", () => {
         JSON.stringify({ type: "comment", comment: { ...validComment, direction: "diagonal" } }),
       ),
     ).toBeNull();
-    expect(console.error).toHaveBeenCalledTimes(4);
+    // 封をしていない (平文の) 本文は、旧版のサーバーが送ったものとして受け付けない。
+    expect(
+      parseServerEvent(
+        JSON.stringify({ type: "comment", comment: { ...validComment, body: "やあ" } }),
+      ),
+    ).toBeNull();
+    expect(console.error).toHaveBeenCalledTimes(5);
     vi.restoreAllMocks();
   });
 });
