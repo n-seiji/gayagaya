@@ -71,12 +71,14 @@ export const SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE = 300;
 /** ホストアプリが受け取り確認 (ack) をするまでルームに預かるコメントの最大件数。超えたら古い順に捨てる。 */
 export const MAX_QUEUED_COMMENTS = 2000;
 /**
- * 投稿ページで選べるコメントの流れる速度。3 つだけ置き、自動では変えない (設計書 4.4)。
+ * 投稿ページで選べるコメントの流れる速度。4 つだけ置き、自動では変えない (設計書 4.4)。
+ * ultrafast は 0.8 秒で画面を横切り、読ませるつもりのない速さ (笑うための選択肢)。
  */
 export const FLOW_SPEEDS = {
   slow: { label: "Slow", durationMs: 9000 },
   normal: { label: "Normal", durationMs: 6000 },
   fast: { label: "Fast", durationMs: 4000 },
+  ultrafast: { label: "Ultrafast", durationMs: 800 },
 } as const;
 
 /** 投稿ページで選ぶコメントの流れる速度。 */

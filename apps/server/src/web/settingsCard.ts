@@ -6,7 +6,8 @@ import { saveFlowSettings, type FlowSettings } from "./settings";
 import { DIRECTION_GROUP_LABEL, SETTINGS_NOTE, SETTINGS_TITLE, SPEED_GROUP_LABEL } from "./texts";
 
 const DIRECTION_COLUMNS = 4;
-const SPEED_COLUMNS = 3;
+// "Ultrafast" が 360px の画面で 4 列の 1 つに収まらないので、2 列で 2 段に並べる。
+const SPEED_COLUMNS = 2;
 
 const speedIds = (): readonly FlowSpeed[] => Object.keys(FLOW_SPEEDS) as FlowSpeed[];
 

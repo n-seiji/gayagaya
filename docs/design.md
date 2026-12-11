@@ -396,7 +396,7 @@ CREATE TABLE comments (
 | ホストのチケット | 30 秒 |
 | ルーム ID | 16〜64 文字の `A-Z a-z 0-9 _ -`。作るときは 16 バイトの乱数 (22 文字)。ホスト用の鍵は 32 バイトの乱数 (43 文字) |
 | アプリの再接続の間隔 | 1 秒から倍にして最大 30 秒 (→ 8.4) |
-| 流れる時間 | 6 秒 (既定。投稿ページで 9 / 6 / 4 秒を選び、コメントごとにその値で流す。表示名は Slow / Normal / Fast) |
+| 流れる時間 | 6 秒 (既定。投稿ページで 9 / 6 / 4 / 0.8 秒を選び、コメントごとにその値で流す。表示名は Slow / Normal / Fast / Ultrafast) |
 
 投稿の間隔と IP ごとの投稿・参加の制限はメモリだけで持つので、Durable Object が休止して作り直されると、その分は緩む。
 ルームの作成の回数だけは、Durable Object に書いて持つ (→ 4.6)。
@@ -718,7 +718,7 @@ type HostMessage = { type: "ack"; seq: number }; // seq 以下のコメントを
   - 上部のバー: ブランド表示、ニックネーム、退出 (「Leave」)。退出は `leave` を呼び、リアクションの定期送信を止めて、ページを読み込み直す (参加画面に戻る)。向きと速度の設定は残す
   - 設定のカード (上): 折り畳めるカード (`details`)。見出しは「Flow settings」で、閉じていても今の向きと速度を右に出す。開くと向きと速度をチップ状のボタンで並べ、「Your direction and speed are remembered for next time.」の説明を付ける
     - 向き (8 種類。既定は `rtl`)。矢印のアイコンで示し、方角の名前は画面に出さない (4.2)。読み上げ用の名前は「Flows right to left」のような英文。選んだ値は `localStorage` (`gayagaya:direction`) に保存し、次回も引き継ぐ
-    - 速度 (Slow 9 秒 / Normal 6 秒 / Fast 4 秒。既定は `normal`)。
+    - 速度 (Slow 9 秒 / Normal 6 秒 / Fast 4 秒 / Ultrafast 0.8 秒。既定は `normal`。Ultrafast は読ませるつもりのない速さ。チップは「Ultrafast」が 360px の画面で 1 段に収まらないので、2 列 2 段に並べる)。
       選んだ値は `localStorage` (`gayagaya:flowSpeed`) に保存し、次の投稿から効く
     - 壊れた値が入っていても既定に落とす。退出しても設定は残す
   - 投稿のカード (下): 本文の入力欄 (24px、「◯ left」の残りを表示し、20 文字以下で色を変える)、

@@ -128,6 +128,14 @@ describe("pickLane", () => {
     expect(second.waitMs).toBeGreaterThan(first.waitMs);
   });
 
+  it("0.8 秒で流れる速いコメントでも、先の遅いコメントに追いつく前には入らない", () => {
+    // 先は 6 秒かけて 0 から流れる。後ろの 0.8 秒のコメントは、先が出る前に追いついてしまう間は待つ。
+    const state: LaneState = [occupant()];
+    const ultrafast = request({ durationMs: 800 });
+    expect(pickLane(state, grid(1), ultrafast, 4000, () => 0).waitMs).toBeGreaterThan(0);
+    expect(pickLane(state, grid(1), ultrafast, 5400, () => 0).waitMs).toBe(0);
+  });
+
   it("元の状態を書き換えず、選んだレーンだけを新しいコメントにする", () => {
     const state: LaneState = [null, null];
     const result = pickLane(state, grid(2), request(), 10, () => 0.99);
