@@ -5,6 +5,7 @@ import { errorResponse, isLimitError, roomNotFound } from "./http";
 import { Limiter } from "./limiter";
 import { Room } from "./room";
 import {
+  connectParticipantSocket,
   createRoom,
   getMe,
   getRoomInfo,
@@ -28,6 +29,7 @@ const ROOM_ROUTES: Readonly<Record<string, RoomHandler>> = {
   "POST /join": joinRoom,
   "GET /me": getMe,
   "POST /leave": leaveRoom,
+  "GET /participant/ws": connectParticipantSocket,
   "POST /comments": postComment,
   "POST /reactions": postReactions,
   "GET /auth/google": startGoogleSignIn,

@@ -4,14 +4,19 @@ import {
   IP_JOIN_WINDOW_MS,
   IP_POST_WINDOW_MS,
   IP_SIGN_IN_WINDOW_MS,
+  IP_CONNECT_WINDOW_MS,
   JOINS_PER_IP_PER_MINUTE,
+  MAX_PARTICIPANT_MESSAGE_CHARS,
   MAX_QUEUED_COMMENTS,
+  PARTICIPANT_CONNECTS_PER_IP_PER_MINUTE,
+  PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE,
   REACTION_POST_INTERVAL_MS,
   REACTION_REQUESTS_PER_IP_PER_10S,
   ROOM_NOT_FOUND_MESSAGE,
   SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE,
   SIGN_IN_STARTS_PER_IP_PER_MINUTE,
   hostMessageSchema,
+  participantMessageSchema,
   type CreateCommentInput,
   type CreateRoomRequest,
   type ReactionCounts,
@@ -26,6 +31,12 @@ import { CommentQueue } from "./commentQueue";
 import { errorResponse } from "./http";
 import { IntervalLimiter, SlidingWindowLimiter } from "./rateLimit";
 import { CONFIG_KEY, accessOf, expiresAtOf, isExpired, type RoomConfig } from "./roomConfig";
+import {
+  SOCKET_IDENTITY_HEADER,
+  parseSocketIdentity,
+  socketIdentityOf,
+  userTag,
+} from "./socketIdentity";
 import { timingSafeEqual } from "./tokens";
 
 /** 存在しない、または期限切れのルームに対する応答の理由。 */
@@ -41,6 +52,8 @@ export type PostCommentResult =
   | RateLimited
   | IpRateLimited;
 export type PostReactionsResult = Readonly<{ ok: true }> | NotFound | RateLimited | IpRateLimited;
+/** 参加者の WebSocket から届いたリアクションを通したか。断った理由は返信せず、数えるのと試験にだけ使う。 */
+export type RelayReactionsResult = "ok" | "rate_limited" | "ip_rate_limited";
 export type AdmitJoinResult =
   | Readonly<{ ok: true; expiresAt: number; access: RoomAccess }>
   | NotFound
@@ -87,6 +100,10 @@ export class Room extends DurableObject<Env> {
   private readonly joinIpLimiter = new SlidingWindowLimiter(
     JOINS_PER_IP_PER_MINUTE,
     IP_JOIN_WINDOW_MS,
+  );
+  private readonly connectIpLimiter = new SlidingWindowLimiter(
+    PARTICIPANT_CONNECTS_PER_IP_PER_MINUTE,
+    IP_CONNECT_WINDOW_MS,
   );
   // 開始と完了は、参加とも互いにも別の予算にする。1 人が 3 つの予算を食うと、会場の人数が通らなくなる。
   private readonly signInIpLimiters: Readonly<Record<SignInStep, SlidingWindowLimiter>> = {
@@ -192,29 +209,64 @@ export class Room extends DurableObject<Env> {
     ipKey: string | null,
   ): Promise<PostReactionsResult> {
     if (!this.activeConfig()) return { ok: false, reason: "not_found" };
-    const now = Date.now();
-    // コメントと同じく、両方を見てから両方に記録する。
-    if (!this.reactionLimiter.isOpen(user.id, now)) return { ok: false, reason: "rate_limited" };
-    if (ipKey !== null && !this.reactionIpLimiter.isOpen(ipKey, now)) {
-      return { ok: false, reason: "ip_rate_limited" };
-    }
-    this.reactionLimiter.record(user.id, now);
-    if (ipKey !== null) this.reactionIpLimiter.record(ipKey, now);
-    this.broadcast({ type: "reaction", counts });
-    return { ok: true };
+    const relayed = this.relayReactions(user.id, ipKey, counts);
+    return relayed === "ok" ? { ok: true } : { ok: false, reason: relayed };
   }
 
+  /**
+   * 上限を見て、通ったリアクションをホストの接続だけへ流す。参加者の WebSocket とここで共有する。
+   * コメントと同じく、両方を見てから、両方通ったときだけ記録する。
+   */
+  relayReactions(
+    userId: string,
+    ipKey: string | null,
+    counts: ReactionCounts,
+  ): RelayReactionsResult {
+    const now = Date.now();
+    if (!this.reactionLimiter.isOpen(userId, now)) return "rate_limited";
+    if (ipKey !== null && !this.reactionIpLimiter.isOpen(ipKey, now)) return "ip_rate_limited";
+    this.reactionLimiter.record(userId, now);
+    if (ipKey !== null) this.reactionIpLimiter.record(ipKey, now);
+    this.broadcast({ type: "reaction", counts });
+    return "ok";
+  }
+
+  /**
+   * WebSocket の入口。誰がつないできたか (`SOCKET_IDENTITY_HEADER`) は Worker が必ず付け直すので、
+   * ここでは読むだけ。ヘッダーが無い・読めない接続は受け付けない。
+   */
   override async fetch(request: Request): Promise<Response> {
     if (!this.activeConfig()) return errorResponse(404, ROOM_NOT_FOUND_MESSAGE);
     if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
       return errorResponse(426, "Connect with a WebSocket.");
     }
+    const identity = parseSocketIdentity(request.headers.get(SOCKET_IDENTITY_HEADER));
+    if (!identity) return errorResponse(400, "The request isn't valid.");
+
+    if (identity.role === "participant") {
+      // 断った試みも数える (記録は通ったときだけなので、断られ続けても閉め出しは延びない)。
+      if (
+        identity.ipKey !== null &&
+        !this.connectIpLimiter.tryAcquire(identity.ipKey, Date.now())
+      ) {
+        return errorResponse(429, "Too many connections from this network. Wait a minute.");
+      }
+      this.closeParticipantSockets(identity.userId, PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE);
+    }
+
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(
+      server,
+      identity.role === "host" ? ["host"] : ["participant", userTag(identity.userId)],
+    );
+    // 休止から戻っても役割が分かるよう、接続そのものに持たせる。
+    server.serializeAttachment(identity);
 
-    const snapshot: ServerEvent = { type: "snapshot", comments: this.queue.list() };
-    server.send(JSON.stringify(snapshot));
+    if (identity.role === "host") {
+      const snapshot: ServerEvent = { type: "snapshot", comments: this.queue.list() };
+      server.send(JSON.stringify(snapshot));
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -223,13 +275,40 @@ export class Room extends DurableObject<Env> {
       ws.close(WS_CLOSE_GOING_AWAY, "room expired");
       return;
     }
-    const parsed = typeof message === "string" ? parseHostMessage(message) : undefined;
+    const identity = socketIdentityOf(ws);
+    if (!identity) {
+      console.warn("役割の分からない接続を閉じます");
+      ws.close(WS_CLOSE_POLICY_VIOLATION, "unknown role");
+      return;
+    }
+    if (identity.role === "host") {
+      const parsed = typeof message === "string" ? parseHostMessage(message) : undefined;
+      if (!parsed) {
+        console.warn("ホストから想定外のメッセージを受け取ったので接続を閉じます");
+        ws.close(WS_CLOSE_POLICY_VIOLATION, "invalid message");
+        return;
+      }
+      this.queue.ack(parsed.seq);
+      return;
+    }
+    const parsed = typeof message === "string" ? parseParticipantMessage(message) : undefined;
     if (!parsed) {
-      console.warn("ホストから想定外のメッセージを受け取ったので接続を閉じます");
       ws.close(WS_CLOSE_POLICY_VIOLATION, "invalid message");
       return;
     }
-    this.queue.ack(parsed.seq);
+    // 上限を超えた分は、返信せずに捨てる。参加者に理由を返すと、送り続ける相手に応答を作り続けることになる。
+    this.relayReactions(identity.userId, identity.ipKey, parsed.counts);
+  }
+
+  /** その人の参加者の接続を閉じる (退出、別の接続への置き換え)。 */
+  closeParticipantSockets(userId: string, code: number = WS_CLOSE_GOING_AWAY): void {
+    for (const ws of this.ctx.getWebSockets(userTag(userId))) {
+      try {
+        ws.close(code, "closed");
+      } catch {
+        // 既に閉じている接続は閉じ直さなくてよい。
+      }
+    }
   }
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -260,10 +339,13 @@ export class Room extends DurableObject<Env> {
       : null;
   }
 
-  /** `getWebSockets()` は休止からの復帰後も Runtime が復元する一覧なので、毎回これを走査する。 */
+  /**
+   * ホストの接続だけへ送る。参加者の接続にはコメントの投稿者名も封をした本文も届けない。
+   * `getWebSockets()` は休止からの復帰後も Runtime が復元する一覧なので、毎回これを走査する。
+   */
   private broadcast(event: ServerEvent): void {
     const payload = JSON.stringify(event);
-    for (const ws of this.ctx.getWebSockets()) {
+    for (const ws of this.ctx.getWebSockets("host")) {
       try {
         ws.send(payload);
       } catch (error) {
@@ -273,6 +355,18 @@ export class Room extends DurableObject<Env> {
     }
   }
 }
+
+const parseParticipantMessage = (
+  raw: string,
+): v.InferOutput<typeof participantMessageSchema> | undefined => {
+  if (raw.length > MAX_PARTICIPANT_MESSAGE_CHARS) return undefined;
+  try {
+    const result = v.safeParse(participantMessageSchema, JSON.parse(raw));
+    return result.success ? result.output : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 const parseHostMessage = (raw: string): v.InferOutput<typeof hostMessageSchema> | undefined => {
   try {

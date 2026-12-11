@@ -5,6 +5,7 @@ import type {
   createCommentRequestSchema,
   hostMessageSchema,
   meResponseSchema,
+  participantMessageSchema,
   reactionCountsSchema,
   roomCreatedSchema,
   roomInfoSchema,
@@ -20,6 +21,7 @@ export type SealedComment = Readonly<v.InferOutput<typeof sealedCommentSchema>>;
 export type SessionUser = Readonly<v.InferOutput<typeof sessionUserSchema>>;
 export type ServerEvent = Readonly<v.InferOutput<typeof serverEventSchema>>;
 export type HostMessage = Readonly<v.InferOutput<typeof hostMessageSchema>>;
+export type ParticipantMessage = Readonly<v.InferOutput<typeof participantMessageSchema>>;
 
 /** 検証後の投稿入力。 */
 export type CreateCommentInput = Readonly<v.InferOutput<typeof createCommentRequestSchema>>;

@@ -49,6 +49,7 @@ export const COMMENTS_PER_IP_PER_10S = 150;
  * 参加の上限 (1 分に 300 人) で作れる ID を使って 1 台が送れる量も、この数で頭打ちにする。
  */
 export const REACTION_REQUESTS_PER_IP_PER_10S = 1500;
+// 名前は HTTP で送っていた頃のまま。今は参加者の WebSocket の 1 メッセージが 1 回で、数え方は同じ。
 
 /** 参加の回数を数える時間の窓 (ミリ秒)。 */
 export const IP_JOIN_WINDOW_MS = 60_000;
@@ -57,6 +58,20 @@ export const IP_JOIN_WINDOW_MS = 60_000;
  * 同じ Wi-Fi の 200 人が会場で一斉に QR を読んでも通るよう、200 人に再読み込みの余裕を足して 300 回にした。
  */
 export const JOINS_PER_IP_PER_MINUTE = 300;
+
+/** 参加者の WebSocket の接続を数える時間の窓 (ミリ秒)。 */
+export const IP_CONNECT_WINDOW_MS = 60_000;
+/**
+ * 同じ IP が 1 つのルームに 1 分につなぎにいける回数 (成功も失敗も数える)。接続のたびに Worker と Durable Object の
+ * リクエストを 1 つずつ使うので、再接続の繰り返しで無料枠を食わせない上限になる。
+ * 同じ Wi-Fi の 200 人が一斉に開き、回線の瞬断でもう 1 回ずつつなぎ直しても通るよう、200 人 × 2 回の 400 回にした。
+ * 参加の上限 (300) より高いのは、1 人が参加 1 回でも、切れるたびに何度もつなぐため。
+ */
+export const PARTICIPANT_CONNECTS_PER_IP_PER_MINUTE = 400;
+/** 参加者がサーバーへ送る WebSocket メッセージの最大文字数。リアクション 1 通 (11 種類すべてを含めても 200 文字ほど) より十分に大きく、超えたら閉じる。 */
+export const MAX_PARTICIPANT_MESSAGE_CHARS = 1024;
+/** 同じ人が別の接続を開いたので、古い方を閉じるときの WebSocket の close code (4000 番台はアプリが決められる)。ページはこれを受けたら再接続しない。 */
+export const PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE = 4001;
 
 /** Google ログインの開始と完了を数える時間の窓 (ミリ秒)。 */
 export const IP_SIGN_IN_WINDOW_MS = 60_000;

@@ -183,3 +183,45 @@ export const snapshotComments = async (room: RoomCreated): Promise<readonly Seal
   if (!first || first.type !== "snapshot") throw new Error("snapshot が届かなかった");
   return first.comments;
 };
+
+const PARTICIPANT_WS_PATH = (roomId: string): string => `/api/rooms/${roomId}/participant/ws`;
+
+/** 参加者の WebSocket を開く。既定は、ブラウザが付けるのと同じ Origin と cookie。`headers` で上書き・追加する。 */
+export const openParticipantSocket = (
+  session: Joined,
+  headers: Record<string, string> = {},
+): Promise<Response> =>
+  SELF.fetch(`${ORIGIN}${PARTICIPANT_WS_PATH(session.roomId)}`, {
+    headers: {
+      Upgrade: "websocket",
+      Origin: ORIGIN,
+      Cookie: session.cookie,
+      [IP_HEADER]: session.ip,
+      ...headers,
+    },
+  });
+
+/** 受け取った文字列と、閉じられたときの code を控える WebSocket。 */
+export const trackSocket = (ws: WebSocket) => {
+  const received: string[] = [];
+  let closeCode: number | undefined;
+  ws.addEventListener("message", (event) => {
+    received.push(String(event.data));
+  });
+  ws.addEventListener("close", (event) => {
+    closeCode = event.code;
+  });
+  return { ws, received, closeCode: () => closeCode };
+};
+
+export const connectParticipantWs = async (session: Joined) => {
+  const res = await openParticipantSocket(session);
+  expect(res.status).toBe(101);
+  const ws = res.webSocket;
+  if (!ws) throw new Error("WebSocket upgrade did not return a webSocket");
+  ws.accept();
+  return trackSocket(ws);
+};
+
+/** しばらく待って、何も届かなかったこと (届くはずのものが届く時間を与えたこと) を確かめるための待ち。 */
+export const settle = (ms = 80): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

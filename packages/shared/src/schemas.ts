@@ -204,3 +204,14 @@ export const hostMessageSchema = v.variant("type", [
     seq: v.pipe(v.number(), v.integer(), v.minValue(0)),
   }),
 ]);
+
+/**
+ * 参加者の WebSocket からサーバーへ送るメッセージ。今はリアクションだけで、`type` で分けてあるので
+ * ほかの種類を足せる。サーバーは参加者に何も返さない。
+ */
+export const participantMessageSchema = v.variant("type", [
+  v.object({
+    type: v.literal("reactions"),
+    counts: reactionCountsSchema,
+  }),
+]);

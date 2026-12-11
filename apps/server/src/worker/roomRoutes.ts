@@ -28,6 +28,7 @@ import {
   googleCredentials,
 } from "./googleConfig";
 import { clearVerifiedCookie, hasVerifiedCookie } from "./googleFlow";
+import { SOCKET_IDENTITY_HEADER, type SocketIdentity } from "./socketIdentity";
 import { clearSessionCookie, createSessionCookie, getSession, type Session } from "./session";
 import { randomBase64Url, sha256Hex } from "./tokens";
 
@@ -46,6 +47,22 @@ export const roomStub = (env: Env, roomId: string): RoomStub => env.ROOM.getByNa
 
 /** URL のルーム ID の形式を確かめる。形式が違えば、存在しないルームと同じ扱いにする。 */
 export const isRoomId = (value: string): boolean => v.is(roomIdSchema, value);
+
+/**
+ * WebSocket のアップグレードをルームの Durable Object へ中継する。素性のヘッダーはここで必ず上書きし、
+ * 認証に使った cookie は中へ渡さない。
+ */
+export const forwardSocket = (
+  request: Request,
+  env: Env,
+  roomId: string,
+  identity: SocketIdentity,
+): Promise<Response> => {
+  const headers = new Headers(request.headers);
+  headers.delete("Cookie");
+  headers.set(SOCKET_IDENTITY_HEADER, JSON.stringify(identity));
+  return roomStub(env, roomId).fetch(new Request(request, { headers }));
+};
 
 /** 存在して期限内のルームなら、その期限を返す。無ければ 404 の Response。 */
 export const requireRoom = async (env: Env, roomId: string): Promise<RoomInfoResult | Response> =>
@@ -181,6 +198,9 @@ export const leaveRoom = async (request: Request, env: Env, roomId: string): Pro
   if (foreign) return foreign;
   const room = await requireRoom(env, roomId);
   if (room instanceof Response) return room;
+  // cookie が無効でも退出はできる。有効なら、その人の WebSocket も閉じる。
+  const session = await getSession(request, roomId, env.SESSION_SECRET);
+  if (session) await roomStub(env, roomId).closeParticipantSockets(session.user.id);
   const response = new Response(null, { status: 204 });
   response.headers.append("Set-Cookie", clearSessionCookie(roomId));
   return response;
@@ -234,4 +254,29 @@ export const postReactions = async (
   );
   if (posted.ok) return new Response(null, { status: 204 });
   return limitedResponse(posted.reason);
+};
+
+/**
+ * 参加者の WebSocket。cookie のセッションと Origin を確かめてから中継する。
+ * Origin を必須にするのは、別のサイトのページが訪問者の cookie でこの接続を開く (cross-site WebSocket hijacking) のを防ぐため。
+ * ブラウザは WebSocket の接続要求にも必ず Origin を付ける。
+ */
+export const connectParticipantSocket = async (
+  request: Request,
+  env: Env,
+  roomId: string,
+): Promise<Response> => {
+  const session = await authenticate(request, env, roomId);
+  if (session instanceof Response) return session;
+  const foreign = rejectForeignOrigin(request);
+  if (foreign) return foreign;
+  if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
+    return errorResponse(426, "Connect with a WebSocket.");
+  }
+  const ipKey = await clientIpKey(request, env.SESSION_SECRET);
+  return forwardSocket(request, env, roomId, {
+    role: "participant",
+    userId: session.user.id,
+    ipKey,
+  });
 };

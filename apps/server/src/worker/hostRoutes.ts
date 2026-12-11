@@ -1,6 +1,6 @@
 import { errorResponse, jsonResponse, roomNotFound } from "./http";
 import { hostKeyFromRequest, issueWsTicket, verifyWsTicket } from "./host-auth";
-import { requireRoom, roomStub } from "./roomRoutes";
+import { forwardSocket, requireRoom, roomStub } from "./roomRoutes";
 import { sha256Hex } from "./tokens";
 
 const UNAUTHORIZED_MESSAGE = "Authentication is required.";
@@ -30,5 +30,5 @@ export const connectHostSocket = async (
   if (!(await verifyWsTicket(ticket, env.SESSION_SECRET, roomId))) {
     return errorResponse(401, UNAUTHORIZED_MESSAGE);
   }
-  return roomStub(env, roomId).fetch(request);
+  return forwardSocket(request, env, roomId, { role: "host" });
 };

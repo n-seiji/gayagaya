@@ -205,6 +205,7 @@ describe("存在しないルーム", () => {
     ["POST", `${base}/reactions`],
     ["POST", `${base}/host/ws-ticket`],
     ["GET", `${base}/host/ws?ticket=x`],
+    ["GET", `${base}/participant/ws`],
   ];
 
   it.each(routes)("%s %s は 404", async (method, path) => {
@@ -214,7 +215,7 @@ describe("存在しないルーム", () => {
         Origin: ORIGIN,
         Authorization: "Bearer x",
         "Content-Type": "application/json",
-        ...(path.includes("/ws?") ? { Upgrade: "websocket" } : {}),
+        ...(/\/ws(\?|$)/.test(path) ? { Upgrade: "websocket" } : {}),
       },
       ...(method === "POST" ? { body: JSON.stringify({ nickname: "a" }) } : {}),
     });
