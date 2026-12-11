@@ -1,0 +1,62 @@
+import { PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE } from "@gayagaya/shared";
+import { describe, expect, it } from "vitest";
+import { decideAfterClose, participantSocketUrl, reconnectDelayMs } from "./participantSocket";
+
+const ABNORMAL_CLOSE = 1006;
+
+describe("participantSocketUrl", () => {
+  it("https のページなら wss、http なら ws で、同じホストのルームの経路を指す", () => {
+    expect(participantSocketUrl("room-1", { protocol: "https:", host: "gaya.example.com" })).toBe(
+      "wss://gaya.example.com/api/rooms/room-1/participant/ws",
+    );
+    expect(participantSocketUrl("room-1", { protocol: "http:", host: "localhost:5180" })).toBe(
+      "ws://localhost:5180/api/rooms/room-1/participant/ws",
+    );
+  });
+});
+
+describe("reconnectDelayMs", () => {
+  it("倍々に増え、上限で止まる。揺らしても半分より短くならない", () => {
+    expect([0, 1, 2, 3].map((n) => reconnectDelayMs(n, 1))).toEqual([1000, 2000, 4000, 8000]);
+    expect(reconnectDelayMs(20, 1)).toBe(30_000);
+    expect(reconnectDelayMs(20, 0)).toBe(15_000);
+    expect(reconnectDelayMs(0, 0)).toBe(500);
+  });
+});
+
+describe("decideAfterClose", () => {
+  const closed = (overrides: Partial<Parameters<typeof decideAfterClose>[0]> = {}) =>
+    decideAfterClose({
+      code: ABNORMAL_CLOSE,
+      failedAttempts: 0,
+      openMs: 0,
+      random: 1,
+      ...overrides,
+    });
+
+  it("切れたら、失敗を 1 つ数えて待ってから再接続する", () => {
+    expect(closed()).toEqual({ action: "retry", delayMs: 1000, failedAttempts: 1 });
+    expect(closed({ failedAttempts: 3 })).toEqual({
+      action: "retry",
+      delayMs: 8000,
+      failedAttempts: 4,
+    });
+  });
+
+  it.each([
+    ["ルームの期限切れ (1001)", 1001],
+    ["サーバーが断った (1008)", 1008],
+    ["別の接続に置き換えられた", PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE],
+  ])("%s は再接続しない", (_label, code) => {
+    expect(closed({ code })).toEqual({ action: "stop" });
+  });
+
+  it("失敗が続いたら諦める。ただし十分長くつながっていたなら、数え直す", () => {
+    expect(closed({ failedAttempts: 10 })).toEqual({ action: "give-up" });
+    expect(closed({ failedAttempts: 10, openMs: 60_000 })).toEqual({
+      action: "retry",
+      delayMs: 1000,
+      failedAttempts: 1,
+    });
+  });
+});

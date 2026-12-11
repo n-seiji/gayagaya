@@ -1,6 +1,6 @@
 import { MAX_REACTIONS_PER_REQUEST, REACTIONS, type Reaction } from "@gayagaya/shared";
-import { postReactions } from "./api";
 import { element, prefersReducedMotion } from "./dom";
+import type { ParticipantSocket } from "./participantSocket";
 import { createReactionBatch } from "./reactionBatch";
 import { REACTION_FULL_HINT } from "./texts";
 
@@ -60,8 +60,11 @@ const floatPlainEmoji = (wrap: HTMLElement, emoji: string): void => {
 
 export type ReactionBar = Readonly<{ element: HTMLElement; stop: () => void }>;
 
-/** リアクションのボタン。押された回数は 1 秒ごとにまとめて送る (設計書 4.5)。 */
-export const createReactionBar = (roomId: string): ReactionBar => {
+/**
+ * リアクションのボタン。押された回数は 1 秒ごとにまとめて、参加者の WebSocket で送る (設計書 4.5)。
+ * 接続が開いていない間は取り出さずに持ち、開いたら次の 1 秒で送る。持てるのは 1 回ぶんの上限までで、超えた分は捨てる。
+ */
+export const createReactionBar = (socket: ParticipantSocket): ReactionBar => {
   const bar = element("div", "reaction-bar");
   const hint = element("span", "reaction-full-hint", REACTION_FULL_HINT);
   bar.appendChild(hint);
@@ -99,8 +102,9 @@ export const createReactionBar = (roomId: string): ReactionBar => {
   }
 
   const timer = window.setInterval(() => {
+    if (!socket.isOpen()) return;
     const counts = batch.drain();
-    if (counts) void postReactions(roomId, counts);
+    if (counts) socket.sendReactions(counts);
   }, FLUSH_INTERVAL_MS);
 
   return {

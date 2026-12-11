@@ -2,6 +2,7 @@ import type { SessionUser } from "@gayagaya/shared";
 import { leave } from "./api";
 import { appendAll, element } from "./dom";
 import { pickFirstLine } from "./firstPost";
+import { createParticipantSocket } from "./participantSocket";
 import { createPostForm } from "./postForm";
 import { createReactionBar } from "./reactions";
 import { roomKeys } from "./roomKey";
@@ -29,7 +30,8 @@ export const renderPosting = (
 ): void => {
   const flow = loadFlowSettings();
   const form = createPostForm(roomId, publicKey, flow, pickFirstLine(Math.random, user.name));
-  const reactions = createReactionBar(roomId);
+  const socket = createParticipantSocket(roomId);
+  const reactions = createReactionBar(socket);
   const settings = createSettingsCard(flow, form.setFlow);
 
   const onLeave = (): void => {
@@ -39,8 +41,9 @@ export const renderPosting = (
         form.showError(result.error);
         return;
       }
-      // 退出したら定期送信を止め、ルームの公開鍵を忘れる。設定は localStorage に残す。
+      // 退出したら定期送信と接続を止め、ルームの公開鍵を忘れる。設定は localStorage に残す。
       reactions.stop();
+      socket.close();
       roomKeys.forget(roomId);
       window.location.reload();
     })();

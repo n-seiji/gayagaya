@@ -1,0 +1,135 @@
+import { PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE, type ParticipantMessage } from "@gayagaya/shared";
+import type { ReactionCounts } from "./reactionBatch";
+
+/** 再接続の待ち時間の最初と上限 (ミリ秒)。接続のたびに Worker と Durable Object のリクエストを 1 つずつ使うので、叩き続けない。 */
+const RECONNECT_BASE_MS = 1000;
+const RECONNECT_CAP_MS = 30_000;
+/** 開かないまま (または開いてすぐ) 閉じる接続をこの回数続けたら、自動の再接続をやめる。画面に戻る・回線が戻ると再開する。 */
+const MAX_FAILED_ATTEMPTS = 10;
+/** この時間つながっていたら、安定していたとして失敗の数を 0 に戻す。 */
+const STABLE_OPEN_MS = 10_000;
+
+const WS_CLOSE_GOING_AWAY = 1001;
+const WS_CLOSE_POLICY_VIOLATION = 1008;
+const WS_CLOSE_NORMAL = 1000;
+/** 再接続しても同じ結果になる閉じ方 (ルームの期限切れ、サーバーが断った、別の接続に置き換えられた)。 */
+const FINAL_CLOSE_CODES: ReadonlySet<number> = new Set([
+  WS_CLOSE_GOING_AWAY,
+  WS_CLOSE_POLICY_VIOLATION,
+  PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE,
+]);
+
+export type CloseDecision =
+  | Readonly<{ action: "stop" }>
+  | Readonly<{ action: "give-up" }>
+  | Readonly<{ action: "retry"; delayMs: number; failedAttempts: number }>;
+
+/** 参加者の WebSocket の URL。ページと同じオリジンで、https なら wss。 */
+export const participantSocketUrl = (
+  roomId: string,
+  location: Readonly<{ protocol: string; host: string }>,
+): string =>
+  `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/rooms/${encodeURIComponent(roomId)}/participant/ws`;
+
+/**
+ * 失敗の回数に応じた待ち時間。倍々に増やして上限で止め、半分は揺らす。会場の全員が同じ瞬間に切れても、
+ * 同時につなぎ直さないため。揺らす幅を全体にしない (0 に近い値を出さない) のは、叩き続けないため。
+ */
+export const reconnectDelayMs = (failedAttempts: number, random: number): number => {
+  const ceiling = Math.min(RECONNECT_CAP_MS, RECONNECT_BASE_MS * 2 ** failedAttempts);
+  return Math.round(ceiling / 2 + (ceiling / 2) * random);
+};
+
+/** 接続が閉じたとき、再接続するか。`openMs` は開いていた時間 (開かなかったら 0)。 */
+export const decideAfterClose = (
+  input: Readonly<{ code: number; failedAttempts: number; openMs: number; random: number }>,
+): CloseDecision => {
+  if (FINAL_CLOSE_CODES.has(input.code)) return { action: "stop" };
+  const failedAttempts = input.openMs >= STABLE_OPEN_MS ? 0 : input.failedAttempts;
+  if (failedAttempts >= MAX_FAILED_ATTEMPTS) return { action: "give-up" };
+  return {
+    action: "retry",
+    delayMs: reconnectDelayMs(failedAttempts, input.random),
+    failedAttempts: failedAttempts + 1,
+  };
+};
+
+export type ParticipantSocket = Readonly<{
+  /** いま送れる状態か。 */
+  isOpen: () => boolean;
+  /** 開いているときだけ送る。閉じているときは何もしない (呼び出し側が持ち越す)。 */
+  sendReactions: (counts: ReactionCounts) => void;
+  /** 退出などで、以降は再接続せずに閉じる。 */
+  close: () => void;
+}>;
+
+/**
+ * 参加者の WebSocket。開いたらすぐ接続し、切れたら間隔を空けて、回数を限って再接続する。
+ * サーバーはこの接続へ何も送らないので、受信は扱わない。
+ */
+export const createParticipantSocket = (roomId: string): ParticipantSocket => {
+  let socket: WebSocket | undefined;
+  let retryTimer: number | undefined;
+  let failedAttempts = 0;
+  let openedAt: number | undefined;
+  let closedForGood = false;
+  let gaveUp = false;
+
+  const connect = (): void => {
+    const ws = new WebSocket(participantSocketUrl(roomId, window.location));
+    socket = ws;
+    ws.addEventListener("open", () => {
+      openedAt = Date.now();
+    });
+    ws.addEventListener("close", (event) => {
+      if (socket !== ws) return;
+      socket = undefined;
+      const openMs = openedAt === undefined ? 0 : Date.now() - openedAt;
+      openedAt = undefined;
+      onClose(event.code, openMs);
+    });
+  };
+
+  const onClose = (code: number, openMs: number): void => {
+    if (closedForGood) return;
+    const decision = decideAfterClose({ code, failedAttempts, openMs, random: Math.random() });
+    if (decision.action === "stop") {
+      console.warn(`リアクションの接続を閉じました (code ${code})`);
+      closedForGood = true;
+    } else if (decision.action === "give-up") {
+      console.warn("リアクションの接続を諦めました。画面に戻ると再開します");
+      gaveUp = true;
+    } else {
+      failedAttempts = decision.failedAttempts;
+      retryTimer = window.setTimeout(connect, decision.delayMs);
+    }
+  };
+
+  const resume = (): void => {
+    if (!gaveUp || closedForGood || document.visibilityState === "hidden") return;
+    gaveUp = false;
+    failedAttempts = 0;
+    connect();
+  };
+  window.addEventListener("online", resume);
+  document.addEventListener("visibilitychange", resume);
+
+  connect();
+
+  return {
+    isOpen: () => socket?.readyState === WebSocket.OPEN,
+    sendReactions: (counts) => {
+      if (socket?.readyState !== WebSocket.OPEN) return;
+      const message: ParticipantMessage = { type: "reactions", counts };
+      socket.send(JSON.stringify(message));
+    },
+    close: () => {
+      closedForGood = true;
+      window.clearTimeout(retryTimer);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
+      socket?.close(WS_CLOSE_NORMAL);
+      socket = undefined;
+    },
+  };
+};
