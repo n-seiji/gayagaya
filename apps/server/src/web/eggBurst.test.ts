@@ -54,6 +54,15 @@ describe("createEgg", () => {
     expect(sizes.at(-1)).toBeGreaterThan(sizes[0] ?? 0);
   });
 
+  it("1 回の塊は、別々の段に流れる (同じ段で文字が重ならない)", () => {
+    const { tap, wait } = setup();
+    for (let index = 0; index < ESCALATE_TAPS - 1; index += 1) {
+      const lanes = tap().items.map(({ lane }) => lane);
+      expect(new Set(lanes).size).toBe(lanes.length);
+      wait(100);
+    }
+  });
+
   it("画面に出ている数が上限に近いと、残りの枠の分しか出さない", () => {
     const { tap } = setup();
 

@@ -96,10 +96,19 @@ export const createEgg = ({ now, random, reducedMotion }: EggOptions) => {
     return { ...word, sizePx: sizeOf(word.text), lane, durationMs, delayMs, big: false };
   };
 
+  /** 段を重ならないように count 個選ぶ。同じ段に速さの違う文字を並べると、後ろが追いついて読めなくなる。 */
+  const pickLanes = (count: number): readonly number[] => {
+    const pool = Array.from({ length: LANES }, (_, lane) => lane);
+    return Array.from(
+      { length: count },
+      () => pool.splice(Math.floor(random() * pool.length), 1)[0] as number,
+    );
+  };
+
   const burst = (heat: number): readonly EggItem[] => {
     const count = Math.min(BURST_MAX, BURST_MIN + Math.floor((heat - 1) / TAPS_PER_EXTRA_ITEM));
-    return Array.from({ length: count }, () =>
-      comment(Math.floor(random() * LANES), random() * BURST_JITTER_MS, between(BURST_DURATION_MS)),
+    return pickLanes(count).map((lane) =>
+      comment(lane, random() * BURST_JITTER_MS, between(BURST_DURATION_MS)),
     );
   };
 
