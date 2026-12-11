@@ -3,6 +3,7 @@ import { createRoomOptions, initialCreateForm, type CreateForm } from "./createF
 import { applyControlEvent, initialControlState, userTotals, type ControlState } from "./state";
 import { el } from "./dom";
 import { createLists } from "./lists";
+import { createQuizPanel } from "./quizPanel";
 import { renderRoomPanel, type RoomActions } from "./roomPanel";
 import { trailSvg } from "./trail";
 import "./style.css";
@@ -73,6 +74,16 @@ overlayCheckbox.addEventListener("change", () => {
     });
 });
 
+const quizPanel = createQuizPanel(
+  {
+    start: (input) => window.gayagaya.startQuiz(input),
+    closeNow: () => window.gayagaya.closeQuizNow(),
+    showFinalResults: () => window.gayagaya.showFinalResults(),
+    hide: () => window.gayagaya.hideQuiz(),
+  },
+  showError("Couldn't update the quiz"),
+);
+
 const lists = createLists((id) =>
   window.gayagaya.deleteComment(id).catch(showError("Couldn't delete the comment")),
 );
@@ -81,7 +92,7 @@ const lists = createLists((id) =>
 const side = el("div", "side");
 const brand = el("header", "brand");
 brand.append(el("h1", undefined, "gayagaya"), trailSvg(TRAIL_MARK, "trail trail-mark"));
-side.append(brand, roomSlot, message, overlayLabel);
+side.append(brand, roomSlot, quizPanel.element, message, overlayLabel);
 app.append(side, lists.element);
 
 // ルーム欄は、ルームの状態が変わったときだけ作り直す。コメントが届くたびに作り直すと、入力中の欄が消える。
@@ -94,6 +105,7 @@ const render = (): void => {
       renderRoomPanel(state.room, actions, googleSignIn ? createForm : null),
     );
   }
+  quizPanel.update(state.room, state.quiz);
   lists.render(state.comments, userTotals(state.comments));
 };
 

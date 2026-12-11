@@ -550,3 +550,82 @@ input:disabled {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* クイズ欄。ルーム欄と同じカードで、問題と 4 つの選択肢を縦に並べる。選択肢の左のラジオが正解の選択。 */
+.quiz {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.quiz[hidden] {
+  display: none;
+}
+
+.quiz h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.quiz-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.quiz-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.quiz-choice input[type="text"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.quiz-letter {
+  width: 1.5em;
+  color: var(--text-muted);
+  font-weight: 700;
+  text-align: center;
+}
+
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.quiz-progress {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.quiz-progress:empty {
+  display: none;
+}
+
+.quiz-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.quiz-error:empty,
+.quiz .note[hidden] {
+  display: none;
+}
+
+.quiz-actions {
+  flex-wrap: wrap;
+  margin-top: 0;
+}
