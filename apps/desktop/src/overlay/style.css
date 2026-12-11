@@ -330,3 +330,223 @@ body {
   letter-spacing: 0.04em;
   pointer-events: none;
 }
+
+/*
+ * クイズ。投影して読むので、流れるコメントのような透明度は掛けず、濃い地に大きな白い文字を載せる。
+ * 窓ごとクリックを通すので、ここでも pointer-events は取らない。コメントや絵文字は下を流れ続ける。
+ */
+.quiz-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4vh 4vw;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.quiz-layer[hidden] {
+  display: none;
+}
+
+.quiz-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2.4vh;
+  width: min(1400px, 92vw);
+  max-height: 92vh;
+  padding: 4vh 3vw;
+  border: 3px solid rgba(255, 255, 255, 0.55);
+  border-radius: 24px;
+  background: rgba(10, 10, 22, 0.94);
+  color: #fff;
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  animation: quiz-in 0.25s ease-out;
+}
+
+@keyframes quiz-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quiz-card {
+    animation: none;
+  }
+}
+
+.quiz-question {
+  margin: 0;
+  font-size: min(56px, 5.4vh);
+  font-weight: 800;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.quiz-caption {
+  margin: 0;
+  color: #ffe078;
+  font-size: min(32px, 3.4vh);
+  font-weight: 800;
+}
+
+.quiz-countdown {
+  position: absolute;
+  top: 2vh;
+  right: 2vw;
+  min-width: 2.4em;
+  color: #ffe078;
+  font-size: min(72px, 7vh);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.quiz-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.6vh 1.6vw;
+}
+
+.quiz-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1.2vw;
+  min-height: 9vh;
+  padding: 1.4vh 1.4vw;
+  border: 3px solid rgba(255, 255, 255, 0.35);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.quiz-choice-letter {
+  flex: none;
+  width: 1.5em;
+  color: #ffe078;
+  font-size: min(48px, 5vh);
+  font-weight: 800;
+  text-align: center;
+}
+
+.quiz-choice-text {
+  position: relative;
+  min-width: 0;
+  font-size: min(40px, 4.2vh);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.quiz-choice-count {
+  position: relative;
+  margin-left: auto;
+  font-size: min(44px, 4.6vh);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 選んだ人数の棒。選択肢の下に敷き、文字の読みやすさを保つ。 */
+.quiz-bar {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.22);
+  transform-origin: left;
+}
+
+.quiz-choice.is-correct {
+  border-color: #4ade80;
+  background: rgba(74, 222, 128, 0.28);
+}
+
+.quiz-choice.is-correct .quiz-bar {
+  background: rgba(74, 222, 128, 0.45);
+}
+
+.quiz-choice.is-wrong {
+  opacity: 0.55;
+}
+
+.quiz-winners {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1vh 1vw;
+}
+
+.quiz-winners-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1vh 1vw;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: winner;
+}
+
+.quiz-winner {
+  counter-increment: winner;
+  padding: 0.6vh 1.2vw;
+  border-radius: 999px;
+  background: rgba(74, 222, 128, 0.25);
+  font-size: min(32px, 3.4vh);
+  font-weight: 700;
+}
+
+.quiz-winner::before {
+  content: counter(winner) ". ";
+  color: #ffe078;
+}
+
+.quiz-winners-more,
+.quiz-winners-empty {
+  margin: 0;
+  color: #d4d4e0;
+  font-size: min(32px, 3.4vh);
+  font-weight: 700;
+}
+
+.quiz-rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2vh;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quiz-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 1.6vw;
+  padding: 1.2vh 1.6vw;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: min(44px, 4.6vh);
+  font-weight: 800;
+}
+
+.quiz-rank-number {
+  flex: none;
+  width: 1.6em;
+  color: #ffe078;
+  text-align: center;
+}
+
+.quiz-rank-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.quiz-rank-score {
+  margin-left: auto;
+  color: #d4d4e0;
+  font-size: 0.75em;
+  font-variant-numeric: tabular-nums;
+}

@@ -14,6 +14,7 @@ import { createFeverLayer } from "./fever";
 import { createGaugeLayer } from "./gauges";
 import { advanceHeat, createHeatState, type HeatEvent } from "./heat";
 import { applyMilestoneComment, baselineMilestoneState } from "./milestones";
+import { createQuizLayer } from "./quiz";
 import { createReactionLayer } from "./reactions";
 import { createSpotlightLayer } from "./spotlight";
 import "./style.css";
@@ -47,6 +48,7 @@ const comments = createCommentLayer(stage, {
 const fever = createFeverLayer(stage);
 const spotlight = createSpotlightLayer(stage);
 const gauges = createGaugeLayer(stage);
+const quiz = createQuizLayer(stage);
 const reactions = createReactionLayer(stage, {
   renderGauges: gauges.render,
   playCenterText: (text, durationMs) => playCenterText(stage, text, durationMs),
@@ -90,7 +92,9 @@ window.gayagaya.onOverlayEvent((event) => {
     const result = applyMilestoneComment(milestoneTrackingState, event.comment);
     milestoneTrackingState = result.state;
     if (result.milestone !== null) celebrateMilestone(result.milestone);
-  } else if (event.type === "reaction") {
+  } else if (event.type === "quiz") {
+    quiz.show(event.view);
+  } else {
     reactions.flow(event.counts);
     const total = Object.values(event.counts).reduce((sum, count) => sum + (count ?? 0), 0);
     applyHeat({ at: Date.now(), weight: total * HEAT_REACTION_WEIGHT });
