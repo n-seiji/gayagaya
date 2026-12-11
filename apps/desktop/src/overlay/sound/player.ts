@@ -115,15 +115,17 @@ export const createSoundPlayer = (
     if (!audible) return;
     try {
       const g = ensureGraph();
-      if (g.ctx.state === "suspended") {
+      if (g.ctx.state !== "running") {
         // 窓は一度もクリックされないので、ユーザー操作なしで始められるかは autoplayPolicy 次第。
         // 始められなければ音は出ないが、オーバーレイの表示は止めない。
+        // 止まっている間は予約しない: 時計が進まず音が終わらないまま溜まり、動き出したときに古い音が一斉に鳴る。
         g.ctx.resume().then(
           () => {
-            if (g.ctx.state === "suspended") warnOnce();
+            if (g.ctx.state !== "running") warnOnce();
           },
           (error: unknown) => warnOnce(error),
         );
+        return;
       }
       const origin = g.ctx.currentTime + START_LEAD_S;
       for (const note of notes) scheduleNote(g, note, origin);

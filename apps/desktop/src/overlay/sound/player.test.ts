@@ -3,15 +3,28 @@ import { createSoundPlayer } from "./player";
 import { soundNotes } from "./sounds";
 
 // Web Audio の最小の偽物。音は出ず、作った部品と呼び出しだけを記録する。
-const fakeAudio = (options: { state?: string; resume?: () => Promise<void> } = {}) => {
+const fakeAudio = (
+  options: {
+    state?: string;
+    resume?: () => Promise<void>;
+    startThrows?: boolean;
+    cancelThrows?: boolean;
+  } = {},
+) => {
   const sources: { stop: ReturnType<typeof vi.fn>; start: ReturnType<typeof vi.fn> }[] = [];
   const param = () => ({
     value: 0,
     setValueAtTime: vi.fn(),
     exponentialRampToValueAtTime: vi.fn(),
     setTargetAtTime: vi.fn(),
-    cancelScheduledValues: vi.fn(),
+    cancelScheduledValues: vi.fn(() => {
+      if (options.cancelThrows) throw new Error("cancel failed");
+    }),
   });
+  const startFn = () =>
+    vi.fn(() => {
+      if (options.startThrows) throw new Error("start failed");
+    });
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
   const ctx = {
     state: options.state ?? "running",
@@ -30,13 +43,13 @@ const fakeAudio = (options: { state?: string; resume?: () => Promise<void> } = {
     createGain: () => ({ ...node(), gain: param() }),
     createBuffer: () => ({ getChannelData: () => new Float32Array(8000) }),
     createBufferSource: () => {
-      const source = { ...node(), start: vi.fn(), stop: vi.fn(), loop: false, buffer: null };
+      const source = { ...node(), start: startFn(), stop: vi.fn(), loop: false, buffer: null };
       sources.push(source);
       return source;
     },
     createBiquadFilter: () => ({ ...node(), type: "", frequency: param() }),
     createOscillator: () => {
-      const source = { ...node(), start: vi.fn(), stop: vi.fn(), type: "", frequency: param() };
+      const source = { ...node(), start: startFn(), stop: vi.fn(), type: "", frequency: param() };
       sources.push(source);
       return source;
     },
@@ -94,5 +107,20 @@ describe("createSoundPlayer", () => {
     }, warn);
     expect(() => player.play(soundNotes("highTip"))).not.toThrow();
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("止まっている AudioContext には予約せず、動き出したあとに古い音を鳴らさない", () => {
+    const { ctx, sources } = fakeAudio({
+      state: "suspended",
+      resume: () => new Promise<void>(() => {}),
+    });
+    const player = createSoundPlayer(() => ctx as unknown as AudioContext, vi.fn());
+    for (let i = 0; i < 20; i += 1) player.play(soundNotes("highTip"));
+    expect(sources).toHaveLength(0);
+    expect(ctx.resume).toHaveBeenCalled();
+
+    ctx.state = "running";
+    player.play(soundNotes("quizTick"));
+    expect(sources).toHaveLength(soundNotes("quizTick").length);
   });
 });
