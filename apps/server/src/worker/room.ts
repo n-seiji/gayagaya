@@ -232,7 +232,7 @@ export class Room extends DurableObject<Env> {
     if (!identity) return errorResponse(400, "The request isn't valid.");
 
     if (identity.role === "participant") {
-      // 断った試みも数える (記録は通ったときだけなので、断られ続けても閉め出しは延びない)。
+      // 記録するのは通したときだけ。断られ続けても、閉め出しは延びない。
       if (
         identity.ipKey !== null &&
         !this.connectIpLimiter.tryAcquire(identity.ipKey, Date.now())

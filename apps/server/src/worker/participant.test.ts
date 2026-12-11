@@ -22,6 +22,7 @@ import {
   postedComment,
   randomIp,
   settle,
+  trackSocket,
   snapshotComments,
 } from "./test-helpers";
 
@@ -78,23 +79,24 @@ describe("参加者の WebSocket が受け取るもの", () => {
     sender.ws.close();
   });
 
-  it("クライアントが role を名乗る (偽のヘッダーを付ける) 接続でも、参加者として扱われる", async () => {
+  it("クライアントが host を名乗るヘッダーを付けても、参加者として扱われる", async () => {
     const room = await createRoom();
-    const guest = await joinRoom(room.roomId);
-    const res = await openParticipantSocket(guest, {
-      "X-Gayagaya-Socket": JSON.stringify({ role: "host" }),
+    const comment = await postedComment(await joinRoom(room.roomId), { text: "預かり中" });
+    const res = await openParticipantSocket(await joinRoom(room.roomId), {
+      [SOCKET_IDENTITY_HEADER]: JSON.stringify({ role: "host" }),
     });
     expect(res.status).toBe(101);
-    const ws = res.webSocket;
-    if (!ws) throw new Error("no webSocket");
-    ws.accept();
-    const tracked = { received: [] as string[] };
-    ws.addEventListener("message", (event) => tracked.received.push(String(event.data)));
+    if (!res.webSocket) throw new Error("no webSocket");
+    res.webSocket.accept();
+    const impostor = trackSocket(res.webSocket);
 
-    await postedComment(await joinRoom(room.roomId));
+    // 参加者なら snapshot は届かず、コメントの配信も受けず、ack は何も消さずに 1008 で閉じられる。
+    await postedComment(await joinRoom(room.roomId), { text: "接続後" });
     await settle();
-    expect(tracked.received).toEqual([]);
-    ws.close();
+    expect(impostor.received).toEqual([]);
+    impostor.ws.send(JSON.stringify({ type: "ack", seq: comment.seq + 1 }));
+    await vi.waitFor(() => expect(impostor.closeCode()).toBe(WS_POLICY_VIOLATION));
+    expect(await snapshotComments(room)).toHaveLength(2);
   });
 });
 
@@ -311,6 +313,26 @@ describe("リアクションの IP ごとの上限 (WebSocket)", () => {
       REACTION_REQUESTS_PER_IP_PER_10S,
     );
     expect(await relayMany(room.roomId, await keyFor(randomIp()), 1, "other")).toBe(1);
+  });
+
+  it("WebSocket のメッセージにも IP の上限が効く (接続に保存した IP の鍵で数える)", async () => {
+    const room = await createRoom();
+    const shared = randomIp();
+    await relayMany(room.roomId, await keyFor(shared), REACTION_REQUESTS_PER_IP_PER_10S, "fill");
+    const host = await connectHostWs(room);
+    await host.waitForCount(1);
+    const exhausted = await connectParticipantWs({ ...(await joinRoom(room.roomId)), ip: shared });
+    const other = await connectParticipantWs(await joinRoom(room.roomId));
+
+    exhausted.ws.send(reactions({ clap: 1 }));
+    await settle();
+    expect(host.events).toHaveLength(1);
+    expect(exhausted.closeCode()).toBeUndefined();
+
+    other.ws.send(reactions({ heart: 1 }));
+    await host.waitForCount(2);
+    expect(host.events[1]).toEqual({ type: "reaction", counts: { heart: 1 } });
+    for (const socket of [host, exhausted, other]) socket.ws.close();
   });
 
   it("IP の上限で断られた分は、ユーザーの間隔を使わない", async () => {
