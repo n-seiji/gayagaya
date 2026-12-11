@@ -663,7 +663,7 @@ type HostMessage = { type: "ack"; seq: number }; // seq 以下のコメントを
 1 画面。フレームワークは使わない (conf-board と同じ)。`apps/server/src/web/` に機能ごとのモジュールで置く (→ 3)。
 画面は URL のパスで決まる。
 
-- `/` など、`/r/<ルーム ID>` でないパス: 案内の画面。「Hosts create rooms in the gayagaya desktop app. Join with the link or QR code the host shows.」と出す。見出しの下の一言は「Probably, definitely gets loud.」(参加画面、行き止まりの画面も同じ)。ここからルームは作れない
+- `/` など、`/r/<ルーム ID>` でないパス: 案内の画面。「Hosts create rooms in the gayagaya desktop app. Join with the link or QR code the host shows.」と出す。見出しの下の一言は「It's definitely gonna be a blast.」(参加画面、行き止まりの画面も同じ)。ここからルームは作れない
 - `/r/<ルーム ID>`: まず `GET /api/rooms/<ルーム ID>` でルームを確かめる。ID の形式が正しくないときは、API を呼ばずに同じ画面を出す
   - ルームが無い (404): 「This room doesn't exist. Rooms disappear 24 hours after they're created.」
   - 確かめられない (通信できない、想定外の応答): 「Something went wrong. Try again.」(または、サーバーが返した文) をエラーとして出す

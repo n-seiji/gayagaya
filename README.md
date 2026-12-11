@@ -4,7 +4,7 @@
 
 **English** | [日本語](README.ja.md)
 
-Probably, definitely gets loud.
+It's definitely gonna be a blast.
 
 gayagaya is an app where comments and reactions from the audience flow across the host's screen.
 The host creates a room that lasts 24 hours from the desktop app. People join from a link or QR code with just a nickname.

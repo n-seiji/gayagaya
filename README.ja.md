@@ -4,7 +4,7 @@
 
 [English](README.md) | **日本語**
 
-Probably, definitely gets loud.
+It's definitely gonna be a blast.
 
 観客のコメントとリアクションが、ホストの画面の上を流れるアプリです。
 ホストがデスクトップアプリで 24 時間のルームを作り、参加者は URL か QR コードからニックネームだけで入って投稿します。

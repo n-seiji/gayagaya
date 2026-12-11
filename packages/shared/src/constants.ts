@@ -1,5 +1,5 @@
 /** プロダクトの一言。参加ページと操作窓の空の画面に出す。 */
-export const TAGLINE = "Probably, definitely gets loud.";
+export const TAGLINE = "It's definitely gonna be a blast.";
 /** コメント本文の最大文字数 (コードポイント単位)。 */
 export const MAX_COMMENT_BODY_CHARS = 140;
 /** リクエスト本文の最大バイト数。 */
