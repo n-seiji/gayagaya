@@ -5,6 +5,7 @@ import {
   type Comment,
 } from "@gayagaya/shared";
 import { prefersReducedMotion } from "./motion";
+import { createSpotlightQueue } from "./spotlightQueue";
 
 const ENTER_MS = 520;
 const EXIT_MS = 380;
@@ -62,28 +63,19 @@ const exitFrames = (reduced: boolean): Keyframe[] =>
       ];
 
 // 高額スパチャの上部表示 (設計書 8.6)。同時に 1 件だけ出し、重なったら順番に出す。
-// `onShow` はカードが画面に出る瞬間に呼ぶ (順番待ちに入れた時点ではなく、効果音を画面に合わせる)。
+// `onShow` は、空いている上部にカードが出る瞬間にだけ呼ぶ (順番待ちを経て出たカードでは呼ばない)。
+// 続けて届く高額スパチャで、5 秒おきに効果音を鳴らし続けさせないため (設計書 8.9)。
 export const createSpotlightLayer = (
   stage: HTMLElement,
   hooks: { onShow: (amount: number) => void },
 ): { enqueue(comment: Comment): void } => {
-  const queue: Comment[] = [];
-  let showing = false;
-
-  const showNext = (): void => {
-    const comment = queue.shift();
-    if (!comment) {
-      showing = false;
-      return;
-    }
-    if (comment.superchatAmount === null) {
-      showNext();
-      return;
-    }
-    showing = true;
+  const present = (
+    comment: Comment & { superchatAmount: number },
+    waited: boolean,
+  ): (() => void) => {
     const node = buildCard(comment, comment.superchatAmount);
     stage.appendChild(node);
-    hooks.onShow(comment.superchatAmount);
+    if (!waited) hooks.onShow(comment.superchatAmount);
     const reduced = prefersReducedMotion();
     node.animate(enterFrames(reduced), {
       duration: reduced ? FADE_MS : ENTER_MS,
@@ -97,15 +89,13 @@ export const createSpotlightLayer = (
       easing: "ease-in",
       fill: "forwards",
     });
-    setTimeout(() => {
-      node.remove();
-      showNext();
-    }, HIGH_SUPERCHAT_DISPLAY_MS);
+    return () => node.remove();
   };
+  const queue = createSpotlightQueue(present, HIGH_SUPERCHAT_DISPLAY_MS);
 
   const enqueue = (comment: Comment): void => {
-    queue.push(comment);
-    if (!showing) showNext();
+    if (comment.superchatAmount === null) return;
+    queue.enqueue({ ...comment, superchatAmount: comment.superchatAmount });
   };
 
   return { enqueue };
