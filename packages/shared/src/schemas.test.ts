@@ -1,12 +1,14 @@
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { MAX_COMMENT_BODY_CHARS, NICKNAME_MAX_CHARS } from "./constants";
+import { MAX_QUIZ_RESULTS } from "./quiz";
 import { createRoomRequestSchema } from "./roomAccess";
 import {
   commentTextSchema,
   createCommentRequestSchema,
   hostMessageSchema,
   joinRequestSchema,
+  participantMessageSchema,
   roomIdSchema,
 } from "./schemas";
 import {
@@ -125,5 +127,55 @@ describe("roomIdSchema", () => {
     expect(v.is(roomIdSchema, "abcdefghij_klmn-op")).toBe(true);
     expect(v.is(roomIdSchema, "short")).toBe(false);
     expect(v.is(roomIdSchema, "abcdefghij/klmnopq")).toBe(false);
+  });
+});
+
+describe("クイズのメッセージ", () => {
+  const quizId = "quiz-0123456789";
+
+  it("ホストの open は、形の正しい ID と範囲内の制限時間だけを通す", () => {
+    expect(v.is(hostMessageSchema, { type: "quiz-open", quizId, durationMs: 20_000 })).toBe(true);
+    expect(v.is(hostMessageSchema, { type: "quiz-open", quizId: "a b", durationMs: 20_000 })).toBe(
+      false,
+    );
+    expect(v.is(hostMessageSchema, { type: "quiz-open", quizId, durationMs: 0 })).toBe(false);
+    expect(v.is(hostMessageSchema, { type: "quiz-open", quizId, durationMs: 3_600_000 })).toBe(
+      false,
+    );
+  });
+
+  it("ホストの close は、正解の文字と上限以内の結果だけを通す", () => {
+    const close = (correct: unknown, results: unknown) => ({
+      type: "quiz-close",
+      quizId,
+      correct,
+      results,
+    });
+    const entry = { userId: "u1", rank: 1, streak: 1 };
+    expect(v.is(hostMessageSchema, close("B", [entry]))).toBe(true);
+    expect(v.is(hostMessageSchema, close("E", [entry]))).toBe(false);
+    expect(v.is(hostMessageSchema, close("B", [{ ...entry, rank: 0 }]))).toBe(false);
+    expect(
+      v.is(
+        hostMessageSchema,
+        close(
+          "B",
+          Array.from({ length: MAX_QUIZ_RESULTS + 1 }, () => entry),
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it("参加者の答えは、A から D だけを通す", () => {
+    expect(v.is(participantMessageSchema, { type: "quiz-answer", quizId, choice: "D" })).toBe(true);
+    expect(v.is(participantMessageSchema, { type: "quiz-answer", quizId, choice: "a" })).toBe(
+      false,
+    );
+  });
+
+  it("参加者が quiz-open や quiz-close を送ることはできない", () => {
+    expect(v.is(participantMessageSchema, { type: "quiz-open", quizId, durationMs: 20_000 })).toBe(
+      false,
+    );
   });
 });

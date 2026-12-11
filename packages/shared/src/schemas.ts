@@ -9,6 +9,13 @@ import {
 } from "./constants";
 import { DEFAULT_DIRECTION, DIRECTIONS } from "./directions";
 import { REACTION_IDS } from "./reactions";
+import {
+  quizAnswerParticipantMessageSchema,
+  quizChoiceSchema,
+  quizCloseHostMessageSchema,
+  quizIdSchema,
+  quizOpenHostMessageSchema,
+} from "./quiz";
 import { roomAccessSchema } from "./roomAccess";
 import { publicKeySchema } from "./publicKey";
 import { MAX_SEALED_BODY_LENGTH, MIN_SEALED_BODY_LENGTH } from "./sealedBody";
@@ -190,6 +197,15 @@ export const serverEventSchema = v.variant("type", [
     type: v.literal("reaction"),
     counts: reactionCountsSchema,
   }),
+  // 出題中に、参加者の答えをすぐ中継する。保存はしない。経過時間はサーバーの時計で測った、出題からの時間 (参加者の端末の時計は使わない)。
+  // 出題を開いたホストにだけ届く (開かないホストは、この種類のイベントを受け取らない)。
+  v.object({
+    type: v.literal("quiz-answer"),
+    quizId: quizIdSchema,
+    choice: quizChoiceSchema,
+    user: sessionUserSchema,
+    elapsedMs: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  }),
 ]);
 
 /** ホストアプリからサーバーへ送るメッセージ。`ack` は seq 以下のコメントをサーバーが捨ててよい合図。 */
@@ -198,15 +214,18 @@ export const hostMessageSchema = v.variant("type", [
     type: v.literal("ack"),
     seq: v.pipe(v.number(), v.integer(), v.minValue(0)),
   }),
+  quizOpenHostMessageSchema,
+  quizCloseHostMessageSchema,
 ]);
 
 /**
- * 参加者の WebSocket からサーバーへ送るメッセージ。今はリアクションだけで、`type` で分けてあるので
- * ほかの種類を足せる。サーバーは参加者に何も返さない。
+ * 参加者の WebSocket からサーバーへ送るメッセージ。リアクションと、クイズの答え。
+ * リアクションには返信しない。サーバーから参加者へ流れるのはクイズのイベントだけ (`participantEventSchema`)。
  */
 export const participantMessageSchema = v.variant("type", [
   v.object({
     type: v.literal("reactions"),
     counts: reactionCountsSchema,
   }),
+  quizAnswerParticipantMessageSchema,
 ]);

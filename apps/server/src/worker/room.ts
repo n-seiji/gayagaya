@@ -20,6 +20,8 @@ import {
   hostMessageSchema,
   participantMessageSchema,
   type CreateCommentInput,
+  type ParticipantEvent,
+  type QuizChoice,
   type CreateRoomRequest,
   type ReactionCounts,
   type RoomAccess,
@@ -32,12 +34,14 @@ import * as v from "valibot";
 import { CommentQueue } from "./commentQueue";
 import { errorResponse } from "./http";
 import { IntervalLimiter, SlidingWindowLimiter } from "./rateLimit";
+import { QUIZ_KEY, remainingMs, type OpenQuiz } from "./quizState";
 import { CONFIG_KEY, accessOf, expiresAtOf, isExpired, type RoomConfig } from "./roomConfig";
 import {
   SOCKET_IDENTITY_HEADER,
   parseSocketIdentity,
   socketIdentityOf,
   userTag,
+  type SocketIdentity,
 } from "./socketIdentity";
 import { timingSafeEqual } from "./tokens";
 
@@ -82,7 +86,7 @@ const WS_CLOSE_POLICY_VIOLATION = 1008;
 
 /**
  * 1 ルーム = 1 インスタンスの Durable Object。保存するのは設定 (作成時刻、ホストキーのハッシュ、ホストアプリの公開鍵、参加方法、Google ログインの許可ドメイン) と、
- * ホストアプリが受け取り確認していないコメントだけ。作成から ROOM_TTL_MS 後のアラームで全部消える。
+ * ホストアプリが受け取り確認していないコメント、開いているクイズの出題 (ID・開始・締め切りだけ) だけ。作成から ROOM_TTL_MS 後のアラームで全部消える。
  * 投稿と参加の IP ごとの上限は、この中のメモリだけで数える (休止して忘れても、上限が緩むだけ)。
  * IP の鍵が null (Cloudflare の外) のときは IP ごとの上限を掛けず、ユーザーごとの上限だけ見る。
  */
@@ -90,8 +94,9 @@ export class Room extends DurableObject<Env> {
   private readonly queue: CommentQueue;
   private readonly commentLimiter = new IntervalLimiter(COMMENT_POST_INTERVAL_MS);
   private readonly reactionLimiter = new IntervalLimiter(REACTION_MIN_ACCEPT_INTERVAL_MS);
-  // ユーザーごとの間隔で断った回数。上限に届いた接続は閉じる。IP の予算で断った分は数えない。
-  private readonly reactionRejections = new SlidingWindowLimiter(
+  // ユーザーごとの間隔で断った回数と、捨てたクイズの答えの回数。上限に届いた接続は閉じる。IP の予算で断った分は数えない。
+  // 正しいページは 1 つの出題に 1 通しか答えを送らないので、捨てられる答えが続くのは連投だけ。
+  private readonly participantRejections = new SlidingWindowLimiter(
     PARTICIPANT_REJECTIONS_BEFORE_CLOSE,
     PARTICIPANT_REJECTION_WINDOW_MS,
   );
@@ -116,6 +121,11 @@ export class Room extends DurableObject<Env> {
     start: new SlidingWindowLimiter(SIGN_IN_STARTS_PER_IP_PER_MINUTE, IP_SIGN_IN_WINDOW_MS),
     callback: new SlidingWindowLimiter(SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE, IP_SIGN_IN_WINDOW_MS),
   };
+
+  // 開いている出題。undefined は、この起動でまだストレージを読んでいない (休止から戻った直後)。
+  private quiz: OpenQuiz | null | undefined;
+  // 今の出題で答えた人。休止で消えても、答えを受け付けた接続の attachment に残っているので、二度目は止められる。
+  private readonly quizAnswers = new Map<string, QuizChoice>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -246,6 +256,13 @@ export class Room extends DurableObject<Env> {
       ) {
         return errorResponse(429, "Too many connections from this network. Wait a minute.");
       }
+    }
+
+    // 置き換える前の接続から、今の出題の答えを引き継ぐ (再読み込みで答え直せないように)。
+    const quiz = this.openQuiz(Date.now());
+    const answered =
+      identity.role === "participant" && quiz ? this.answeredBeforeReplacing(identity, quiz) : null;
+    if (identity.role === "participant") {
       this.closeParticipantSockets(identity.userId, PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE);
     }
 
@@ -256,7 +273,15 @@ export class Room extends DurableObject<Env> {
       identity.role === "host" ? ["host"] : ["participant", userTag(identity.userId)],
     );
     // 休止から戻っても役割が分かるよう、接続そのものに持たせる。
-    server.serializeAttachment(identity);
+    server.serializeAttachment(
+      identity.role === "participant" && quiz && answered
+        ? { ...identity, quizAnswer: { quizId: quiz.id, choice: answered } }
+        : identity,
+    );
+    if (identity.role === "participant" && quiz) {
+      if (answered) this.quizAnswers.set(identity.userId, answered);
+      server.send(JSON.stringify(quizOpenEvent(quiz, Date.now(), answered)));
+    }
 
     if (identity.role === "host") {
       const snapshot: ServerEvent = { type: "snapshot", comments: this.queue.list() };
@@ -283,7 +308,9 @@ export class Room extends DurableObject<Env> {
         ws.close(WS_CLOSE_POLICY_VIOLATION, "invalid message");
         return;
       }
-      this.queue.ack(parsed.seq);
+      if (parsed.type === "ack") this.queue.ack(parsed.seq);
+      else if (parsed.type === "quiz-open") this.startQuiz(parsed.quizId, parsed.durationMs);
+      else this.finishQuiz(parsed.quizId, parsed.correct, parsed.results);
       return;
     }
     const parsed = typeof message === "string" ? parseParticipantMessage(message) : undefined;
@@ -292,13 +319,133 @@ export class Room extends DurableObject<Env> {
       return;
     }
     // 上限を超えた分は、返信せずに捨てる。参加者に理由を返すと、送り続ける相手に応答を作り続けることになる。
-    const result = this.relayReactions(identity.userId, identity.ipKey, parsed.counts);
-    if (result !== "rate_limited") return;
+    const rejected =
+      parsed.type === "quiz-answer"
+        ? !this.acceptQuizAnswer(ws, identity, parsed.quizId, parsed.choice)
+        : this.relayReactions(identity.userId, identity.ipKey, parsed.counts) === "rate_limited";
+    if (!rejected) return;
     const now = Date.now();
-    this.reactionRejections.record(identity.userId, now);
-    if (!this.reactionRejections.isOpen(identity.userId, now)) {
-      console.warn("リアクションを送りすぎる参加者の接続を閉じます");
+    this.participantRejections.record(identity.userId, now);
+    if (!this.participantRejections.isOpen(identity.userId, now)) {
+      console.warn("リアクションやクイズの答えを送りすぎる参加者の接続を閉じます");
       ws.close(WS_CLOSE_POLICY_VIOLATION, "too many messages");
+    }
+  }
+
+  /**
+   * 出題を開く。開始時刻と締め切りはサーバーの時計で決め、ストレージへ 1 回だけ書く (答えは書かない)。
+   * 開いている出題があっても置き換える: ホストアプリが唯一の正で、落ちて再起動した後に古い出題が残って出題できなくなるのを避ける。
+   * 締め切りは、答えを受け付けるときの時刻比較で守る。ホストが close を送らなくても、締め切りを過ぎた答えは通らない。
+   */
+  private startQuiz(quizId: string, durationMs: number): void {
+    const openedAt = Date.now();
+    const quiz: OpenQuiz = { id: quizId, openedAt, closesAt: openedAt + durationMs };
+    this.ctx.storage.kv.put(QUIZ_KEY, quiz);
+    this.quiz = quiz;
+    this.quizAnswers.clear();
+    this.sendToParticipants(() => quizOpenEvent(quiz, openedAt, null));
+  }
+
+  /**
+   * 出題を締め、参加者それぞれにその人の結果だけを送る。出題 ID が合わなければ何もしない
+   * (遅れて届いた古い close が、次の出題を閉じないように)。締め切りを過ぎていても、close は受け付ける。
+   */
+  private finishQuiz(
+    quizId: string,
+    correct: QuizChoice,
+    results: readonly { userId: string; rank: number; streak: number }[],
+  ): void {
+    const quiz = this.currentQuiz();
+    if (!quiz || quiz.id !== quizId) return;
+    const byUser = new Map(results.map((entry) => [entry.userId, entry]));
+    this.sendToParticipants((identity) => {
+      const entry = byUser.get(identity.userId);
+      return {
+        type: "quiz-result",
+        quizId,
+        correct,
+        you: entry ? { rank: entry.rank, streak: entry.streak } : null,
+      };
+    });
+    this.ctx.storage.kv.delete(QUIZ_KEY);
+    this.quiz = null;
+    this.quizAnswers.clear();
+  }
+
+  /**
+   * 参加者の答えを受け付けてホストへ流す。受け付けなかったら false (理由は返さない)。
+   * 出題 ID が違う、締め切り後、答え済み、は黙って捨てる。判断はメモリの比較だけで、ストレージには触れない。
+   */
+  private acceptQuizAnswer(
+    ws: WebSocket,
+    identity: ParticipantIdentity,
+    quizId: string,
+    choice: QuizChoice,
+  ): boolean {
+    const now = Date.now();
+    const quiz = this.openQuiz(now);
+    if (!quiz || quiz.id !== quizId || this.answeredChoice(identity, quiz)) return false;
+    this.quizAnswers.set(identity.userId, choice);
+    // 休止して Map を忘れても、この接続が「答え済み」を覚えている。
+    ws.serializeAttachment({ ...identity, quizAnswer: { quizId, choice } });
+    this.broadcast({
+      type: "quiz-answer",
+      quizId,
+      choice,
+      user: { id: identity.userId, name: identity.name ?? "" },
+      elapsedMs: now - quiz.openedAt,
+    });
+    return true;
+  }
+
+  /** 保存してある出題 (締め切りを過ぎていても返す)。休止から戻った直後に 1 回だけ読む。 */
+  private currentQuiz(): OpenQuiz | null {
+    this.quiz ??= this.ctx.storage.kv.get<OpenQuiz>(QUIZ_KEY) ?? null;
+    return this.quiz;
+  }
+
+  /** 答えを受け付けてよい出題。締め切りを過ぎたら無いものとして扱う。 */
+  private openQuiz(now: number): OpenQuiz | null {
+    const quiz = this.currentQuiz();
+    return quiz && now < quiz.closesAt ? quiz : null;
+  }
+
+  /** 置き換える前の接続 (まだ閉じていなければ) の attachment も見る。休止で Map が消えていても、答え済みを引き継げる。 */
+  private answeredBeforeReplacing(
+    identity: ParticipantIdentity,
+    quiz: OpenQuiz,
+  ): QuizChoice | null {
+    const remembered = this.answeredChoice(identity, quiz);
+    if (remembered) return remembered;
+    for (const ws of this.ctx.getWebSockets(userTag(identity.userId))) {
+      const previous = socketIdentityOf(ws);
+      if (previous?.role === "participant" && previous.quizAnswer?.quizId === quiz.id) {
+        return previous.quizAnswer.choice;
+      }
+    }
+    return null;
+  }
+
+  private answeredChoice(identity: ParticipantIdentity, quiz: OpenQuiz): QuizChoice | null {
+    const remembered = this.quizAnswers.get(identity.userId);
+    if (remembered) return remembered;
+    // 休止から戻ると Map は空なので、接続の attachment を見る。
+    return identity.quizAnswer?.quizId === quiz.id ? identity.quizAnswer.choice : null;
+  }
+
+  /**
+   * 参加者の接続へ、その人に合わせたイベントを送る。接続ごとに作るので、他の人のものは混ざらない。
+   * 同じ人の古い接続は置き換え時に閉じるので、同じ人へ二重には届かない。
+   */
+  private sendToParticipants(eventFor: (identity: ParticipantIdentity) => ParticipantEvent): void {
+    for (const ws of this.ctx.getWebSockets("participant")) {
+      const identity = socketIdentityOf(ws);
+      if (identity?.role !== "participant") continue;
+      try {
+        ws.send(JSON.stringify(eventFor(identity)));
+      } catch (error) {
+        console.warn("参加者への送信に失敗しました", error);
+      }
     }
   }
 
@@ -357,6 +504,19 @@ export class Room extends DurableObject<Env> {
     }
   }
 }
+
+type ParticipantIdentity = Extract<SocketIdentity, { role: "participant" }>;
+
+const quizOpenEvent = (
+  quiz: OpenQuiz,
+  now: number,
+  answered: QuizChoice | null,
+): ParticipantEvent => ({
+  type: "quiz-open",
+  quizId: quiz.id,
+  remainingMs: remainingMs(quiz, now),
+  answered,
+});
 
 const parseParticipantMessage = (
   raw: string,

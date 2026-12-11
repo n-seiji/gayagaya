@@ -241,6 +241,8 @@ export class RoomController {
       this.deps.emitOverlay({ type: "reaction", counts: event.counts });
       return;
     }
+    // クイズの答えは、出題する側 (次のコミット) が扱う。
+    if (event.type === "quiz-answer") return;
     const isSnapshot = event.type === "snapshot";
     const delivered = isSnapshot ? event.comments : [event.comment];
     // 届いた順に 1 件ずつ、封を開け、保存して、ack する (ack は保存が終わってから送るため。封を開けるのは非同期なので、列に並べないと順番が崩れる)。

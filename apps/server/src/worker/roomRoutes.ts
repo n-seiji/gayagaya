@@ -27,7 +27,11 @@ import {
   googleCredentials,
 } from "./googleConfig";
 import { clearVerifiedCookie, hasVerifiedCookie } from "./googleFlow";
-import { SOCKET_IDENTITY_HEADER, type SocketIdentity } from "./socketIdentity";
+import {
+  SOCKET_IDENTITY_HEADER,
+  serializeSocketIdentity,
+  type SocketIdentity,
+} from "./socketIdentity";
 import { clearSessionCookie, createSessionCookie, getSession, type Session } from "./session";
 import { randomBase64Url, sha256Hex } from "./tokens";
 
@@ -59,7 +63,7 @@ export const forwardSocket = (
 ): Promise<Response> => {
   const headers = new Headers(request.headers);
   headers.delete("Cookie");
-  headers.set(SOCKET_IDENTITY_HEADER, JSON.stringify(identity));
+  headers.set(SOCKET_IDENTITY_HEADER, serializeSocketIdentity(identity));
   return roomStub(env, roomId).fetch(new Request(request, { headers }));
 };
 
@@ -254,6 +258,7 @@ export const connectParticipantSocket = async (
   return forwardSocket(request, env, roomId, {
     role: "participant",
     userId: session.user.id,
+    name: session.user.name,
     ipKey,
   });
 };

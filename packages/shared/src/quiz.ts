@@ -1,0 +1,86 @@
+import * as v from "valibot";
+
+/** 4 択の選択肢。表示もこの文字で、サーバーと参加者に渡るのもこの文字だけ。 */
+export const QUIZ_CHOICES = ["A", "B", "C", "D"] as const;
+export type QuizChoice = (typeof QUIZ_CHOICES)[number];
+
+/** 出題から締め切りまでの時間 (ミリ秒)。固定で、ホストは選べない。 */
+export const QUIZ_DURATION_MS = 20_000;
+/** サーバーが open で受け付ける制限時間の範囲。固定の 20 秒を決める所ではなく、極端な値 (0 や数日) を弾くためだけにある。 */
+export const MIN_QUIZ_DURATION_MS = 1_000;
+export const MAX_QUIZ_DURATION_MS = 60_000;
+/**
+ * 締め切りのとき、ホストが結果を渡せる正解者の最大数。1 件は 100 バイトほどなので、WebSocket のメッセージの上限 (1 MiB) に
+ * 十分収まる。会場の人数 (参加は IP ごとに 1 分 300 回まで) より多く、超えた分 (遅い順) は結果を受け取らず、正解の文字だけを見る。
+ */
+export const MAX_QUIZ_RESULTS = 1000;
+/** 出題の問題文と選択肢の最大文字数 (コードポイント単位)。投影して読める長さに収めるための上限。 */
+export const QUIZ_QUESTION_MAX_CHARS = 100;
+export const QUIZ_CHOICE_MAX_CHARS = 40;
+
+export const quizChoiceSchema = v.picklist(QUIZ_CHOICES, "Pick a valid choice.");
+
+/** ホストアプリが出題ごとに作る ID。サーバーは形だけ確かめる。 */
+export const quizIdSchema = v.pipe(
+  v.string(),
+  v.regex(/^[A-Za-z0-9_-]{8,64}$/, "Invalid quiz ID."),
+);
+
+const rankSchema = v.pipe(v.number(), v.integer(), v.minValue(1));
+
+/** 締め切りでホストが渡す、1 人ぶんの結果。正解者だけを載せる (間違えた人・答えなかった人は載せず、参加者には `you: null` が届く)。 */
+export const quizResultEntrySchema = v.object({
+  userId: v.pipe(v.string(), v.minLength(1)),
+  rank: rankSchema,
+  // 連続で正解した数 (今回を含む)。
+  streak: v.pipe(v.number(), v.integer(), v.minValue(1)),
+});
+
+export const quizOpenHostMessageSchema = v.object({
+  type: v.literal("quiz-open"),
+  quizId: quizIdSchema,
+  durationMs: v.pipe(
+    v.number(),
+    v.integer(),
+    v.minValue(MIN_QUIZ_DURATION_MS),
+    v.maxValue(MAX_QUIZ_DURATION_MS),
+  ),
+});
+
+export const quizCloseHostMessageSchema = v.object({
+  type: v.literal("quiz-close"),
+  quizId: quizIdSchema,
+  correct: quizChoiceSchema,
+  results: v.pipe(v.array(quizResultEntrySchema), v.maxLength(MAX_QUIZ_RESULTS)),
+});
+
+/** 参加者が答える。1 人 1 回。 */
+export const quizAnswerParticipantMessageSchema = v.object({
+  type: v.literal("quiz-answer"),
+  quizId: quizIdSchema,
+  choice: quizChoiceSchema,
+});
+
+/**
+ * サーバーから参加者へ届くイベント。参加者の WebSocket は、これだけを受け取る。
+ * 他の参加者の名前・答え・結果は載せない。問題文と選択肢の文面も載せない (ホストアプリの外へ出ない)。
+ */
+export const participantEventSchema = v.variant("type", [
+  v.object({
+    type: v.literal("quiz-open"),
+    quizId: quizIdSchema,
+    // 締め切りまでの残り。サーバーの時計で測った値で、受け取った端末の時計に足して使う (端末の時計のずれの影響を受けない)。
+    remainingMs: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    // 途中から (再読み込みや再接続で) 入った人が、すでに答えていれば、その選択肢。
+    answered: v.nullable(quizChoiceSchema),
+  }),
+  v.object({
+    type: v.literal("quiz-result"),
+    quizId: quizIdSchema,
+    correct: quizChoiceSchema,
+    // この人が正解したときだけ入る。間違い・無回答は null。
+    you: v.nullable(
+      v.object({ rank: rankSchema, streak: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
+    ),
+  }),
+]);

@@ -14,7 +14,7 @@ describe("リアクションの種類", () => {
       counts: { rocket: 2 },
     });
     expect(result.success).toBe(true);
-    if (result.success) expect(result.output.counts).toEqual({ rocket: 2 });
+    if (result.success) expect(result.output).toEqual({ type: "reactions", counts: { rocket: 2 } });
   });
 
   it("一覧のどのリアクションも、回数をメッセージとして送れる", () => {

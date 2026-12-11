@@ -2,6 +2,7 @@ export * from "./constants";
 export * from "./directions";
 export * from "./flowShape";
 export * from "./publicKey";
+export * from "./quiz";
 export * from "./reactions";
 export * from "./roomAccess";
 export * from "./schemas";

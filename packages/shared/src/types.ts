@@ -1,4 +1,5 @@
 import type * as v from "valibot";
+import type { participantEventSchema } from "./quiz";
 import type { meSignedOutSchema } from "./roomAccess";
 import type {
   commentSchema,
@@ -21,6 +22,7 @@ export type SealedComment = Readonly<v.InferOutput<typeof sealedCommentSchema>>;
 export type SessionUser = Readonly<v.InferOutput<typeof sessionUserSchema>>;
 export type ServerEvent = Readonly<v.InferOutput<typeof serverEventSchema>>;
 export type HostMessage = Readonly<v.InferOutput<typeof hostMessageSchema>>;
+export type ParticipantEvent = Readonly<v.InferOutput<typeof participantEventSchema>>;
 export type ParticipantMessage = Readonly<v.InferOutput<typeof participantMessageSchema>>;
 
 /** 検証後の投稿入力。 */
