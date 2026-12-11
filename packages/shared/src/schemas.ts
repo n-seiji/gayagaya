@@ -90,11 +90,6 @@ export const reactionCountsSchema = v.pipe(
   ),
 );
 
-/** リアクションリクエスト `{ counts }` (投稿ページが 1 秒ぶんをまとめて送る)。 */
-export const createReactionRequestSchema = v.object({
-  counts: reactionCountsSchema,
-});
-
 /** ルームの参加者。コメントの投稿者としても同じ形で載る。 */
 export const sessionUserSchema = v.object({
   id: v.string(),

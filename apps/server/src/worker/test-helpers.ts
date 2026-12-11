@@ -129,13 +129,6 @@ export const postedComment = async (
   return v.parse(createCommentResponseSchema, await res.json()).comment;
 };
 
-export const postReaction = (session: Joined, counts: Record<string, unknown>): Promise<Response> =>
-  postJson(
-    `/api/rooms/${session.roomId}/reactions`,
-    { counts },
-    { Cookie: session.cookie, [IP_HEADER]: session.ip },
-  );
-
 export const getTicket = async (roomId: string, hostKey: string): Promise<string> => {
   const res = await SELF.fetch(`${ORIGIN}/api/rooms/${roomId}/host/ws-ticket`, {
     method: "POST",

@@ -2,7 +2,6 @@ import {
   ROOM_CREATION_LIMIT_MESSAGE,
   createCommentRequestSchema,
   createRoomRequestSchema,
-  createReactionRequestSchema,
   joinRequestSchema,
   roomIdSchema,
   type CreateRoomRequest,
@@ -231,28 +230,6 @@ export const postComment = async (
   const ipKey = await clientIpKey(request, env.SESSION_SECRET);
   const posted = await roomStub(env, roomId).postComment(session.user, parsed.value, ipKey);
   if (posted.ok) return jsonResponse({ comment: posted.comment }, 201);
-  return limitedResponse(posted.reason);
-};
-
-export const postReactions = async (
-  request: Request,
-  env: Env,
-  roomId: string,
-): Promise<Response> => {
-  const session = await authenticate(request, env, roomId);
-  if (session instanceof Response) return session;
-  const foreign = rejectForeignOrigin(request);
-  if (foreign) return foreign;
-  const parsed = await parseJsonBody(request, createReactionRequestSchema);
-  if (!parsed.ok) return parsed.response;
-
-  const ipKey = await clientIpKey(request, env.SESSION_SECRET);
-  const posted = await roomStub(env, roomId).postReactions(
-    session.user,
-    parsed.value.counts,
-    ipKey,
-  );
-  if (posted.ok) return new Response(null, { status: 204 });
   return limitedResponse(posted.reason);
 };
 

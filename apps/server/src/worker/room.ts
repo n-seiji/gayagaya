@@ -51,8 +51,7 @@ export type PostCommentResult =
   | NotFound
   | RateLimited
   | IpRateLimited;
-export type PostReactionsResult = Readonly<{ ok: true }> | NotFound | RateLimited | IpRateLimited;
-/** 参加者の WebSocket から届いたリアクションを通したか。断った理由は返信せず、数えるのと試験にだけ使う。 */
+/** リアクションを通したか。断った理由は参加者へ返信しない (数えるのとテストにだけ使う)。 */
 export type RelayReactionsResult = "ok" | "rate_limited" | "ip_rate_limited";
 export type AdmitJoinResult =
   | Readonly<{ ok: true; expiresAt: number; access: RoomAccess }>
@@ -202,19 +201,8 @@ export class Room extends DurableObject<Env> {
     return { ok: true, comment };
   }
 
-  /** リアクションは保存せず、接続中のホストへ転送するだけ。 */
-  async postReactions(
-    user: SessionUser,
-    counts: ReactionCounts,
-    ipKey: string | null,
-  ): Promise<PostReactionsResult> {
-    if (!this.activeConfig()) return { ok: false, reason: "not_found" };
-    const relayed = this.relayReactions(user.id, ipKey, counts);
-    return relayed === "ok" ? { ok: true } : { ok: false, reason: relayed };
-  }
-
   /**
-   * 上限を見て、通ったリアクションをホストの接続だけへ流す。参加者の WebSocket とここで共有する。
+   * 上限を見て、通ったリアクションをホストの接続だけへ流す。保存はしない。
    * コメントと同じく、両方を見てから、両方通ったときだけ記録する。
    */
   relayReactions(

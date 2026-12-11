@@ -8,7 +8,6 @@ import {
   openForRoom,
   postComment,
   postJson,
-  postReaction,
   postedComment,
   sealForRoom,
   snapshotComments,
@@ -135,56 +134,6 @@ describe("POST /api/rooms/<roomId>/comments", () => {
     const comment = await postedComment(await joinRoom(room.roomId, "はなこ"));
     await host.waitForCount(2);
     expect(host.events[1]).toEqual({ type: "comment", comment });
-    host.ws.close();
-  });
-});
-
-describe("POST /api/rooms/<roomId>/reactions", () => {
-  it("接続中のホストに reaction が届き、投稿者の情報は載らない", async () => {
-    const room = await createRoom();
-    const host = await connectHostWs(room);
-    await host.waitForCount(1);
-    const res = await postReaction(await joinRoom(room.roomId), { clap: 2, heart: 1 });
-    expect(res.status).toBe(204);
-    await host.waitForCount(2);
-    expect(host.events[1]).toEqual({ type: "reaction", counts: { clap: 2, heart: 1 } });
-    host.ws.close();
-  });
-
-  it("セッションが無ければ 401、Origin が違えば 403", async () => {
-    const room = await createRoom();
-    const anonymous = await postJson(`/api/rooms/${room.roomId}/reactions`, {
-      counts: { clap: 1 },
-    });
-    expect(anonymous.status).toBe(401);
-    const session = await joinRoom(room.roomId);
-    const foreign = await postJson(
-      `/api/rooms/${room.roomId}/reactions`,
-      { counts: { clap: 1 } },
-      { Cookie: session.cookie, Origin: "http://evil.example.com" },
-    );
-    expect(foreign.status).toBe(403);
-  });
-
-  it("一覧にない種類、空、合計 11 回は 400", async () => {
-    const session = await joinRoom((await createRoom()).roomId);
-    expect((await postReaction(session, { nope: 1 })).status).toBe(400);
-    expect((await postReaction(session, {})).status).toBe(400);
-    expect((await postReaction(session, { clap: 11 })).status).toBe(400);
-  });
-
-  it("同じユーザーの 1 秒以内の 2 リクエスト目は 429", async () => {
-    const session = await joinRoom((await createRoom()).roomId);
-    expect((await postReaction(session, { clap: 1 })).status).toBe(204);
-    expect((await postReaction(session, { clap: 1 })).status).toBe(429);
-  });
-
-  it("リアクションは預かりキューに入らない", async () => {
-    const room = await createRoom();
-    expect((await postReaction(await joinRoom(room.roomId), { clap: 1 })).status).toBe(204);
-    const host = await connectHostWs(room);
-    await host.waitForCount(1);
-    expect(host.events[0]).toEqual({ type: "snapshot", comments: [] });
     host.ws.close();
   });
 });

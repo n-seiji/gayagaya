@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as v from "valibot";
-import { REACTIONS, createReactionRequestSchema, isReactionId } from "./index";
+import { REACTIONS, participantMessageSchema, isReactionId } from "./index";
 
 describe("リアクションの種類", () => {
   it("rocket は 🚀 (打ち上げ) として一覧と判定に含まれる", () => {
@@ -8,15 +8,20 @@ describe("リアクションの種類", () => {
     expect(isReactionId("rocket")).toBe(true);
   });
 
-  it("rocket の回数はリアクションのリクエストとして受け付けられる", () => {
-    const result = v.safeParse(createReactionRequestSchema, { counts: { rocket: 2 } });
+  it("rocket の回数は参加者のメッセージとして受け付けられる", () => {
+    const result = v.safeParse(participantMessageSchema, {
+      type: "reactions",
+      counts: { rocket: 2 },
+    });
     expect(result.success).toBe(true);
     if (result.success) expect(result.output.counts).toEqual({ rocket: 2 });
   });
 
-  it("一覧のどのリアクションも、回数をリクエストとして送れる", () => {
+  it("一覧のどのリアクションも、回数をメッセージとして送れる", () => {
     for (const { id } of REACTIONS) {
-      expect(v.safeParse(createReactionRequestSchema, { counts: { [id]: 1 } }).success).toBe(true);
+      expect(
+        v.safeParse(participantMessageSchema, { type: "reactions", counts: { [id]: 1 } }).success,
+      ).toBe(true);
     }
   });
 

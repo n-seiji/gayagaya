@@ -2,7 +2,6 @@ import { env, runInDurableObject } from "cloudflare:test";
 import {
   COMMENTS_PER_IP_PER_10S,
   JOINS_PER_IP_PER_MINUTE,
-  REACTION_REQUESTS_PER_IP_PER_10S,
   type SealedBody,
 } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
@@ -18,7 +17,6 @@ import {
   joinRoom,
   postComment,
   postJson,
-  postReaction,
   randomIp,
   sealForRoom,
 } from "./test-helpers";
@@ -54,16 +52,6 @@ const postManyComments = (roomId: string, key: string | null, count: number): Pr
     let accepted = 0;
     for (let i = 0; i < count; i += 1) {
       const result = await room.postComment({ id: `user-${i}`, name: "a" }, commentInput(), key);
-      if (result.ok) accepted += 1;
-    }
-    return accepted;
-  });
-
-const postManyReactions = (roomId: string, key: string | null, count: number): Promise<number> =>
-  inRoom(roomId, async (room) => {
-    let accepted = 0;
-    for (let i = 0; i < count; i += 1) {
-      const result = await room.postReactions({ id: `user-${i}`, name: "a" }, { clap: 1 }, key);
       if (result.ok) accepted += 1;
     }
     return accepted;
@@ -121,28 +109,6 @@ describe("コメントの IP ごとの上限", () => {
   });
 });
 
-describe("リアクションの IP ごとの上限", () => {
-  it("同じ IP のリクエストは上限まで通り、超えた分は IP 用の 429。別の IP には影響しない", async () => {
-    const room = await createRoom();
-    const shared = randomIp();
-    expect(
-      await postManyReactions(
-        room.roomId,
-        await keyFor(shared),
-        REACTION_REQUESTS_PER_IP_PER_10S + 1,
-      ),
-    ).toBe(REACTION_REQUESTS_PER_IP_PER_10S);
-
-    const rejected = await postReaction(
-      { ...(await joinRoom(room.roomId)), ip: shared },
-      { clap: 1 },
-    );
-    expect(rejected.status).toBe(429);
-    expect(await errorOf(rejected)).toBe(IP_LIMITED_MESSAGE);
-    expect((await postReaction(await joinRoom(room.roomId), { clap: 1 })).status).toBe(204);
-  });
-});
-
 describe("参加の IP ごとの上限", () => {
   it("同じ IP の参加は上限まで通り、残りは 429。別のルームと別の IP には影響しない", async () => {
     const [room, other] = [await createRoom(), await createRoom()];
@@ -160,16 +126,13 @@ describe("参加の IP ごとの上限", () => {
 });
 
 describe("ローカルのホスト名 (localhost)", () => {
-  it("参加・コメント・リアクションの IP の上限は掛からない", async () => {
+  it("参加・コメントの IP の上限は掛からない (リアクションは participant.test.ts)", async () => {
     const room = await createRoom();
     expect(await joinMany(room.roomId, null, JOINS_PER_IP_PER_MINUTE + 5)).toBe(
       JOINS_PER_IP_PER_MINUTE + 5,
     );
     expect(await postManyComments(room.roomId, null, COMMENTS_PER_IP_PER_10S + 5)).toBe(
       COMMENTS_PER_IP_PER_10S + 5,
-    );
-    expect(await postManyReactions(room.roomId, null, REACTION_REQUESTS_PER_IP_PER_10S + 5)).toBe(
-      REACTION_REQUESTS_PER_IP_PER_10S + 5,
     );
   });
 
@@ -211,18 +174,5 @@ describe("IP の上限で断られた分は、ユーザーの間隔を使わな�
       expect(rejected.status).toBe(429);
       expect(await errorOf(rejected)).toBe(IP_LIMITED_MESSAGE);
     }
-  });
-
-  it("リアクション: 同じ", async () => {
-    const room = await createRoom();
-    const key = await keyFor(randomIp());
-    await postManyReactions(room.roomId, key, REACTION_REQUESTS_PER_IP_PER_10S);
-    const reasons = await inRoom(room.roomId, async (instance) => {
-      const user = { id: "victim", name: "a" };
-      const first = await instance.postReactions(user, { clap: 1 }, key);
-      const second = await instance.postReactions(user, { clap: 1 }, key);
-      return [first, second].map((r) => (r.ok ? "ok" : r.reason));
-    });
-    expect(reasons).toEqual(["ip_rate_limited", "ip_rate_limited"]);
   });
 });

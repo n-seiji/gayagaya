@@ -13,7 +13,6 @@ import {
   joinRoom,
   leaveRoom,
   postComment,
-  postReactions,
 } from "./roomRoutes";
 
 export { Limiter, Room };
@@ -31,7 +30,6 @@ const ROOM_ROUTES: Readonly<Record<string, RoomHandler>> = {
   "POST /leave": leaveRoom,
   "GET /participant/ws": connectParticipantSocket,
   "POST /comments": postComment,
-  "POST /reactions": postReactions,
   "GET /auth/google": startGoogleSignIn,
   "POST /host/ws-ticket": issueHostTicket,
   "GET /host/ws": connectHostSocket,

@@ -202,7 +202,6 @@ describe("存在しないルーム", () => {
     ["GET", `${base}/me`],
     ["POST", `${base}/leave`],
     ["POST", `${base}/comments`],
-    ["POST", `${base}/reactions`],
     ["POST", `${base}/host/ws-ticket`],
     ["GET", `${base}/host/ws?ticket=x`],
     ["GET", `${base}/participant/ws`],
@@ -238,6 +237,16 @@ describe("存在しないルーム", () => {
 });
 
 describe("廃止した経路", () => {
+  it("リアクションの HTTP の経路は無い (WebSocket だけ)", async () => {
+    const session = await joinRoom((await createRoom()).roomId);
+    const res = await postJson(
+      `/api/rooms/${session.roomId}/reactions`,
+      { counts: { clap: 1 } },
+      { Cookie: session.cookie },
+    );
+    expect(res.status).toBe(404);
+  });
+
   it.each([
     ["GET", "/api/me"],
     ["POST", "/api/comments"],

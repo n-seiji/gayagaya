@@ -13,7 +13,6 @@ import {
   type SuperchatAmount,
 } from "@gayagaya/shared";
 import * as v from "valibot";
-import type { ReactionCounts } from "./reactionBatch";
 import { GENERIC_ERROR } from "./texts";
 
 export type ApiResult<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; error: string }>;
@@ -158,17 +157,5 @@ export const postComment = async (
     return { ok: true, data: undefined };
   } catch (error) {
     return failure(error);
-  }
-};
-
-/** 1 秒ぶんのリアクションをまとめて送る。裏で送るため、失敗しても画面には出さない。 */
-export const postReactions = async (roomId: string, counts: ReactionCounts): Promise<void> => {
-  try {
-    const response = await postJson(roomUrl(roomId, "/reactions"), { counts });
-    if (!response.ok) {
-      console.error(`リアクションの送信に失敗しました: HTTP ${response.status}`);
-    }
-  } catch (error) {
-    console.error(error);
   }
 };
