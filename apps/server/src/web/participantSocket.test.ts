@@ -46,13 +46,16 @@ describe("decideAfterClose", () => {
   it.each([
     ["ルームの期限切れ (1001)", 1001],
     ["サーバーが断った (1008)", 1008],
-    ["別の接続に置き換えられた", PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE],
   ])("%s は再接続しない", (_label, code) => {
     expect(closed({ code })).toEqual({ action: "stop" });
   });
 
-  it("失敗が続いたら諦める。ただし十分長くつながっていたなら、数え直す", () => {
-    expect(closed({ failedAttempts: 10 })).toEqual({ action: "give-up" });
+  it("別のタブに接続を取られたら、すぐには取り返さず止まる (画面に戻ったときに再開する)", () => {
+    expect(closed({ code: PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE })).toEqual({ action: "pause" });
+  });
+
+  it("失敗が続いたら止まる。ただし十分長くつながっていたなら、数え直す", () => {
+    expect(closed({ failedAttempts: 10 })).toEqual({ action: "pause" });
     expect(closed({ failedAttempts: 10, openMs: 60_000 })).toEqual({
       action: "retry",
       delayMs: 1000,

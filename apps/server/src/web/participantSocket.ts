@@ -4,7 +4,7 @@ import type { ReactionCounts } from "./reactionBatch";
 /** 再接続の待ち時間の最初と上限 (ミリ秒)。接続のたびに Worker と Durable Object のリクエストを 1 つずつ使うので、叩き続けない。 */
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_CAP_MS = 30_000;
-/** 開かないまま (または開いてすぐ) 閉じる接続をこの回数続けたら、自動の再接続をやめる。画面に戻る・回線が戻ると再開する。 */
+/** 開かないまま (または開いてすぐ) 閉じる接続をこの回数続けたら、自動の再接続を止める。画面に戻る・回線が戻ると再開する。 */
 const MAX_FAILED_ATTEMPTS = 10;
 /** この時間つながっていたら、安定していたとして失敗の数を 0 に戻す。 */
 const STABLE_OPEN_MS = 10_000;
@@ -12,16 +12,15 @@ const STABLE_OPEN_MS = 10_000;
 const WS_CLOSE_GOING_AWAY = 1001;
 const WS_CLOSE_POLICY_VIOLATION = 1008;
 const WS_CLOSE_NORMAL = 1000;
-/** 再接続しても同じ結果になる閉じ方 (ルームの期限切れ、サーバーが断った、別の接続に置き換えられた)。 */
+/** 再接続しても同じ結果になる閉じ方 (ルームの期限切れ、サーバーが断った)。 */
 const FINAL_CLOSE_CODES: ReadonlySet<number> = new Set([
   WS_CLOSE_GOING_AWAY,
   WS_CLOSE_POLICY_VIOLATION,
-  PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE,
 ]);
 
 export type CloseDecision =
   | Readonly<{ action: "stop" }>
-  | Readonly<{ action: "give-up" }>
+  | Readonly<{ action: "pause" }>
   | Readonly<{ action: "retry"; delayMs: number; failedAttempts: number }>;
 
 /** 参加者の WebSocket の URL。ページと同じオリジンで、https なら wss。 */
@@ -45,8 +44,10 @@ export const decideAfterClose = (
   input: Readonly<{ code: number; failedAttempts: number; openMs: number; random: number }>,
 ): CloseDecision => {
   if (FINAL_CLOSE_CODES.has(input.code)) return { action: "stop" };
+  // 同じ人の別のタブに接続を取られた。すぐ取り返すと 2 つのタブが奪い合うので、画面に戻ったときに取り返す。
+  if (input.code === PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE) return { action: "pause" };
   const failedAttempts = input.openMs >= STABLE_OPEN_MS ? 0 : input.failedAttempts;
-  if (failedAttempts >= MAX_FAILED_ATTEMPTS) return { action: "give-up" };
+  if (failedAttempts >= MAX_FAILED_ATTEMPTS) return { action: "pause" };
   return {
     action: "retry",
     delayMs: reconnectDelayMs(failedAttempts, input.random),
@@ -73,7 +74,7 @@ export const createParticipantSocket = (roomId: string): ParticipantSocket => {
   let failedAttempts = 0;
   let openedAt: number | undefined;
   let closedForGood = false;
-  let gaveUp = false;
+  let paused = false;
 
   const connect = (): void => {
     const ws = new WebSocket(participantSocketUrl(roomId, window.location));
@@ -96,9 +97,9 @@ export const createParticipantSocket = (roomId: string): ParticipantSocket => {
     if (decision.action === "stop") {
       console.warn(`リアクションの接続を閉じました (code ${code})`);
       closedForGood = true;
-    } else if (decision.action === "give-up") {
-      console.warn("リアクションの接続を諦めました。画面に戻ると再開します");
-      gaveUp = true;
+    } else if (decision.action === "pause") {
+      console.warn(`リアクションの接続を止めました (code ${code})。画面に戻ると再開します`);
+      paused = true;
     } else {
       failedAttempts = decision.failedAttempts;
       retryTimer = window.setTimeout(connect, decision.delayMs);
@@ -106,8 +107,8 @@ export const createParticipantSocket = (roomId: string): ParticipantSocket => {
   };
 
   const resume = (): void => {
-    if (!gaveUp || closedForGood || document.visibilityState === "hidden") return;
-    gaveUp = false;
+    if (!paused || closedForGood || document.visibilityState === "hidden") return;
+    paused = false;
     failedAttempts = 0;
     connect();
   };
