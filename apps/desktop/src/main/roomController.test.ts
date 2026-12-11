@@ -271,6 +271,17 @@ describe("RoomController", () => {
       expect(overlay.filter((e) => e.type === "quiz").at(-1)).toEqual({ type: "quiz", view: null });
     });
 
+    it("出題の直後にホストの接続が 1008 で閉じられたら、出題を取り消して、サーバーが未対応だと操作窓に出す", async () => {
+      const { controller, socket } = await start();
+      controller.startQuiz(quizInput);
+      socket.emit("close", { code: 1008 });
+      expect(overlay.filter((e) => e.type === "quiz").at(-1)).toEqual({ type: "quiz", view: null });
+      expect(control.filter((e) => e.type === "quiz-notice").at(-1)).toEqual({
+        type: "quiz-notice",
+        message: "This server doesn't support quizzes yet. Update the server.",
+      });
+    });
+
     it("操作窓や overlay が読み込み直したら、今のクイズの状態と画面を送り直す", async () => {
       const { controller } = await start();
       controller.startQuiz(quizInput);

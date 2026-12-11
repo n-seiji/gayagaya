@@ -375,3 +375,29 @@ describe("結果を参加者へ送れなかったとき", () => {
     });
   });
 });
+
+describe("サーバーがクイズに対応していないとき", () => {
+  it("出題中なら、出題を取り消して画面から消し、成績も結果の送信も残さず、操作窓にお知らせを出す", () => {
+    quiz.start(START);
+    quiz.handleAnswer(answer("a", "B"));
+    quiz.serverRejectedQuiz();
+
+    expect(lastView()).toBeNull();
+    expect(lastState()).toEqual({ kind: "idle" });
+    expect(lastNotice()).toBe("This server doesn't support quizzes yet. Update the server.");
+    vi.advanceTimersByTime(QUIZ_DURATION_MS + QUIZ_CLOSE_GRACE_MS + QUIZ_REVEAL_MS);
+    expect(closeMessage()).toBeUndefined();
+
+    quiz.showFinalResults();
+    const view = lastView();
+    expect(view?.phase === "ranking" && view.entries).toEqual([]);
+  });
+
+  it("出題中でなければ、何も変えない", () => {
+    quiz.start(START);
+    quiz.closeNow();
+    const before = [control.length, overlay.length];
+    quiz.serverRejectedQuiz();
+    expect([control.length, overlay.length]).toEqual(before);
+  });
+});

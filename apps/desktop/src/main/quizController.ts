@@ -45,6 +45,7 @@ const NOT_CONNECTED_MESSAGE = "Connect to the room before you start a quiz.";
 const SEND_FAILED_MESSAGE = "Couldn't reach the server. Try again in a moment.";
 const ALREADY_OPEN_MESSAGE = "A quiz is already running.";
 const RESULTS_NOT_SENT_MESSAGE = "Couldn't send the results to phones. The connection was down.";
+const SERVER_UNSUPPORTED_MESSAGE = "This server doesn't support quizzes yet. Update the server.";
 
 export type QuizControllerDeps = Readonly<{
   /** ホストの WebSocket がつながっているか。出題はつながっているときだけ始められる。 */
@@ -154,6 +155,18 @@ export class QuizController {
   hide(): void {
     if (this.open) return;
     this.clearTimer();
+    this.show({ kind: "idle" }, null);
+  }
+
+  /**
+   * サーバーが出題を受け付けず接続を閉じた (クイズに対応していない古いサーバー)。出題中なら取り消す。
+   * 参加者には何も届いていないので、結果は送らず、成績にも数えない。再接続はこれまでどおり別に進む。
+   */
+  serverRejectedQuiz(): void {
+    if (!this.open) return;
+    this.clearTimer();
+    this.open = undefined;
+    this.setNotice(SERVER_UNSUPPORTED_MESSAGE);
     this.show({ kind: "idle" }, null);
   }
 

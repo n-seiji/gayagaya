@@ -71,6 +71,7 @@ export class RoomController {
       },
       onUnauthorized: () => this.dispatch({ type: "unauthorized" }),
       onGone: () => this.dispatch({ type: "gone" }),
+      onPolicyViolation: () => this.quiz.serverRejectedQuiz(),
     });
   }
 
