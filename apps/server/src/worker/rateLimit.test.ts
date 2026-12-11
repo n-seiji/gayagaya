@@ -10,6 +10,15 @@ describe("IntervalLimiter", () => {
     expect(limiter.tryAcquire("a", 1000)).toBe(true);
   });
 
+  it("間隔より短い送信間隔のずれ (±300ms) は、間隔が送信間隔の半分なら全部通す", () => {
+    const limiter = new IntervalLimiter(500);
+    let at = 0;
+    for (const gap of [0, 700, 1300, 800, 1200]) {
+      at += gap;
+      expect(limiter.tryAcquire("a", at)).toBe(true);
+    }
+  });
+
   it("拒否したリクエストは間隔の起点にならない", () => {
     const limiter = new IntervalLimiter(1000);
     limiter.tryAcquire("a", 0);

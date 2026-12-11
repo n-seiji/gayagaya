@@ -1,10 +1,14 @@
-import { MAX_REACTIONS_PER_REQUEST, REACTIONS, type Reaction } from "@gayagaya/shared";
+import {
+  MAX_REACTIONS_PER_REQUEST,
+  REACTIONS,
+  REACTION_SEND_INTERVAL_MS,
+  type Reaction,
+} from "@gayagaya/shared";
 import { element, prefersReducedMotion } from "./dom";
 import type { ParticipantSocket } from "./participantSocket";
 import { createReactionBatch } from "./reactionBatch";
 import { REACTION_FULL_HINT } from "./texts";
 
-const FLUSH_INTERVAL_MS = 1000;
 const VIBRATE_MS = 10;
 const FULL_HINT_MS = 900;
 
@@ -105,7 +109,7 @@ export const createReactionBar = (socket: ParticipantSocket): ReactionBar => {
     if (!socket.isOpen()) return;
     const counts = batch.drain();
     if (counts) socket.sendReactions(counts);
-  }, FLUSH_INTERVAL_MS);
+  }, REACTION_SEND_INTERVAL_MS);
 
   return {
     element: bar,

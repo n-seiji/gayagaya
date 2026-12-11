@@ -10,7 +10,7 @@ import {
   MAX_QUEUED_COMMENTS,
   PARTICIPANT_CONNECTS_PER_IP_PER_MINUTE,
   PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE,
-  REACTION_POST_INTERVAL_MS,
+  REACTION_MIN_ACCEPT_INTERVAL_MS,
   REACTION_REQUESTS_PER_IP_PER_10S,
   ROOM_NOT_FOUND_MESSAGE,
   SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE,
@@ -87,7 +87,7 @@ const WS_CLOSE_POLICY_VIOLATION = 1008;
 export class Room extends DurableObject<Env> {
   private readonly queue: CommentQueue;
   private readonly commentLimiter = new IntervalLimiter(COMMENT_POST_INTERVAL_MS);
-  private readonly reactionLimiter = new IntervalLimiter(REACTION_POST_INTERVAL_MS);
+  private readonly reactionLimiter = new IntervalLimiter(REACTION_MIN_ACCEPT_INTERVAL_MS);
   private readonly commentIpLimiter = new SlidingWindowLimiter(
     COMMENTS_PER_IP_PER_10S,
     IP_POST_WINDOW_MS,

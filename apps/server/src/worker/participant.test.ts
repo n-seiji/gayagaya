@@ -124,7 +124,7 @@ describe("参加者からのリアクション", () => {
     guest.ws.close();
   });
 
-  it("同じユーザーの 1 秒以内の 2 通目は、黙って捨てられ、接続は開いたまま", async () => {
+  it("同じユーザーの続けて届いた 2 通目は、黙って捨てられ、接続は開いたまま", async () => {
     const room = await createRoom();
     const host = await connectHostWs(room);
     await host.waitForCount(1);
@@ -143,6 +143,57 @@ describe("参加者からのリアクション", () => {
     expect(guest.closeCode()).toBeUndefined();
     host.ws.close();
     guest.ws.close();
+  });
+
+  it("ページが 1 秒ごとに送るとき、±300 ミリ秒のずれがあっても全部ホストに届く", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const room = await createRoom();
+      const host = await connectHostWs(room);
+      await host.waitForCount(1);
+      const guest = await connectParticipantWs(await joinRoom(room.roomId));
+
+      guest.ws.send(reactions({ clap: 1 }));
+      await host.waitForCount(2);
+      let delivered = 2;
+      for (const gapMs of [700, 1300, 800, 1200]) {
+        vi.setSystemTime(Date.now() + gapMs);
+        guest.ws.send(reactions({ clap: 1 }));
+        delivered += 1;
+        await host.waitForCount(delivered);
+      }
+      expect(host.events).toHaveLength(6);
+      expect(guest.closeCode()).toBeUndefined();
+      host.ws.close();
+      guest.ws.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("100 ミリ秒しか空いていない 2 通目は捨てられ、最初の 1 通だけが届く", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const room = await createRoom();
+      const host = await connectHostWs(room);
+      await host.waitForCount(1);
+      const guest = await connectParticipantWs(await joinRoom(room.roomId));
+
+      guest.ws.send(reactions({ clap: 1 }));
+      await host.waitForCount(2);
+      vi.setSystemTime(Date.now() + 100);
+      guest.ws.send(reactions({ heart: 1 }));
+      await settle();
+
+      expect(host.events).toEqual([
+        { type: "snapshot", comments: [] },
+        { type: "reaction", counts: { clap: 1 } },
+      ]);
+      host.ws.close();
+      guest.ws.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("1 人の間隔の制限は、別のユーザーを止めない", async () => {

@@ -6,8 +6,15 @@ export const MAX_COMMENT_BODY_CHARS = 140;
 export const MAX_REQUEST_BODY_BYTES = 4096;
 /** 同じユーザーが投稿できる間隔 (ミリ秒)。 */
 export const COMMENT_POST_INTERVAL_MS = 1000;
-/** 同じユーザーがリアクションを送れる間隔 (ミリ秒)。 */
-export const REACTION_POST_INTERVAL_MS = 1000;
+/** 投稿ページが、押されたリアクションをまとめて送る間隔 (ミリ秒)。 */
+export const REACTION_SEND_INTERVAL_MS = 1000;
+/**
+ * サーバーが同じユーザーのリアクションを受け付ける最小の間隔 (ミリ秒)。
+ * 送信の間隔 (`REACTION_SEND_INTERVAL_MS`) より十分に短くしてある。同じ 1 秒にすると、タイマーや回線のゆらぎで
+ * 1 秒より早く着いたメッセージが捨てられる。まとめた分は取り出し済みで再送もしないので、その分のリアクションは失われる。
+ * 半分にすれば、±500 ミリ秒のゆらぎまで通る。1 人が 1 秒に受け付けられるのは多くて 2 通。
+ */
+export const REACTION_MIN_ACCEPT_INTERVAL_MS = 500;
 /** 1 リクエストで送れるリアクションの合計回数。 */
 export const MAX_REACTIONS_PER_REQUEST = 10;
 /** ニックネームの最大文字数 (コードポイント単位)。 */
