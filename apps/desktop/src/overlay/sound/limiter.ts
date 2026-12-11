@@ -9,7 +9,15 @@ import { soundDurationMs, type SoundName } from "./sounds";
 // 音を鳴らし続けさせられないよう、種類ごとの最小の間隔と、同時に鳴る数の上限を決める。
 // 間引かれた分は溜めず、そのまま捨てる (遅れて鳴ると、画面の出来事と合わなくなる)。
 
-type RateGroup = "tip" | "barrage" | "fever" | "milestone" | "quiz" | "tick";
+type RateGroup =
+  | "tip"
+  | "barrage"
+  | "fever"
+  | "milestone"
+  | "quizOpen"
+  | "quizReveal"
+  | "quizRanking"
+  | "tick";
 
 const RATE_GROUP: Readonly<Record<SoundName, RateGroup>> = {
   highTip: "tip",
@@ -17,9 +25,9 @@ const RATE_GROUP: Readonly<Record<SoundName, RateGroup>> = {
   barrage: "barrage",
   fever: "fever",
   milestone: "milestone",
-  quizOpen: "quiz",
-  quizReveal: "quiz",
-  quizRanking: "quiz",
+  quizOpen: "quizOpen",
+  quizReveal: "quizReveal",
+  quizRanking: "quizRanking",
   quizTick: "tick",
   quizTickFinal: "tick",
 };
@@ -33,7 +41,11 @@ export const MIN_GAP_MS: Readonly<Record<RateGroup, number>> = {
   // FEVER は勢いが落ちてから入り直すので、得点を数える窓 (10 秒) ぶん空ける。
   fever: HEAT_WINDOW_MS,
   milestone: SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS,
-  quiz: 3000,
+  // クイズの 3 つはホストの操作だけで起き、1 回の操作で状態の変化は 1 回。違う音は続けて鳴らす
+  // (1 つの枠にすると、出題の 1.5 秒後に閉じたとき、発表の音が捨てられる)。同じ音の間隔は、状態が二重に届いたときの保険。
+  quizOpen: 3000,
+  quizReveal: 3000,
+  quizRanking: 3000,
   // 秒読みは 1 秒おき。重複して呼ばれても 1 秒に 1 つを超えない。
   tick: 500,
 };

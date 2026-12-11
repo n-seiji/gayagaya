@@ -43,6 +43,27 @@ describe("decideSound の間隔", () => {
     ).toEqual([0, 10, 20]);
   });
 
+  it("クイズの出題・発表・順位は、続けて起きても互いに捨てない", () => {
+    expect(
+      run([
+        [0, "quizOpen"],
+        [500, "quizReveal"],
+        [1000, "quizRanking"],
+      ]),
+    ).toEqual([0, 500, 1000]);
+  });
+
+  it("同じクイズの音は、状態が二重に届いても 1 回だけ鳴る", () => {
+    for (const name of ["quizOpen", "quizReveal", "quizRanking"] as const) {
+      expect(
+        run([
+          [0, name],
+          [300, name],
+        ]),
+      ).toEqual([0]);
+    }
+  });
+
   it("捨てた音は溜めず、間隔は鳴らした時刻から数える", () => {
     const gap = MIN_GAP_MS.milestone;
     expect(
