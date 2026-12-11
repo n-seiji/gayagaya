@@ -16,7 +16,7 @@ export type QuizApi = Readonly<{
 
 export type QuizPanel = Readonly<{
   element: HTMLElement;
-  update: (room: RoomState | null, quiz: QuizState) => void;
+  update: (room: RoomState | null, quiz: QuizState, notice: string | null) => void;
 }>;
 
 const textInput = (placeholder: string, maxChars: number, label: string): HTMLInputElement => {
@@ -59,12 +59,16 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   });
 
   const error = el("p", "quiz-error");
+  // 出題の入力の結果 (error) とは別に持つ。入力し直しで消えず、次の出題まで残る知らせ。
+  const notice = el("p", "quiz-error");
+  notice.setAttribute("role", "status");
   const hint = el("p", "note");
   const progress = el("p", "quiz-progress");
   let starting = false;
-  let current: { room: RoomState | null; quiz: QuizState } = {
+  let current: { room: RoomState | null; quiz: QuizState; notice: string | null } = {
     room: null,
     quiz: { kind: "idle" },
+    notice: null,
   };
 
   const start = button(
@@ -119,6 +123,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     start,
     progress,
     error,
+    notice,
     hint,
     actions,
   );
@@ -142,6 +147,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     closeNow.disabled = !controls.canClose;
     showFinal.disabled = !controls.canShowFinal;
     hide.disabled = !controls.canHide;
+    notice.textContent = current.notice ?? "";
     hint.textContent = controls.hint ?? "";
     hint.hidden = controls.hint === null;
     renderProgress();
@@ -156,8 +162,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   render();
   return {
     element: panel,
-    update: (room, quiz) => {
-      current = { room, quiz };
+    update: (room, quiz, quizNotice) => {
+      current = { room, quiz, notice: quizNotice };
       render();
     },
   };

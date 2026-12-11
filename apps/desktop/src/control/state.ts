@@ -10,12 +10,15 @@ export type ControlState = Readonly<{
   room: RoomState | null;
   comments: readonly Comment[];
   quiz: QuizState;
+  /** クイズの知らせ。次の出題を始めるまで残る。 */
+  quizNotice: string | null;
 }>;
 
 export const initialControlState: ControlState = {
   room: null,
   comments: [],
   quiz: { kind: "idle" },
+  quizNotice: null,
 };
 
 const byNewest = (a: Comment, b: Comment): number => b.seq - a.seq;
@@ -29,6 +32,8 @@ export const applyControlEvent = (state: ControlState, event: ControlEvent): Con
       return { ...state, comments: [...event.comments].sort(byNewest) };
     case "quiz":
       return { ...state, quiz: event.state };
+    case "quiz-notice":
+      return { ...state, quizNotice: event.message };
     case "comment": {
       const rest = state.comments.filter((c) => c.id !== event.comment.id);
       return { ...state, comments: [...rest, event.comment].sort(byNewest) };

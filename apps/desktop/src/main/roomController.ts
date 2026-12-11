@@ -79,7 +79,7 @@ export class RoomController {
     return [
       { type: "state", state: this.state },
       { type: "history", comments: this.log?.comments() ?? [] },
-      this.quiz.controlEvent(),
+      ...this.quiz.controlEvents(),
     ];
   }
 

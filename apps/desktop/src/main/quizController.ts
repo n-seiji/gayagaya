@@ -44,6 +44,7 @@ const MAX_WINNER_NAMES = 10;
 const NOT_CONNECTED_MESSAGE = "Connect to the room before you start a quiz.";
 const SEND_FAILED_MESSAGE = "Couldn't reach the server. Try again in a moment.";
 const ALREADY_OPEN_MESSAGE = "A quiz is already running.";
+const RESULTS_NOT_SENT_MESSAGE = "Couldn't send the results to phones. The connection was down.";
 
 export type QuizControllerDeps = Readonly<{
   /** ホストの WebSocket がつながっているか。出題はつながっているときだけ始められる。 */
@@ -74,12 +75,16 @@ export class QuizController {
   private view: QuizView | null = null;
   private open: OpenQuiz | undefined;
   private board: Scoreboard = emptyScoreboard;
+  private notice: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly deps: QuizControllerDeps) {}
 
-  controlEvent(): ControlEvent {
-    return { type: "quiz", state: this.state };
+  controlEvents(): readonly ControlEvent[] {
+    return [
+      { type: "quiz", state: this.state },
+      { type: "quiz-notice", message: this.notice },
+    ];
   }
 
   /** オーバーレイが読み込み直したときに、今の画面を出し直すためのイベント。出すものが無ければ null。 */
@@ -99,6 +104,7 @@ export class QuizController {
     if (!sent) return { ok: false, message: SEND_FAILED_MESSAGE };
 
     this.clearTimer();
+    this.setNotice(null);
     const closesAt = this.deps.now() + QUIZ_DURATION_MS;
     this.open = { id, input: parsed.input, closesAt, answers: new Map() };
     this.timer = setTimeout(() => this.close(), QUIZ_DURATION_MS + QUIZ_CLOSE_GRACE_MS);
@@ -156,6 +162,7 @@ export class QuizController {
     this.clearTimer();
     this.open = undefined;
     this.board = emptyScoreboard;
+    this.setNotice(null);
     this.show({ kind: "idle" }, null);
   }
 
@@ -174,7 +181,11 @@ export class QuizController {
       results: [...outcome.results],
     });
     // 送れなくても、会場の画面の発表は進める。参加者の端末は、結果が届かないまま一定時間で待ちをやめる。
-    if (!sent) console.error("クイズの結果をサーバーへ送れませんでした");
+    // 送り直さない: 接続が戻ったときには、参加者の待ちはもう終わっている。ホストには知らせだけ出す。
+    if (!sent) {
+      console.error("クイズの結果をサーバーへ送れませんでした");
+      this.setNotice(RESULTS_NOT_SENT_MESSAGE);
+    }
 
     this.timer = setTimeout(() => this.showRanking("top"), QUIZ_REVEAL_MS);
     this.show(
@@ -216,6 +227,12 @@ export class QuizController {
   private setState(state: QuizState): void {
     this.state = state;
     this.deps.emitControl({ type: "quiz", state });
+  }
+
+  private setNotice(message: string | null): void {
+    if (this.notice === message) return;
+    this.notice = message;
+    this.deps.emitControl({ type: "quiz-notice", message });
   }
 
   private clearTimer(): void {

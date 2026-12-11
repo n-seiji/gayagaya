@@ -323,3 +323,55 @@ describe("最終結果と表示を消す操作", () => {
     expect(view?.phase === "ranking" && view.entries).toEqual([]);
   });
 });
+
+const lastNotice = () => {
+  const last = control.filter((event) => event.type === "quiz-notice").at(-1);
+  if (!last || last.type !== "quiz-notice") throw new Error("操作窓にお知らせのイベントが無い");
+  return last.message;
+};
+
+describe("結果を参加者へ送れなかったとき", () => {
+  it("締め切りのときにサーバーへ送れなければ、操作窓にお知らせを出しつつ、画面の発表は進める", () => {
+    playRound(START, [answer("a", "B")]);
+    sendOk = false;
+    quiz.closeNow();
+    expect(lastNotice()).toBe("Couldn't send the results to phones. The connection was down.");
+    expect(lastState()).toEqual({ kind: "revealed" });
+  });
+
+  it("送れたときは、お知らせを出さない", () => {
+    playRound(START, [answer("a", "B")]);
+    quiz.closeNow();
+    expect(control.some((event) => event.type === "quiz-notice")).toBe(false);
+  });
+
+  it("お知らせは発表や順位が消えても残り、次の出題を始めると消える", () => {
+    quiz.start(START);
+    sendOk = false;
+    quiz.closeNow();
+    vi.advanceTimersByTime(QUIZ_REVEAL_MS + QUIZ_RANKING_MS);
+    expect(lastNotice()).not.toBeNull();
+
+    sendOk = true;
+    quiz.start(START);
+    expect(lastNotice()).toBeNull();
+  });
+
+  it("ルームを離れたら、お知らせも消える", () => {
+    quiz.start(START);
+    sendOk = false;
+    quiz.closeNow();
+    quiz.reset();
+    expect(lastNotice()).toBeNull();
+  });
+
+  it("お知らせは、操作窓が読み込み直したときの初期イベントにも含まれる", () => {
+    quiz.start(START);
+    sendOk = false;
+    quiz.closeNow();
+    expect(quiz.controlEvents()).toContainEqual({
+      type: "quiz-notice",
+      message: "Couldn't send the results to phones. The connection was down.",
+    });
+  });
+});

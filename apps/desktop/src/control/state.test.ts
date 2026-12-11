@@ -26,6 +26,13 @@ describe("applyControlEvent", () => {
     expect(next.comments).toHaveLength(1);
   });
 
+  it("quiz-notice はお知らせだけを置き換え、null で消す", () => {
+    const shown = applyControlEvent(initialControlState, { type: "quiz-notice", message: "oops" });
+    expect(shown.quizNotice).toBe("oops");
+    expect(shown.quiz).toEqual(initialControlState.quiz);
+    expect(applyControlEvent(shown, { type: "quiz-notice", message: null }).quizNotice).toBeNull();
+  });
+
   it("quiz はクイズの状態だけを置き換える", () => {
     const next = applyControlEvent(
       { ...initialControlState, comments: [comment(1)] },

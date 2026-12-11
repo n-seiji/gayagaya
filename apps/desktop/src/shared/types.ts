@@ -81,6 +81,8 @@ export type ControlEvent = Readonly<
   | { type: "history"; comments: readonly Comment[] }
   | { type: "comment"; comment: Comment }
   | { type: "quiz"; state: QuizState }
+  // 操作窓に出す、クイズの知らせ (結果を送れなかった等)。null で消す。出題の状態とは別に、次の出題まで残る。
+  | { type: "quiz-notice"; message: string | null }
 >;
 
 /** main からオーバーレイ窓へ送るイベント。`comment` は今届いた新しいものだけ。 */

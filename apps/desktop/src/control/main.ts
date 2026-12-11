@@ -105,7 +105,7 @@ const render = (): void => {
       renderRoomPanel(state.room, actions, googleSignIn ? createForm : null),
     );
   }
-  quizPanel.update(state.room, state.quiz);
+  quizPanel.update(state.room, state.quiz, state.quizNotice);
   lists.render(state.comments, userTotals(state.comments));
 };
 
