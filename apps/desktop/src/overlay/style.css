@@ -29,12 +29,15 @@ body {
   -webkit-text-stroke: 0.16em #000;
   paint-order: stroke fill;
   text-shadow: 0 0.06em 0.18em rgba(0, 0, 0, 0.55);
+  /* 流れる文字は半透明にして、後ろの画面を隠さない。 */
+  --comment-opacity: 0.2;
+  opacity: var(--comment-opacity);
   will-change: transform;
   pointer-events: none;
 }
 
 .comment--echo {
-  opacity: 0.7;
+  opacity: calc(var(--comment-opacity) * 0.7);
 }
 
 .comment--kusa {
