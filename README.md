@@ -35,6 +35,7 @@ The server only relays messages. Comments are kept on the host's Mac, and the se
 - **Tip amounts.** A comment can carry an amount (100 to 10,000) shown in color. Amounts are shown with 💰 and are not money; nothing is charged.
 - **Effects.** Short comments are drawn bigger. The same text repeated by several people turns into a wall of 弾幕.
   Busy moments trigger FEVER, with a glowing screen edge. Reactions have their own effects when many pile up.
+- **Sound.** Big moments (large tips, a wall of 弾幕, FEVER, a total-amount milestone, and each step of a quiz) also play a short sound, only on the host's Mac. Turn it off with **Sound** in the control window.
 - **Quiz.** The host can run a four-choice question from the desktop app. The question and choices appear on the host's screen,
   the audience taps A, B, C or D on their phones (20 seconds, one answer each), and the screen shows the correct answer, how many picked each choice,
   who got it right fastest, and a ranking. People who got it right see a "Correct!" on their phone with their rank and streak.
@@ -47,7 +48,7 @@ As the host (macOS app):
 
 1. Press **Create room**. The join link and QR code appear.
 2. Share the link or show the QR code.
-3. Turn **Show overlay** on or off to show or hide the transparent window the comments flow in. Clicks pass through it.
+3. Turn **Show overlay** on or off to show or hide the transparent window the comments flow in. Clicks pass through it. **Sound** turns the sound effects on or off.
 4. Browse **Comments** and **People** (each person's super chat total). **Delete** removes a comment from this Mac.
 5. **Export (JSON)** saves the room's comments. **End room** makes the app let go of the room; the server's copy disappears when the room expires.
 
