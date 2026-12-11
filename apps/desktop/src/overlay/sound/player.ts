@@ -101,13 +101,20 @@ export const createSoundPlayer = (
         }
       },
     };
-    voices.add(voice);
     source.onended = () => {
       voices.delete(voice);
       source.disconnect();
       envelope.disconnect();
     };
-    source.start(start);
+    try {
+      source.start(start);
+    } catch (error) {
+      // 始まらなかった音は終わりも来ないので、登録せず、つないだ分だけ外す。
+      source.disconnect();
+      envelope.disconnect();
+      throw error;
+    }
+    voices.add(voice);
     source.stop(end + 0.02);
   };
 
@@ -140,12 +147,14 @@ export const createSoundPlayer = (
     clearTimeout(stopTimer);
     if (!graph) return;
     const { ctx, master } = graph;
-    master.gain.cancelScheduledValues(ctx.currentTime);
-    if (next) {
-      master.gain.setTargetAtTime(MASTER_LEVEL, ctx.currentTime, FADE_TIME_CONSTANT_S);
-      return;
+    try {
+      master.gain.cancelScheduledValues(ctx.currentTime);
+      master.gain.setTargetAtTime(next ? MASTER_LEVEL : 0, ctx.currentTime, FADE_TIME_CONSTANT_S);
+    } catch (error) {
+      // オーバーレイのイベント処理へ例外を戻さない。止める処理は、音量が下がらなくても続ける。
+      warnOnce(error);
     }
-    master.gain.setTargetAtTime(0, ctx.currentTime, FADE_TIME_CONSTANT_S);
+    if (next) return;
     stopTimer = setTimeout(() => {
       for (const voice of [...voices]) voice.stop();
     }, STOP_AFTER_FADE_MS);

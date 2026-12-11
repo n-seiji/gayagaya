@@ -123,4 +123,31 @@ describe("createSoundPlayer", () => {
     player.play(soundNotes("quizTick"));
     expect(sources).toHaveLength(soundNotes("quizTick").length);
   });
+
+  it("消音の操作で AudioContext が例外を投げても、呼び出し元へ伝えず、警告は 1 回だけ", () => {
+    const { ctx } = fakeAudio({ cancelThrows: true });
+    const warn = vi.fn();
+    const player = createSoundPlayer(() => ctx as unknown as AudioContext, warn);
+    player.play(soundNotes("quizTick"));
+    expect(() => player.setAudible(false)).not.toThrow();
+    expect(() => player.setAudible(true)).not.toThrow();
+    expect(() => player.setAudible(false)).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("start が例外を投げた音は、止める音として登録されない", () => {
+    vi.useFakeTimers();
+    try {
+      const { ctx, sources } = fakeAudio({ startThrows: true });
+      const warn = vi.fn();
+      const player = createSoundPlayer(() => ctx as unknown as AudioContext, warn);
+      expect(() => player.play(soundNotes("highTip"))).not.toThrow();
+      expect(warn).toHaveBeenCalledTimes(1);
+      player.setAudible(false);
+      vi.advanceTimersByTime(200);
+      expect(sources.every((source) => source.stop.mock.calls.length === 0)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
