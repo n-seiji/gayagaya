@@ -75,6 +75,16 @@ export const IP_CONNECT_WINDOW_MS = 60_000;
  * 参加の上限 (300) より高いのは、1 人が参加 1 回でも、切れるたびに何度もつなぐため。
  */
 export const PARTICIPANT_CONNECTS_PER_IP_PER_MINUTE = 400;
+/** 参加者の WebSocket が、ユーザーごとの間隔で断られた回数を数える時間の窓 (ミリ秒)。 */
+export const PARTICIPANT_REJECTION_WINDOW_MS = 10_000;
+/**
+ * この窓の中で、ユーザーごとの間隔で断られた回数がここに届いたら、その接続を閉じる (1008)。
+ * 正しく動くページは 1 秒に 1 通で、受け付けは 1 秒に 2 通までなので、ほぼ断られない。
+ * 20 回は、ゆらぎや再接続の直後のまとめ送りで数回断られても閉じず、1 秒に何百通も送る接続だけを止める値。
+ * IP の予算で断られた分は数えない (同じ Wi-Fi の人が閉じられないように)。
+ * 閉じないと、受信 20 通ごとに Durable Object のリクエスト 1 回を使うので、連投で無料枠 (1 日 10 万) を使い切られる。
+ */
+export const PARTICIPANT_REJECTIONS_BEFORE_CLOSE = 20;
 /** 参加者がサーバーへ送る WebSocket メッセージの最大文字数。リアクション 1 通 (11 種類すべてを含めても 200 文字ほど) より十分に大きく、超えたら閉じる。 */
 export const MAX_PARTICIPANT_MESSAGE_CHARS = 1024;
 /** 同じ人が別の接続を開いたので、古い方を閉じるときの WebSocket の close code (4000 番台はアプリが決められる)。ページはこれを受けたら再接続しない。 */

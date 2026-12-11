@@ -9,6 +9,8 @@ import {
   MAX_PARTICIPANT_MESSAGE_CHARS,
   MAX_QUEUED_COMMENTS,
   PARTICIPANT_CONNECTS_PER_IP_PER_MINUTE,
+  PARTICIPANT_REJECTION_WINDOW_MS,
+  PARTICIPANT_REJECTIONS_BEFORE_CLOSE,
   PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE,
   REACTION_MIN_ACCEPT_INTERVAL_MS,
   REACTION_REQUESTS_PER_IP_PER_10S,
@@ -88,6 +90,11 @@ export class Room extends DurableObject<Env> {
   private readonly queue: CommentQueue;
   private readonly commentLimiter = new IntervalLimiter(COMMENT_POST_INTERVAL_MS);
   private readonly reactionLimiter = new IntervalLimiter(REACTION_MIN_ACCEPT_INTERVAL_MS);
+  // ユーザーごとの間隔で断った回数。上限に届いた接続は閉じる。IP の予算で断った分は数えない。
+  private readonly reactionRejections = new SlidingWindowLimiter(
+    PARTICIPANT_REJECTIONS_BEFORE_CLOSE,
+    PARTICIPANT_REJECTION_WINDOW_MS,
+  );
   private readonly commentIpLimiter = new SlidingWindowLimiter(
     COMMENTS_PER_IP_PER_10S,
     IP_POST_WINDOW_MS,
@@ -285,7 +292,14 @@ export class Room extends DurableObject<Env> {
       return;
     }
     // 上限を超えた分は、返信せずに捨てる。参加者に理由を返すと、送り続ける相手に応答を作り続けることになる。
-    this.relayReactions(identity.userId, identity.ipKey, parsed.counts);
+    const result = this.relayReactions(identity.userId, identity.ipKey, parsed.counts);
+    if (result !== "rate_limited") return;
+    const now = Date.now();
+    this.reactionRejections.record(identity.userId, now);
+    if (!this.reactionRejections.isOpen(identity.userId, now)) {
+      console.warn("リアクションを送りすぎる参加者の接続を閉じます");
+      ws.close(WS_CLOSE_POLICY_VIOLATION, "too many messages");
+    }
   }
 
   /** その人の参加者の接続を閉じる (退出、別の接続への置き換え)。 */

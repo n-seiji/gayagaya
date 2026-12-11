@@ -2,8 +2,11 @@ import { SELF, env, runInDurableObject } from "cloudflare:test";
 import {
   MAX_PARTICIPANT_MESSAGE_CHARS,
   PARTICIPANT_CONNECTS_PER_IP_PER_MINUTE,
+  PARTICIPANT_REJECTION_WINDOW_MS,
+  PARTICIPANT_REJECTIONS_BEFORE_CLOSE,
   PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE,
   REACTION_REQUESTS_PER_IP_PER_10S,
+  ROOM_TTL_MS,
 } from "@gayagaya/shared";
 import { describe, expect, it, vi } from "vitest";
 import { clientIpKey } from "./clientIp";
@@ -27,6 +30,7 @@ import {
 } from "./test-helpers";
 
 const WS_POLICY_VIOLATION = 1008;
+const WS_GOING_AWAY = 1001;
 const reactions = (counts: Record<string, number>): string =>
   JSON.stringify({ type: "reactions", counts });
 
@@ -249,6 +253,128 @@ describe("参加者の WebSocket が閉じられる送信", () => {
     guest.ws.send(JSON.stringify({ type: "ack", seq: comment.seq }));
     await vi.waitFor(() => expect(guest.closeCode()).toBe(WS_POLICY_VIOLATION));
 
+    expect(await snapshotComments(room)).toEqual([comment]);
+  });
+});
+
+describe("連投する参加者の接続を閉じる", () => {
+  /** 最初の 1 通は通り、残りはユーザーの間隔で断られる。 */
+  const burst = (count: number): string[] =>
+    Array.from({ length: count }, () => reactions({ clap: 1 }));
+
+  it("ユーザーの間隔で断られ続けた接続は 1008 で閉じ、ホストには最初の 1 通だけが届く。別の参加者の接続は閉じない", async () => {
+    const room = await createRoom();
+    const host = await connectHostWs(room);
+    await host.waitForCount(1);
+    const flooder = await connectParticipantWs(await joinRoom(room.roomId));
+    const bystander = await connectParticipantWs(await joinRoom(room.roomId));
+
+    for (const message of burst(PARTICIPANT_REJECTIONS_BEFORE_CLOSE + 5)) flooder.ws.send(message);
+    await vi.waitFor(() => expect(flooder.closeCode()).toBe(WS_POLICY_VIOLATION));
+    await host.waitForCount(2);
+
+    expect(host.events).toEqual([
+      { type: "snapshot", comments: [] },
+      { type: "reaction", counts: { clap: 1 } },
+    ]);
+    expect(bystander.closeCode()).toBeUndefined();
+    bystander.ws.send(reactions({ heart: 1 }));
+    await host.waitForCount(3);
+    expect(host.events[2]).toEqual({ type: "reaction", counts: { heart: 1 } });
+    host.ws.close();
+    bystander.ws.close();
+  });
+
+  it("断られた数が上限に届く前なら閉じず、窓が過ぎれば数え直す", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const room = await createRoom();
+      const guest = await connectParticipantWs(await joinRoom(room.roomId));
+      // 1 通目は通り、残りの (上限 - 1) 通が断られる。上限にはあと 1 つ足りない。
+      for (const message of burst(PARTICIPANT_REJECTIONS_BEFORE_CLOSE)) guest.ws.send(message);
+      await settle();
+      expect(guest.closeCode()).toBeUndefined();
+
+      vi.setSystemTime(Date.now() + PARTICIPANT_REJECTION_WINDOW_MS);
+      for (const message of burst(PARTICIPANT_REJECTIONS_BEFORE_CLOSE)) guest.ws.send(message);
+      await settle();
+      expect(guest.closeCode()).toBeUndefined();
+      guest.ws.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("窓より長く、1 秒ごとに送り続ける接続は閉じない", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const room = await createRoom();
+      const host = await connectHostWs(room);
+      await host.waitForCount(1);
+      const guest = await connectParticipantWs(await joinRoom(room.roomId));
+      const sends = Math.ceil((PARTICIPANT_REJECTION_WINDOW_MS * 2) / 1000);
+      for (let i = 0; i < sends; i += 1) {
+        guest.ws.send(reactions({ clap: 1 }));
+        await host.waitForCount(i + 2);
+        vi.setSystemTime(Date.now() + 1000);
+      }
+      expect(guest.closeCode()).toBeUndefined();
+      host.ws.close();
+      guest.ws.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("IP の予算で断られただけの接続は、何通送っても閉じない (同じ Wi-Fi の人を巻き込まない)", async () => {
+    const room = await createRoom();
+    const shared = randomIp();
+    const key = await clientIpKey(
+      new Request(ORIGIN, { headers: { [IP_HEADER]: shared } }),
+      env.SESSION_SECRET,
+    );
+    await runInDurableObject(env.ROOM.getByName(room.roomId), async (r: Room) => {
+      for (let i = 0; i < REACTION_REQUESTS_PER_IP_PER_10S; i += 1) {
+        r.relayReactions(`fill-${i}`, key, { clap: 1 });
+      }
+    });
+    const guest = await connectParticipantWs({ ...(await joinRoom(room.roomId)), ip: shared });
+
+    for (const message of burst(PARTICIPANT_REJECTIONS_BEFORE_CLOSE + 5)) guest.ws.send(message);
+    await settle();
+
+    expect(guest.closeCode()).toBeUndefined();
+    guest.ws.close();
+  });
+});
+
+describe("期限切れのルームと、素性の分からない接続", () => {
+  it("期限が切れたルームへ参加者がメッセージを送ると、1001 で閉じる", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const room = await createRoom();
+      const guest = await connectParticipantWs(await joinRoom(room.roomId));
+      vi.setSystemTime(Date.now() + ROOM_TTL_MS);
+      guest.ws.send(reactions({ clap: 1 }));
+      await vi.waitFor(() => expect(guest.closeCode()).toBe(WS_GOING_AWAY));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("attachment が壊れた接続は 1008 で閉じ、host として ack を通さない", async () => {
+    const room = await createRoom();
+    const comment = await postedComment(await joinRoom(room.roomId), { text: "消えない" });
+    const guest = await connectParticipantWs(await joinRoom(room.roomId));
+    await runInDurableObject(env.ROOM.getByName(room.roomId), async (r: Room) => {
+      const [socket] = (r as unknown as { ctx: DurableObjectState }).ctx.getWebSockets(
+        "participant",
+      );
+      socket?.serializeAttachment({ role: "unknown" });
+    });
+
+    guest.ws.send(JSON.stringify({ type: "ack", seq: comment.seq }));
+    await vi.waitFor(() => expect(guest.closeCode()).toBe(WS_POLICY_VIOLATION));
     expect(await snapshotComments(room)).toEqual([comment]);
   });
 });
