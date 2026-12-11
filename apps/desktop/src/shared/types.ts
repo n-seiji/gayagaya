@@ -92,6 +92,8 @@ export type OverlayEvent = Readonly<
   | { type: "comment"; comment: Comment }
   | { type: "reaction"; counts: ReactionCounts }
   | { type: "quiz"; view: QuizView | null }
+  // 効果音を鳴らしてよいか。「Sound」の設定と、窓が見えているかを main が合わせて送る。
+  | { type: "sound"; enabled: boolean }
 >;
 
 /** 書き出しの結果。保存先を選ばなかったときは `cancelled`。 */
@@ -117,6 +119,9 @@ export type GayagayaApi = Readonly<{
   hideQuiz: () => Promise<void>;
   getOverlayVisible: () => Promise<boolean>;
   setOverlayVisible: (visible: boolean) => Promise<boolean>;
+  /** 効果音を鳴らす設定。鳴らすのはこの Mac のオーバーレイ窓だけ。 */
+  getSoundEnabled: () => Promise<boolean>;
+  setSoundEnabled: (enabled: boolean) => Promise<boolean>;
   onControlEvent: (listener: (event: ControlEvent) => void) => Unsubscribe;
   onOverlayEvent: (listener: (event: OverlayEvent) => void) => Unsubscribe;
 }>;

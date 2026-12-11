@@ -16,6 +16,7 @@ import { advanceHeat, createHeatState, type HeatEvent } from "./heat";
 import { applyMilestoneComment, baselineMilestoneState } from "./milestones";
 import { createQuizLayer } from "./quiz";
 import { createReactionLayer } from "./reactions";
+import { createSoundEngine } from "./sound/engine";
 import { createSpotlightLayer } from "./spotlight";
 import "./style.css";
 import { visibleHeightPx } from "./viewport";
@@ -41,6 +42,8 @@ const BARRAGE_STAMP_MS = 1200;
 const FEVER_TEXT_MS = 2000;
 /** 時間の経過だけで FEVER が終わるよう、盛り上がりを再計算する間隔 (ミリ秒)。 */
 const HEAT_TICK_MS = 500;
+
+const sound = createSoundEngine();
 
 const comments = createCommentLayer(stage, {
   onBarrageWall: () => playCenterText(stage, "弾幕！", BARRAGE_STAMP_MS, "effect-stamp-text"),
@@ -92,6 +95,8 @@ window.gayagaya.onOverlayEvent((event) => {
     const result = applyMilestoneComment(milestoneTrackingState, event.comment);
     milestoneTrackingState = result.state;
     if (result.milestone !== null) celebrateMilestone(result.milestone);
+  } else if (event.type === "sound") {
+    sound.setEnabled(event.enabled);
   } else if (event.type === "quiz") {
     quiz.show(event.view);
   } else {

@@ -56,23 +56,50 @@ const actions: RoomActions = {
     }, "Couldn't export"),
 };
 
-const overlayCheckbox = el("input");
-overlayCheckbox.type = "checkbox";
-overlayCheckbox.checked = true;
-const overlayLabel = el("label", "overlay-toggle", "Show overlay");
-overlayLabel.prepend(overlayCheckbox);
-overlayCheckbox.addEventListener("change", () => {
-  const visible = overlayCheckbox.checked;
-  void window.gayagaya
-    .setOverlayVisible(visible)
-    .then((result) => {
-      overlayCheckbox.checked = result;
-    })
-    .catch((error: unknown) => {
-      overlayCheckbox.checked = !visible;
-      showError("Couldn't switch the overlay")(error);
-    });
-});
+/** main が持つ ON / OFF を映すスイッチ。切り替えに失敗したら元に戻す。 */
+const createSwitch = (
+  text: string,
+  read: () => Promise<boolean>,
+  write: (value: boolean) => Promise<boolean>,
+  failureMessage: string,
+): HTMLLabelElement => {
+  const checkbox = el("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = true;
+  const label = el("label", "toggle", text);
+  label.prepend(checkbox);
+  checkbox.addEventListener("change", () => {
+    const wanted = checkbox.checked;
+    void write(wanted)
+      .then((result) => {
+        checkbox.checked = result;
+      })
+      .catch((error: unknown) => {
+        checkbox.checked = !wanted;
+        showError(failureMessage)(error);
+      });
+  });
+  void read().then((value) => {
+    checkbox.checked = value;
+  });
+  return label;
+};
+
+const switches = el("div", "switches");
+switches.append(
+  createSwitch(
+    "Show overlay",
+    () => window.gayagaya.getOverlayVisible(),
+    (visible) => window.gayagaya.setOverlayVisible(visible),
+    "Couldn't switch the overlay",
+  ),
+  createSwitch(
+    "Sound",
+    () => window.gayagaya.getSoundEnabled(),
+    (enabled) => window.gayagaya.setSoundEnabled(enabled),
+    "Couldn't switch the sound",
+  ),
+);
 
 const quizPanel = createQuizPanel(
   {
@@ -92,7 +119,7 @@ const lists = createLists((id) =>
 const side = el("div", "side");
 const brand = el("header", "brand");
 brand.append(el("h1", undefined, "gayagaya"), trailSvg(TRAIL_MARK, "trail trail-mark"));
-side.append(brand, roomSlot, quizPanel.element, message, overlayLabel);
+side.append(brand, roomSlot, quizPanel.element, message, switches);
 app.append(side, lists.element);
 
 // ルーム欄は、ルームの状態が変わったときだけ作り直す。コメントが届くたびに作り直すと、入力中の欄が消える。
@@ -130,9 +157,5 @@ window.gayagaya.onControlEvent((event) => {
 });
 
 void window.gayagaya.ready().catch(showError("Couldn't load the state"));
-
-void window.gayagaya.getOverlayVisible().then((visible) => {
-  overlayCheckbox.checked = visible;
-});
 
 render();

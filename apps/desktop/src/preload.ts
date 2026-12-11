@@ -24,6 +24,8 @@ const api: GayagayaApi = {
   hideQuiz: () => ipcRenderer.invoke("gayagaya:hideQuiz"),
   getOverlayVisible: () => ipcRenderer.invoke("gayagaya:getOverlayVisible"),
   setOverlayVisible: (visible) => ipcRenderer.invoke("gayagaya:setOverlayVisible", visible),
+  getSoundEnabled: () => ipcRenderer.invoke("gayagaya:getSoundEnabled"),
+  setSoundEnabled: (enabled) => ipcRenderer.invoke("gayagaya:setSoundEnabled", enabled),
   onControlEvent: subscribe<ControlEvent>("gayagaya:control"),
   onOverlayEvent: subscribe<OverlayEvent>("gayagaya:overlay"),
 };

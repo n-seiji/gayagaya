@@ -45,7 +45,12 @@ export const createOverlayWindow = (): BrowserWindow => {
     focusable: false,
     resizable: false,
     show: false,
-    webPreferences,
+    webPreferences: {
+      ...webPreferences,
+      // 窓はクリックを通すので触られない。効果音の AudioContext を、操作なしで始められるようにする。
+      // Electron 45 の既定値と同じだが、音が鳴る前提の設定なので、既定値が変わっても動くよう明示する。
+      autoplayPolicy: "no-user-gesture-required",
+    },
   });
 
   win.setIgnoreMouseEvents(true);

@@ -5,11 +5,14 @@ import { RoomController } from "./main/roomController";
 import { createRoomStore } from "./main/roomStore";
 import { resolveServerUrl } from "./main/serverUrl";
 import { createControlWindow, createOverlayWindow } from "./main/windows";
-import type { ExportResult } from "./shared/types";
+import { overlaySoundEnabled } from "./shared/overlaySound";
+import type { ExportResult, OverlayEvent } from "./shared/types";
 
 let controlWindow: BrowserWindow | undefined;
 let overlayWindow: BrowserWindow | undefined;
 let overlayVisible = true;
+// 設定は保存せず、起動のたびに ON から始める (表示・非表示と同じ。保存先を増やさない)。
+let soundEnabled = true;
 
 const sendTo = (win: BrowserWindow | undefined, channel: string, payload: unknown): void => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -23,14 +26,28 @@ const controller = new RoomController({
   emitOverlay: (event) => sendTo(overlayWindow, "gayagaya:overlay", event),
 });
 
+const overlaySoundEvent = (): OverlayEvent => ({
+  type: "sound",
+  enabled: overlaySoundEnabled(soundEnabled, overlayVisible),
+});
+
 /** オーバーレイ窓の表示・非表示を切り替える。結果の表示状態を返す。 */
 const setOverlayVisible = (visible: boolean): boolean => {
   overlayVisible = visible;
   if (overlayWindow && !overlayWindow.isDestroyed()) {
     if (visible) overlayWindow.showInactive();
     else overlayWindow.hide();
+    sendTo(overlayWindow, "gayagaya:overlay", overlaySoundEvent());
   }
   return overlayVisible;
+};
+
+/** 効果音の ON / OFF を切り替える。結果の設定を返す。窓の外から来た値なので、真偽値だけを受け付ける。 */
+const setSoundEnabled = (enabled: unknown): boolean => {
+  if (typeof enabled !== "boolean") throw new Error("Sound must be switched with true or false.");
+  soundEnabled = enabled;
+  sendTo(overlayWindow, "gayagaya:overlay", overlaySoundEvent());
+  return soundEnabled;
 };
 
 /** 保存先を選ばせて、ルームのコメントを JSON で書き出す。 */
@@ -73,6 +90,8 @@ ipcMain.handle("gayagaya:ready", (event) => {
     for (const initial of controller.initialControlEvents())
       sendTo(win, "gayagaya:control", initial);
   } else if (win === overlayWindow) {
+    // 音の状態を先に送る。あとに続く出題中の画面などで、状態が届く前に鳴らさないため。
+    sendTo(win, "gayagaya:overlay", overlaySoundEvent());
     for (const initial of controller.initialOverlayEvents())
       sendTo(win, "gayagaya:overlay", initial);
   }
@@ -81,6 +100,8 @@ ipcMain.handle("gayagaya:getOverlayVisible", () => overlayVisible);
 ipcMain.handle("gayagaya:setOverlayVisible", (_event, visible: unknown) =>
   setOverlayVisible(Boolean(visible)),
 );
+ipcMain.handle("gayagaya:getSoundEnabled", () => soundEnabled);
+ipcMain.handle("gayagaya:setSoundEnabled", (_event, enabled: unknown) => setSoundEnabled(enabled));
 
 const openOverlayWindow = (): void => {
   overlayWindow = createOverlayWindow();
