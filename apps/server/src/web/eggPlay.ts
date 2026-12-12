@@ -6,6 +6,7 @@ const KICK_UNITS = 12;
 /** 大きな場面では揺れも大きくする。 */
 const KICK_ESCALATED_FACTOR = 2.4;
 const PULSE_MS = 520;
+const PULSE_DIM = 0.3;
 const KICK_EASING = "cubic-bezier(0.3, 1.6, 0.5, 1)";
 
 /** 流れる向きは右から左。要素の幅は測らず、`translateX(-100%)` で自分の幅だけ左へ出す。 */
@@ -37,38 +38,31 @@ const spawn = (sky: HTMLElement, item: EggItem, area: DOMRect, onGone: () => voi
   animation.oncancel = gone;
 };
 
-/** ジグザグの列 a は右へ、b は左へ、逆向きにぴくっと動く (流れる向きと同じ)。 */
+/** 観客がぴょんと跳ねる。 */
 const kick = (icon: HTMLElement, strength: number): void => {
-  const shift = KICK_UNITS * strength;
-  for (const [selector, sign] of [
-    [".trail-a", 1],
-    [".trail-b", -1],
-  ] as const) {
-    icon
-      .querySelector(selector)
-      ?.animate(
-        [
-          { transform: "translateX(0)" },
-          { transform: `translateX(${sign * shift}px)`, offset: 0.4 },
-          { transform: "translateX(0)" },
-        ],
-        { duration: KICK_MS, easing: KICK_EASING },
-      );
-  }
+  icon
+    .querySelector(".mark-audience")
+    ?.animate(
+      [
+        { transform: "translateY(0)" },
+        { transform: `translateY(${-KICK_UNITS * strength}px)`, offset: 0.4 },
+        { transform: "translateY(0)" },
+      ],
+      { duration: KICK_MS, easing: KICK_EASING },
+    );
 };
 
-/** 動かせない設定のとき、点だけを一瞬はっきりさせる。 */
+/** 動かせない設定のとき、画面のコメントだけを一瞬薄くして、また戻す。 */
 const pulse = (icon: HTMLElement): void => {
-  for (const dot of icon.querySelectorAll("circle")) {
-    const base = Number(dot.getAttribute("opacity") ?? 1);
-    dot.animate([{ opacity: base }, { opacity: 1, offset: 0.3 }, { opacity: base }], {
+  icon
+    .querySelector(".mark-rows")
+    ?.animate([{ opacity: 1 }, { opacity: PULSE_DIM, offset: 0.3 }, { opacity: 1 }], {
       duration: PULSE_MS,
     });
-  }
 };
 
 /**
- * 入口の署名 (`icon`) を触ると、署名の上の領域 (`area`) にコメントが流れる隠し演出をつなぐ。
+ * 入口の絵 (`icon`) を触ると、絵のある領域 (`area`) にコメントが流れる隠し演出をつなぐ。
  * 流す層は `area` の中に作り、画面ごと作り直されるときに一緒に消える。タイマーは使わず、
  * 動きが終わったとき (`onfinish`) に要素を外す。
  */

@@ -121,39 +121,53 @@ a {
   fill: var(--mark-mint);
 }
 
-/* 署名: 文字が点にほどけて横へ流れる 2 本の列。a は右へ、b は左へ (アイコンと同じ)。 */
-.trail {
+/*
+ * アイコンの絵: スクリーンに流れるコメントと、下で盛り上がる観客 (形は shared の mark.ts)。
+ * 色の役割は `.mark-yellow` などで決め、色の無い (ink) ものは周りの文字色。
+ */
+.mark {
   display: block;
-  fill: currentColor;
 }
 
-.trail path {
+.mark-yellow {
+  --tone: var(--mark-yellow);
+}
+
+.mark-coral {
+  --tone: var(--mark-coral);
+}
+
+.mark-mint {
+  --tone: var(--mark-mint);
+}
+
+.mark-ink {
+  --tone: currentColor;
+}
+
+.mark-fill {
+  fill: var(--tone);
+}
+
+.mark-line {
   fill: none;
+  stroke: var(--tone);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mark-screen {
+  fill: var(--surface);
   stroke: currentColor;
-}
-
-.trail-a {
-  color: var(--text-muted);
-}
-
-.trail-b {
-  color: var(--accent);
-}
-
-.trail-mark {
-  flex: none;
-  width: 40px;
-  height: 20px;
 }
 
 .brand {
   --wordmark-height: 32px;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
 }
 
-/* ルームに入る前の画面 (案内・参加)。上半分に署名、下に名前と入口。 */
+/* ルームに入る前の画面 (案内・参加)。上半分にアイコンの絵、下に名前と入口。 */
 .entry {
   display: flex;
   flex-direction: column;
@@ -170,13 +184,15 @@ a {
   padding: var(--space-6) 0;
 }
 
-.trail-wide {
-  width: 100%;
+.entry-icon .mark {
+  width: 176px;
+  max-width: 100%;
   height: auto;
   max-height: 100%;
+  margin: auto;
 }
 
-/* 署名は隠しボタン。見た目はそのまま (案内は出さない) で、触ると eggPlay.ts がコメントを流す。 */
+/* 絵は隠しボタン。見た目はそのまま (案内は出さない) で、触ると eggPlay.ts がコメントを流す。 */
 .entry-icon {
   display: flex;
   flex: 1;
@@ -805,27 +821,91 @@ a {
   }
 }
 
-/* 署名は開いたときに 1 度だけ、2 本の列が逆向きに流れ込む。 */
-@keyframes trail-in-a {
-  from {
-    opacity: 0;
-    transform: translateX(-16px);
+/*
+ * アイコンの絵の動き。コメントは右から入って止まり、左へ抜ける (段ごとに少しずらす。始めと終わりは画面の外なので、つなぎ目は見えない)。
+ * 腕を上げた 2 人は小さく弾む。動きを減らす設定のときは、止まった絵になる。
+ */
+@keyframes mark-row-1 {
+  0% {
+    transform: translateX(130px);
+  }
+  26%,
+  66% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-230px);
   }
 }
 
-@keyframes trail-in-b {
-  from {
-    opacity: 0;
-    transform: translateX(16px);
+@keyframes mark-row-2 {
+  0%,
+  8% {
+    transform: translateX(170px);
+  }
+  34%,
+  72% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-170px);
   }
 }
 
-.trail-wide .trail-a {
-  animation: trail-in-a 0.5s var(--ease) both;
+@keyframes mark-row-3 {
+  0%,
+  16% {
+    transform: translateX(150px);
+  }
+  42%,
+  78% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-190px);
+  }
 }
 
-.trail-wide .trail-b {
-  animation: trail-in-b 0.5s var(--ease) 0.06s both;
+@keyframes mark-cheer {
+  0%,
+  30%,
+  100% {
+    transform: translateY(0);
+  }
+  42%,
+  62% {
+    transform: translateY(-9px);
+  }
+  52%,
+  72% {
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mark-row {
+    animation: 3.2s cubic-bezier(0.3, 0.1, 0.3, 1) infinite;
+  }
+
+  .mark-row:nth-child(1) {
+    animation-name: mark-row-1;
+  }
+
+  .mark-row:nth-child(2) {
+    animation-name: mark-row-2;
+  }
+
+  .mark-row:nth-child(3) {
+    animation-name: mark-row-3;
+  }
+
+  .mark-cheer {
+    animation: mark-cheer 3.2s ease-in-out infinite;
+  }
+
+  .mark-cheer:last-child {
+    animation-delay: 0.12s;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

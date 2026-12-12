@@ -1,6 +1,5 @@
-import { TRAIL_MARK, WORDMARK } from "@gayagaya/shared";
+import { WORDMARK } from "@gayagaya/shared";
 import { appendAll, element } from "./dom";
-import { trailSvg } from "./trail";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const NAME = "gayagaya";
@@ -24,6 +23,5 @@ export const wordmark = (className = ""): SVGSVGElement => {
   return svg;
 };
 
-/** 上部のバーのブランド。ワードマークの横に署名の小さい形を置く。 */
-export const brand = (): HTMLElement =>
-  appendAll(element("span", "brand"), wordmark(), trailSvg(TRAIL_MARK, "trail trail-mark"));
+/** 上部のバーのブランド。 */
+export const brand = (): HTMLElement => appendAll(element("span", "brand"), wordmark());
