@@ -8,7 +8,6 @@ export * from "./reactions";
 export * from "./roomAccess";
 export * from "./schemas";
 export * from "./sealedBody";
-export * from "./signature";
 export * from "./superchat";
 export * from "./types";
 export * from "./wordmark";
