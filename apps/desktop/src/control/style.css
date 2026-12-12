@@ -87,7 +87,6 @@ body {
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
 }
 
 h1 {
@@ -113,31 +112,6 @@ h1 {
 
 .wordmark-mint {
   fill: var(--mark-mint);
-}
-
-/* 署名: 文字が点にほどけて横へ流れる 2 本の列。a は右へ、b は左へ (アイコンと同じ)。 */
-.trail {
-  display: block;
-  flex: none;
-  fill: currentColor;
-}
-
-.trail path {
-  fill: none;
-  stroke: currentColor;
-}
-
-.trail-a {
-  color: var(--text-muted);
-}
-
-.trail-b {
-  color: var(--accent);
-}
-
-.trail-mark {
-  width: 40px;
-  height: 20px;
 }
 
 /* ボタン。既定は面を 1 段上げた副ボタンで、主操作だけが強調色。 */

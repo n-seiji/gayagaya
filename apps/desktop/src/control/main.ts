@@ -1,11 +1,9 @@
-import { TRAIL_MARK } from "@gayagaya/shared";
 import { createRoomOptions, initialCreateForm, type CreateForm } from "./createForm";
 import { applyControlEvent, initialControlState, userTotals, type ControlState } from "./state";
 import { el } from "./dom";
 import { createLists } from "./lists";
 import { createQuizPanel } from "./quizPanel";
 import { renderRoomPanel, type RoomActions } from "./roomPanel";
-import { trailSvg } from "./trail";
 import { wordmark } from "./wordmark";
 import "./style.css";
 
@@ -121,7 +119,7 @@ const side = el("div", "side");
 const brand = el("header", "brand");
 const title = el("h1");
 title.append(wordmark());
-brand.append(title, trailSvg(TRAIL_MARK, "trail trail-mark"));
+brand.append(title);
 side.append(brand, roomSlot, quizPanel.element, message, switches);
 app.append(side, lists.element);
 
