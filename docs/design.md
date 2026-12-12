@@ -169,6 +169,7 @@ packages/shared/
   src/flowShape.ts        向きごとの道の形 (まっすぐ・ジグザグ・カーブ) と、その波の計算 (オーバーレイと投稿ページで共通)
   src/superchat.ts        スパチャの金額と色の定義 (色は発表者の画面用の color と、画面部品用の uiColor)
   src/signature.ts        署名 (文字が点にほどけて流れる 2 本の列) の座標。SVG は操作窓と投稿ページがそれぞれ組む
+  src/wordmark.ts         ワードマーク (gayagaya) の字形 (Lilita One の輪郭 8 文字、a の色)。出典と licence を冒頭に書く。SVG は操作窓と投稿ページがそれぞれ組む
   src/reactions.ts        リアクションの種類、コンボのしきい値
   src/quiz.ts             クイズの選択肢・制限時間・上限の定数と、ホスト・参加者・サーバーのメッセージのスキーマ (→ 4.8)
   src/constants.ts        文字数上限、ルームの寿命、預かる件数、流れる時間、演出のしきい値など
@@ -229,7 +230,7 @@ apps/server/              conf-board と同じ形
     directions.ts         向きの矢印アイコン
     api.ts                fetch と応答の検証 (shared のスキーマ)
     dom.ts / motion.ts    DOM の小道具と、揺れなどの短い動き
-    wordmark.ts           ブランド表示 (ワードマークと、上部のバーの署名)
+    wordmark.ts           ブランド表示 (ワードマークの SVG と、上部のバーの署名)
     style.css
 apps/desktop/             twin と同じ形
   forge.config.mts        Electron Forge の設定 (`packagerConfig.icon` は `./assets/icon`)
@@ -283,6 +284,7 @@ apps/desktop/             twin と同じ形
     qr.ts                 参加用 URL の QR コード (SVG)
     directions.ts         コメントの向きを一覧に出す矢印
     trail.ts              署名の SVG (参加ページの trail.ts と同じ。バンドルが別なので写して持つ)
+    wordmark.ts           ワードマークの SVG (参加ページの wordmark.ts と同じ。同じく写して持つ)
     lists.ts              コメント一覧とユーザー一覧
     dom.ts                DOM の小道具と、金額・時刻の表示
     index.html / style.css
@@ -294,6 +296,13 @@ apps/desktop/             twin と同じ形
 アイコンの絵は「スクリーンと客席」: 発表の画面をコメント (黄と赤の棒、「ww」、ハート) が横切り、下に観客が 4 人並んで 2 人が手を挙げる。
 発表者と見ている人がワイワイしている様子を、ひと目で分かるようにした (2026-12-12 に決めた。前の絵は署名と同じジグザグ 2 本で、形はきれいだが何のアプリか読み取れなかった)。
 favicon は小さく表示されるので、コメント 2 本・観客 3 人に減らした版を使う。投稿ページと操作窓の署名 (ジグザグ 2 本) は変えていない。
+
+ワードマーク: 名前の「gayagaya」は、フォント Lilita One の輪郭に、字ごとの傾き (-7〜8 度) と縦のずれ (±3〜4px) を付けた SVG で出す (2026-12-12 に決めた。ただの太字では、ガヤガヤと騒がしいアプリの名前に見えず、生き生きしなかったため)。
+4 つの a だけ黄 (`--accent`)、珊瑚 (`#ff6b5e`)、ミント (`#5fd6b0`)、黄の順に色を付け、ほかの字は周りの文字色 (`currentColor`)。傾けた角がはみ出すので viewBox に 10 の余白を持つ。
+入口の画面 (大きく)、投稿ページの上部のバー、操作窓の左上に出す。高さで大きさを決め、`role="img"` と `aria-label="gayagaya"` を付ける。動かさない (傾きはアニメーションではない)。
+字形は `packages/shared/src/wordmark.ts` に 1 度だけ置き、SVG は操作窓と投稿ページがそれぞれ組む (署名と同じ)。
+出典: Lilita One、Copyright (c) 2011 Juan Montoreano (Reserved Font Name "Lilita")、SIL Open Font License 1.1。上流の `LilitaOne-Regular.ttf` (google/fonts の `ofl/lilitaone`) を 58px で輪郭にした。
+輪郭にしたのは、Web フォントを配ると読み込みが 1 つ増え、フォントが届くまで字が変わり、操作窓には同梱も要るため。PNG にしなかったのは、拡大でにじみ、文字色に追従できないため。
 
 既存実装に合わせる点:
 

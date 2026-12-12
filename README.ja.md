@@ -147,6 +147,8 @@ zip は `apps/desktop/out/make/zip/darwin/arm64/` にできます。
 
 効果音の録音は CC0 です。出典と作者は [apps/desktop/src/overlay/sound/assets/CREDITS.md](apps/desktop/src/overlay/sound/assets/CREDITS.md) にあります。
 
+名前のロゴの字形は、フォント Lilita One (Copyright (c) 2011 Juan Montoreano、Reserved Font Name "Lilita") の輪郭で、[SIL Open Font License 1.1](https://openfontlicense.org/) のもとで使っています。フォントのファイルは含みません。
+
 ## 現状
 
 リリース前です。macOS のみ。リリースは Developer ID で署名して Apple の公証を受けています (「リリース」を参照)。使う Mac で署名なしでビルドすることもできます。

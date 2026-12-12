@@ -148,6 +148,8 @@ The design document is [docs/design.md](docs/design.md). It is written in Japane
 
 The recorded sound effects are CC0; their sources and authors are in [apps/desktop/src/overlay/sound/assets/CREDITS.md](apps/desktop/src/overlay/sound/assets/CREDITS.md).
 
+The lettering of the name is the outline of the font Lilita One, Copyright (c) 2011 Juan Montoreano (Reserved Font Name "Lilita"), under the [SIL Open Font License 1.1](https://openfontlicense.org/). The font file itself is not included.
+
 ## Status
 
 Pre-release. macOS only. Releases are signed with a Developer ID and notarized by Apple (see Releasing); you can also build the app yourself, unsigned, on the Mac you use it on.
