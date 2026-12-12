@@ -1,12 +1,14 @@
-import { HIGH_SUPERCHAT_MIN_AMOUNT, SUPERCHAT_CONFETTI_MIN_AMOUNT } from "@gayagaya/shared";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  getSound,
   MAX_SOUND_SECONDS,
   NOTE_PEAK_CAP,
+  pickSample,
+  SAMPLE_DURATION_S,
+  SAMPLE_NAMES,
   SOUND_NAMES,
   soundDurationMs,
-  soundNotes,
-  tipSoundName,
   type Note,
   type SoundName,
 } from "./sounds";
@@ -14,14 +16,54 @@ import {
 const byStart = (a: Note, b: Note): number => a.start - b.start;
 const ascending = (a: number, b: number): number => a - b;
 
+const soundNotes = (name: SoundName): readonly Note[] => {
+  const sound = getSound(name);
+  if (sound.kind !== "notes") throw new Error(`${name} is not a synthesized sound`);
+  return sound.notes;
+};
+
 const tones = (name: SoundName): readonly Note[] =>
   soundNotes(name)
     .filter((note) => note.source !== "noise")
     .slice()
     .sort(byStart);
 
+const SAMPLED: readonly SoundName[] = ["highTip", "fever", "milestone", "quizRanking"];
+const SYNTHESIZED = SOUND_NAMES.filter((name) => !SAMPLED.includes(name));
+
 describe("すべての効果音", () => {
-  it.each(SOUND_NAMES)("%s は空でなく、値が有限で、上限を守る", (name) => {
+  it("録音で鳴らすのは 4 場面だけで、ほかは合成のまま", () => {
+    expect(SOUND_NAMES.filter((name) => getSound(name).kind === "samples")).toEqual(SAMPLED);
+    expect(SOUND_NAMES.filter((name) => getSound(name).kind === "notes")).toEqual(SYNTHESIZED);
+  });
+
+  it.each(SAMPLED)("%s は録音で、変種が 1 つ以上あり、音量は 0 より大きく 1 以下", (name) => {
+    const sound = getSound(name);
+    if (sound.kind !== "samples") throw new Error("not samples");
+    expect(sound.variants.length).toBeGreaterThanOrEqual(1);
+    for (const variant of sound.variants) expect(SAMPLE_NAMES).toContain(variant);
+    expect(sound.gain).toBeGreaterThan(0);
+    expect(sound.gain).toBeLessThanOrEqual(1);
+  });
+
+  it("録音の変種は、fever が 3 つ、milestone が 2 つ、highTip と quizRanking が 1 つ", () => {
+    const count = (name: SoundName): number => {
+      const sound = getSound(name);
+      return sound.kind === "samples" ? sound.variants.length : 0;
+    };
+    expect(SAMPLED.map(count)).toEqual([1, 3, 2, 1]);
+  });
+
+  it("録音は使われていないものを持たない", () => {
+    const used = SAMPLED.flatMap((name) => {
+      const sound = getSound(name);
+      return sound.kind === "samples" ? sound.variants : [];
+    });
+    expect(new Set(used)).toEqual(new Set(SAMPLE_NAMES));
+    expect(used).toHaveLength(SAMPLE_NAMES.length);
+  });
+
+  it.each(SYNTHESIZED)("%s は空でなく、値が有限で、上限を守る", (name) => {
     const notes = soundNotes(name);
     expect(notes.length).toBeGreaterThan(0);
     for (const note of notes) {
@@ -42,36 +84,6 @@ describe("すべての効果音", () => {
 });
 
 describe("音の形", () => {
-  it("highTip は 4 音が上がっていく", () => {
-    const main = tones("highTip").filter((note) => note.source === "triangle");
-    expect(main).toHaveLength(4);
-    expect(main.map((note) => note.freq)).toEqual(
-      main
-        .map((note) => note.freq)
-        .slice()
-        .sort(ascending),
-    );
-  });
-
-  it("highTipBig は highTip を含み、さらに高い音を足して長い", () => {
-    const small = soundNotes("highTip");
-    const big = soundNotes("highTipBig");
-    expect(big.slice(0, small.length)).toEqual(small);
-    const top = (notes: readonly Note[]): number =>
-      Math.max(...notes.filter((note) => note.source === "triangle").map((note) => note.freq));
-    expect(top(big)).toBeGreaterThan(top(small));
-    expect(soundDurationMs("highTipBig")).toBeGreaterThan(soundDurationMs("highTip"));
-  });
-
-  it("fever は音が上がっていき、下から上へ滑る音を含む", () => {
-    const arpeggio = tones("fever").filter((note) => note.source === "triangle");
-    const freqs = arpeggio.map((note) => note.freq);
-    expect(freqs).toEqual(freqs.slice().sort(ascending));
-    expect(soundNotes("fever").some((n) => n.endFreq !== undefined && n.endFreq > n.freq)).toBe(
-      true,
-    );
-  });
-
   it("quizOpen は上がったまま終わる", () => {
     const freqs = tones("quizOpen")
       .filter((note) => note.source === "triangle")
@@ -92,22 +104,13 @@ describe("音の形", () => {
     expect(roll.every((gap, i) => i === 0 || gap <= (roll[i - 1] ?? 0))).toBe(true);
   });
 
-  it("quizRanking は小さい音から始まって、最後に一打で終わる", () => {
-    const notes = soundNotes("quizRanking");
-    const hit = notes.filter((note) => note.start >= 1);
-    expect(hit.length).toBeGreaterThan(0);
-    const rattles = notes.filter((note) => note.source === "noise" && note.start < 1);
-    expect(rattles.length).toBeGreaterThanOrEqual(8);
-    expect(rattles[0]?.peak).toBeLessThan(rattles.at(-1)?.peak ?? 0);
-  });
-
   it("秒読みの最後の 1 つは、通常の 1 つより高い", () => {
     const normal = soundNotes("quizTick")[0];
     const final = soundNotes("quizTickFinal")[0];
     expect(final?.freq).toBeGreaterThan(normal?.freq ?? Infinity);
   });
 
-  // 実機の player で offline 描画した最大の振幅は、tick 0.18 / final 0.18 (highTip は 0.28 ほど)。
+  // 実機の player で offline 描画した最大の振幅は、tick 0.18 / final 0.18 。
   // 1 kHz の短い音は包絡で大半を失うので、音符の音量は上限近くにして、立ち上がりを遅めにしてある。
   it("秒読みは 1 音で 80〜100 ミリ秒で、聞こえる大きさ (音符の音量は上限の 8 割以上) にする", () => {
     for (const name of ["quizTick", "quizTickFinal"] as const) {
@@ -127,11 +130,58 @@ describe("音の形", () => {
   });
 });
 
-describe("tipSoundName", () => {
-  it("しきい値の金額で鳴らし分ける", () => {
-    expect(tipSoundName(HIGH_SUPERCHAT_MIN_AMOUNT - 1)).toBeNull();
-    expect(tipSoundName(HIGH_SUPERCHAT_MIN_AMOUNT)).toBe("highTip");
-    expect(tipSoundName(SUPERCHAT_CONFETTI_MIN_AMOUNT - 1)).toBe("highTip");
-    expect(tipSoundName(SUPERCHAT_CONFETTI_MIN_AMOUNT)).toBe("highTipBig");
+describe("pickSample", () => {
+  const variants = ["fever-crowd-cheer-win", "fever-hooray", "fever-short-crowd-cheer"] as const;
+
+  it("注入された乱数で一様に選び、すべての変種に届く", () => {
+    const picked = [0, 0.34, 0.67].map((value) => pickSample(variants, () => value));
+    expect(picked).toEqual(variants);
+  });
+
+  it("乱数が 1 に届いても範囲を超えない", () => {
+    expect(pickSample(variants, () => 1)).toBe("fever-short-crowd-cheer");
+  });
+
+  it("変種が 1 つなら、乱数に関わらずそれを返す", () => {
+    expect(pickSample(["high-tip-register"], () => 0.9)).toBe("high-tip-register");
+  });
+});
+
+describe("録音の長さ", () => {
+  // WAV の先頭 (RIFF のチャンク) を読み、形式と実際の長さを返す。
+  const readWav = (name: string) => {
+    const bytes = readFileSync(new URL(`./assets/${name}.wav`, import.meta.url));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let offset = 12;
+    let format = { channels: 0, sampleRate: 0, bits: 0 };
+    while (offset + 8 <= bytes.byteLength) {
+      const id = bytes.toString("ascii", offset, offset + 4);
+      const size = view.getUint32(offset + 4, true);
+      if (id === "fmt ") {
+        format = {
+          channels: view.getUint16(offset + 10, true),
+          sampleRate: view.getUint32(offset + 12, true),
+          bits: view.getUint16(offset + 22, true),
+        };
+      } else if (id === "data") {
+        const seconds = size / (format.sampleRate * format.channels * (format.bits / 8));
+        return { ...format, seconds };
+      }
+      offset += 8 + size + (size % 2);
+    }
+    throw new Error(`${name}.wav has no data chunk`);
+  };
+
+  it.each(SAMPLE_NAMES)("%s は mono・44.1 kHz・16 bit で、宣言した長さを超えない", (name) => {
+    const wav = readWav(name);
+    expect(wav).toMatchObject({ channels: 1, sampleRate: 44100, bits: 16 });
+    // 宣言した長さは、同時に鳴る数を数える (limiter) のに使う。短すぎると、鳴っているのに数えない。
+    expect(SAMPLE_DURATION_S[name]).toBeGreaterThanOrEqual(wav.seconds - 0.001);
+    expect(SAMPLE_DURATION_S[name] - wav.seconds).toBeLessThan(0.05);
+  });
+
+  it("録音の効果音の長さは、いちばん長い変種で数える", () => {
+    expect(soundDurationMs("fever")).toBe(SAMPLE_DURATION_S["fever-short-crowd-cheer"] * 1000);
+    expect(soundDurationMs("highTip")).toBe(SAMPLE_DURATION_S["high-tip-register"] * 1000);
   });
 });

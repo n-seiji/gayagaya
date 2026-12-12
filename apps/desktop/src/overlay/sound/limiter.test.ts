@@ -21,13 +21,13 @@ const run = (triggers: readonly (readonly [number, SoundName])[]): readonly numb
 };
 
 describe("decideSound の間隔", () => {
-  it("スパチャ音は 1.5 秒未満の連続を捨てる (小さい音と大きい音は同じ枠)", () => {
+  it("スパチャ音は 1.5 秒未満の連続を捨てる", () => {
     expect(MIN_GAP_MS.tip).toBeGreaterThanOrEqual(1500);
     const gap = MIN_GAP_MS.tip;
     expect(
       run([
         [0, "highTip"],
-        [gap - 1, "highTipBig"],
+        [gap - 1, "highTip"],
         [gap, "highTip"],
       ]),
     ).toEqual([0, gap]);

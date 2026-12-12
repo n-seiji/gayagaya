@@ -21,7 +21,6 @@ type RateGroup =
 
 const RATE_GROUP: Readonly<Record<SoundName, RateGroup>> = {
   highTip: "tip",
-  highTipBig: "tip",
   barrage: "barrage",
   fever: "fever",
   milestone: "milestone",
@@ -34,7 +33,7 @@ const RATE_GROUP: Readonly<Record<SoundName, RateGroup>> = {
 
 /** グループごとの、次の音を鳴らせるまでの最小の間隔 (ミリ秒)。 */
 export const MIN_GAP_MS: Readonly<Record<RateGroup, number>> = {
-  // スパチャは続けて届く。上部の表示は 1 件ずつだが、金額の大小で鳴らし分けるので同じ枠で数える。
+  // スパチャは続けて届く。上部の表示は 1 件ずつ。
   tip: 1500,
   // 画面の弾幕は同じ文面で 20 秒空ける。文面が違えば続けて出るが、音は 20 秒に 1 回にとどめる。
   barrage: BARRAGE_WALL_COOLDOWN_MS,

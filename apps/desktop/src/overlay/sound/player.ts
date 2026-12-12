@@ -1,4 +1,6 @@
-import type { Note } from "./sounds";
+import { dataUrlToArrayBuffer } from "./dataUrl";
+import { SAMPLE_DATA_URLS } from "./samples";
+import { pickSample, SAMPLE_NAMES, type Note, type SampleName, type Sound } from "./sounds";
 
 /** 全体の音量。小さめにして、重なっても部屋で大きすぎないようにする。 */
 export const MASTER_LEVEL = 0.35;
@@ -15,33 +17,49 @@ const NOISE_SECONDS = 1;
 const START_LEAD_S = 0.01;
 
 export type SoundPlayer = Readonly<{
-  /** 音を予約して鳴らす。壊れても例外は投げない。 */
-  play: (notes: readonly Note[]) => void;
+  /** 音を予約して鳴らす。壊れても例外は投げない。録音がまだ復号できていなければ、何も鳴らさない。 */
+  play: (sound: Sound) => void;
   /** `false` にすると、音量を短く下げてから、鳴っている音をすべて止める。`true` で戻す。 */
   setAudible: (audible: boolean) => void;
 }>;
 
 type Voice = Readonly<{ stop: () => void }>;
 
+type Graph = Readonly<{
+  ctx: AudioContext;
+  master: GainNode;
+  noise: AudioBuffer;
+  /** 復号できた録音。復号は非同期なので、最初のうちは空で、あとから埋まる。 */
+  samples: Map<SampleName, AudioBuffer>;
+}>;
+
+export type SoundPlayerOptions = Readonly<{
+  /** 録音の data URL。 */
+  sampleData?: Readonly<Record<SampleName, string>>;
+  /** 録音の変種を選ぶ乱数 (0 以上 1 未満)。 */
+  random?: () => number;
+}>;
+
 export const createSoundPlayer = (
   createContext: () => AudioContext = () => new AudioContext(),
   warn: (message: string, error?: unknown) => void = (message, error) =>
     console.warn(message, error),
+  { sampleData = SAMPLE_DATA_URLS, random = Math.random }: SoundPlayerOptions = {},
 ): SoundPlayer => {
-  let graph: { ctx: AudioContext; master: GainNode; noise: AudioBuffer } | undefined;
+  let graph: Graph | undefined;
   let audible = true;
   let warned = false;
   const voices = new Set<Voice>();
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const warnOnce = (error?: unknown): void => {
+  const warnOnce = (error?: unknown, reason = "the audio context could not start"): void => {
     if (warned) return;
     warned = true;
-    warn("Sound effects are unavailable: the audio context could not start.", error);
+    warn(`Sound effects are unavailable: ${reason}.`, error);
   };
 
   // AudioContext は最初に鳴らすときまで作らない (鳴らさない人の窓で音声の経路を開かない)。
-  const ensureGraph = (): NonNullable<typeof graph> => {
+  const ensureGraph = (): Graph => {
     if (graph) return graph;
     const ctx = createContext();
     const compressor = ctx.createDynamicsCompressor();
@@ -57,11 +75,53 @@ export const createSoundPlayer = (
     const noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * NOISE_SECONDS), ctx.sampleRate);
     const samples = noise.getChannelData(0);
     for (let i = 0; i < samples.length; i += 1) samples[i] = Math.random() * 2 - 1;
-    graph = { ctx, master, noise };
-    return graph;
+    const created: Graph = { ctx, master, noise, samples: new Map() };
+    graph = created;
+    decodeSamples(created);
+    return created;
   };
 
-  const scheduleNote = (g: NonNullable<typeof graph>, note: Note, origin: number): void => {
+  // 録音は最初の 1 回を待たせないよう、context を作った時点で全部の復号を始める。
+  // 間に合わなかった回と、復号に失敗した録音は鳴らさない (合成の音で代わりはしない)。
+  const decodeSamples = ({ ctx, samples }: Graph): void => {
+    for (const name of SAMPLE_NAMES) {
+      void (async () => {
+        try {
+          samples.set(name, await ctx.decodeAudioData(dataUrlToArrayBuffer(sampleData[name])));
+        } catch (error) {
+          warnOnce(error, `the sound "${name}" could not be decoded`);
+        }
+      })();
+    }
+  };
+
+  // 始まった音源を、止める対象として登録する。始まらなかった音は終わりも来ないので、登録せず、つないだ分だけ外す。
+  const launch = (source: AudioScheduledSourceNode, envelope: AudioNode, start: number): void => {
+    const voice: Voice = {
+      stop: () => {
+        try {
+          source.stop();
+        } catch {
+          // まだ始まっていない・すでに止まっている音を止めようとしただけ。
+        }
+      },
+    };
+    source.onended = () => {
+      voices.delete(voice);
+      source.disconnect();
+      envelope.disconnect();
+    };
+    try {
+      source.start(start);
+    } catch (error) {
+      source.disconnect();
+      envelope.disconnect();
+      throw error;
+    }
+    voices.add(voice);
+  };
+
+  const scheduleNote = (g: Graph, note: Note, origin: number): void => {
     const { ctx, master } = g;
     const start = origin + note.start;
     const end = start + note.duration;
@@ -92,33 +152,23 @@ export const createSoundPlayer = (
       osc.connect(envelope);
       source = osc;
     }
-    const voice: Voice = {
-      stop: () => {
-        try {
-          source.stop();
-        } catch {
-          // まだ始まっていない・すでに止まっている音を止めようとしただけ。
-        }
-      },
-    };
-    source.onended = () => {
-      voices.delete(voice);
-      source.disconnect();
-      envelope.disconnect();
-    };
-    try {
-      source.start(start);
-    } catch (error) {
-      // 始まらなかった音は終わりも来ないので、登録せず、つないだ分だけ外す。
-      source.disconnect();
-      envelope.disconnect();
-      throw error;
-    }
-    voices.add(voice);
+    launch(source, envelope, start);
     source.stop(end + 0.02);
   };
 
-  const play: SoundPlayer["play"] = (notes) => {
+  const scheduleSample = (g: Graph, name: SampleName, gain: number, origin: number): void => {
+    const buffer = g.samples.get(name);
+    if (!buffer) return;
+    const level = g.ctx.createGain();
+    level.gain.value = gain;
+    level.connect(g.master);
+    const source = g.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(level);
+    launch(source, level, origin);
+  };
+
+  const play: SoundPlayer["play"] = (sound) => {
     if (!audible) return;
     try {
       const g = ensureGraph();
@@ -135,7 +185,11 @@ export const createSoundPlayer = (
         return;
       }
       const origin = g.ctx.currentTime + START_LEAD_S;
-      for (const note of notes) scheduleNote(g, note, origin);
+      if (sound.kind === "notes") {
+        for (const note of sound.notes) scheduleNote(g, note, origin);
+      } else {
+        scheduleSample(g, pickSample(sound.variants, random), sound.gain, origin);
+      }
     } catch (error) {
       warnOnce(error);
     }

@@ -17,7 +17,6 @@ import { applyMilestoneComment, baselineMilestoneState } from "./milestones";
 import { createQuizLayer } from "./quiz";
 import { createReactionLayer } from "./reactions";
 import { createSoundEngine } from "./sound/engine";
-import { tipSoundName } from "./sound/sounds";
 import { createSpotlightLayer } from "./spotlight";
 import "./style.css";
 import { visibleHeightPx } from "./viewport";
@@ -53,13 +52,8 @@ const comments = createCommentLayer(stage, {
   },
 });
 const fever = createFeverLayer(stage);
-// 音は、カードが画面に出る瞬間に鳴らす。金額が大きいと音が 1 段増える。
-const spotlight = createSpotlightLayer(stage, {
-  onShow: (amount) => {
-    const name = tipSoundName(amount);
-    if (name !== null) sound.play(name);
-  },
-});
+// 音は、カードが画面に出る瞬間に鳴らす。
+const spotlight = createSpotlightLayer(stage, { onShow: () => sound.play("highTip") });
 const gauges = createGaugeLayer(stage);
 const quiz = createQuizLayer(stage, sound);
 const reactions = createReactionLayer(stage, {

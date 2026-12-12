@@ -67,7 +67,7 @@ const exitFrames = (reduced: boolean): Keyframe[] =>
 // 続けて届く高額スパチャで、5 秒おきに効果音を鳴らし続けさせないため (設計書 8.9)。
 export const createSpotlightLayer = (
   stage: HTMLElement,
-  hooks: { onShow: (amount: number) => void },
+  hooks: { onShow: () => void },
 ): { enqueue(comment: Comment): void } => {
   const present = (
     comment: Comment & { superchatAmount: number },
@@ -75,7 +75,7 @@ export const createSpotlightLayer = (
   ): (() => void) => {
     const node = buildCard(comment, comment.superchatAmount);
     stage.appendChild(node);
-    if (!waited) hooks.onShow(comment.superchatAmount);
+    if (!waited) hooks.onShow();
     const reduced = prefersReducedMotion();
     node.animate(enterFrames(reduced), {
       duration: reduced ? FADE_MS : ENTER_MS,

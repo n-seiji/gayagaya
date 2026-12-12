@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSoundEngine } from "./engine";
 import type { SoundPlayer } from "./player";
-import { soundNotes } from "./sounds";
+import { getSound } from "./sounds";
 
 const fakePlayer = () => {
   const play = vi.fn<SoundPlayer["play"]>();
@@ -29,7 +29,7 @@ describe("createSoundEngine", () => {
     engine.play("highTip");
     engine.play("highTip");
     expect(play).toHaveBeenCalledTimes(1);
-    expect(play).toHaveBeenCalledWith(soundNotes("highTip"));
+    expect(play).toHaveBeenCalledWith(getSound("highTip"));
   });
 
   it("消音にすると、何も予約せず、プレイヤーも止める", () => {
@@ -71,6 +71,6 @@ describe("createSoundEngine", () => {
     engine.startQuizTicks(6_000);
     vi.advanceTimersByTime(6_000);
     expect(play).toHaveBeenCalledTimes(5);
-    expect(play).toHaveBeenLastCalledWith(soundNotes("quizTickFinal"));
+    expect(play).toHaveBeenLastCalledWith(getSound("quizTickFinal"));
   });
 });

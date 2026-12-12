@@ -1,5 +1,10 @@
 /// <reference types="@electron-forge/plugin-vite/forge-vite-env" />
 declare module "*.css";
+// 録音は Vite の `?inline` で data URL (文字列) として取り込む (overlay/sound/samples.ts)。
+declare module "*.wav?inline" {
+  const dataUrl: string;
+  export default dataUrl;
+}
 
 // 操作窓の renderer 名 (`control_window`) に対応する、Forge Vite plugin が差し込む定数。
 declare const CONTROL_WINDOW_VITE_DEV_SERVER_URL: string | undefined;

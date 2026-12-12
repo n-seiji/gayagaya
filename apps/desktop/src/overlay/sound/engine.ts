@@ -1,7 +1,7 @@
 import { createLimiterState, decideSound, type LimiterState } from "./limiter";
 import { createSoundPlayer, type SoundPlayer } from "./player";
 import { startQuizTicks } from "./quizTicks";
-import { soundNotes, type SoundName } from "./sounds";
+import { getSound, type SoundName } from "./sounds";
 
 export type SoundEngine = Readonly<{
   /** 間引きを通ったときだけ鳴らす。消音のときは何もしない。 */
@@ -29,7 +29,7 @@ export const createSoundEngine = (
     if (!enabled) return;
     const decision = decideSound(limiter, name, now());
     limiter = decision.state;
-    if (decision.play) player.play(soundNotes(name));
+    if (decision.play) player.play(getSound(name));
   };
 
   const stopQuizTicks = (): void => {
