@@ -1,9 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220" role="img" aria-label="gaya"><title>gaya</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220" role="img" aria-label="gayagaya"><title>gayagaya</title>
   <defs><clipPath id="t"><rect width="220" height="220" rx="50"/></clipPath></defs>
   <g transform="translate(0 0) scale(1)">
     <rect width="220" height="220" rx="50" fill="#1c1a17"/>
-    <g clip-path="url(#t)">
-  <g class=""><path d="M34 62 L60 102 L86 62 L112 102 L138 62" fill="none" stroke="#ede8df" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/><circle cx="160" cy="92" r="7.5" fill="#ede8df"/><circle cx="181" cy="78" r="6" fill="#ede8df"/><circle cx="200" cy="90" r="4.5" fill="#ede8df"/></g>
-  <g class=""><path d="M82 122 L108 162 L134 122 L160 162 L186 122" fill="none" stroke="#ffcb3d" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/><circle cx="60" cy="152" r="7.5" fill="#ffcb3d"/><circle cx="39" cy="138" r="6" fill="#ffcb3d"/><circle cx="20" cy="150" r="4.5" fill="#ffcb3d"/></g></g>
+    <g clip-path="url(#t)"><defs><clipPath id="s"><rect x="27.5" y="27.5" width="165" height="105" rx="14.5"/></clipPath></defs>
+  <rect x="24" y="24" width="172" height="112" rx="18" fill="#2e2a24" stroke="#ede8df" stroke-width="7"/>
+  <g clip-path="url(#s)">
+    <g class=""><rect x="104" y="42" width="120" height="18" rx="9" fill="#ffcb3d"/></g>
+    <g class=""><path d="M42 70 l12 20 l12 -20 l12 20 l12 -20" fill="none" stroke="#ede8df" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><rect x="104" y="72" width="54" height="16" rx="8" fill="#ede8df"/></g>
+    <g class=""><rect x="58" y="102" width="84" height="18" rx="9" fill="#ff6b5e"/><path d="M170 122 C156 110 160 96 170 104 C180 96 184 110 170 122 Z" fill="#5fd6b0"/></g>
+  </g>
+  <g class=""><circle cx="38" cy="182" r="16" fill="#ede8df"/><ellipse cx="38" cy="218" rx="24" ry="23.2" fill="#ede8df"/></g><g class=""><circle cx="84" cy="178" r="17" fill="#ffcb3d"/><ellipse cx="84" cy="216.25" rx="25.5" ry="24.65" fill="#ffcb3d"/><path d="M64.45 206.9 L58.5 159.3 M103.55 206.9 L109.5 159.3" stroke="#ffcb3d" stroke-width="10.2" stroke-linecap="round"/></g><g class=""><circle cx="134" cy="182" r="16" fill="#5fd6b0"/><ellipse cx="134" cy="218" rx="24" ry="23.2" fill="#5fd6b0"/></g><g class=""><circle cx="180" cy="178" r="17" fill="#ede8df"/><ellipse cx="180" cy="216.25" rx="25.5" ry="24.65" fill="#ede8df"/><path d="M160.45 206.9 L154.5 159.3 M199.55 206.9 L205.5 159.3" stroke="#ede8df" stroke-width="10.2" stroke-linecap="round"/></g></g>
     <rect x="1" y="1" width="218" height="218" rx="49" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="2"/>
   </g></svg>
