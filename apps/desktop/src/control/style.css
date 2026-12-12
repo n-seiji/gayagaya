@@ -12,6 +12,9 @@
   --text-muted: #a3a7b5;
   --text-faint: #8a8f9e;
   --accent: #ffcb3d;
+  --mark-yellow: var(--accent);
+  --mark-coral: #ff6b5e;
+  --mark-mint: #5fd6b0;
   --accent-ink: #1f1600;
   --danger: #ff8a80;
   --warn: #ff9a4a;
@@ -89,10 +92,27 @@ body {
 
 h1 {
   margin: 0;
-  font-size: var(--text-xl);
-  font-weight: 800;
-  letter-spacing: -0.03em;
   line-height: 1;
+}
+
+/* ワードマーク。字ごとに傾けた輪郭の SVG。高さで大きさを決め、色の無い字は周りの文字色。 */
+.wordmark {
+  display: block;
+  width: auto;
+  height: 32px;
+  fill: currentColor;
+}
+
+.wordmark-yellow {
+  fill: var(--mark-yellow);
+}
+
+.wordmark-coral {
+  fill: var(--mark-coral);
+}
+
+.wordmark-mint {
+  fill: var(--mark-mint);
 }
 
 /* 署名: 文字が点にほどけて横へ流れる 2 本の列。a は右へ、b は左へ (アイコンと同じ)。 */

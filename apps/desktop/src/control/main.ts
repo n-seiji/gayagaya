@@ -6,6 +6,7 @@ import { createLists } from "./lists";
 import { createQuizPanel } from "./quizPanel";
 import { renderRoomPanel, type RoomActions } from "./roomPanel";
 import { trailSvg } from "./trail";
+import { wordmark } from "./wordmark";
 import "./style.css";
 
 // 操作窓の renderer。表示だけを持ち、鍵にもサーバーへの通信にも触れない (設計書 8.1)。
@@ -118,7 +119,9 @@ const lists = createLists((id) =>
 // 左は参加の案内と操作、右はコメントと人。右だけが長くなるので、列を分けて右を中で流す。
 const side = el("div", "side");
 const brand = el("header", "brand");
-brand.append(el("h1", undefined, "gayagaya"), trailSvg(TRAIL_MARK, "trail trail-mark"));
+const title = el("h1");
+title.append(wordmark());
+brand.append(title, trailSvg(TRAIL_MARK, "trail trail-mark"));
 side.append(brand, roomSlot, quizPanel.element, message, switches);
 app.append(side, lists.element);
 
