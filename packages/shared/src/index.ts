@@ -10,3 +10,4 @@ export * from "./sealedBody";
 export * from "./signature";
 export * from "./superchat";
 export * from "./types";
+export * from "./wordmark";
