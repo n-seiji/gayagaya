@@ -35,7 +35,7 @@ The server only relays messages. Comments are kept on the host's Mac, and the se
 - **Tip amounts.** A comment can carry an amount (100 to 10,000) shown in color. Amounts are shown with 💰 and are not money; nothing is charged.
 - **Effects.** Short comments are drawn bigger. The same text repeated by several people turns into a wall of 弾幕.
   Busy moments trigger FEVER, with a glowing screen edge. Reactions have their own effects when many pile up.
-- **Sound.** Big moments (large tips, a wall of 弾幕, FEVER, a total-amount milestone, and each step of a quiz) also play a short sound, only on the host's Mac. Turn it off with **Sound** in the control window.
+- **Sound.** Big moments (large tips, a wall of 弾幕, FEVER, a total-amount milestone, and each step of a quiz) also play a short sound, only on the host's Mac: recorded sounds for large tips, FEVER, milestones and the quiz ranking, synthesized ones for the rest. Turn it off with **Sound** in the control window.
 - **Quiz.** The host can run a four-choice question from the desktop app. The question and choices appear on the host's screen,
   the audience taps A, B, C or D on their phones (20 seconds, one answer each), and the screen shows the correct answer, how many picked each choice,
   who got it right fastest, and a ranking. People who got it right see a "Correct!" on their phone with their rank and streak.
@@ -145,6 +145,8 @@ Not verified: sign-in with real Google credentials has not been tested; the flow
 - `apps/desktop`: the Electron host app (control window and overlay).
 
 The design document is [docs/design.md](docs/design.md). It is written in Japanese.
+
+The recorded sound effects are CC0; their sources and authors are in [apps/desktop/src/overlay/sound/assets/CREDITS.md](apps/desktop/src/overlay/sound/assets/CREDITS.md).
 
 ## Status
 
