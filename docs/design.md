@@ -168,7 +168,7 @@ packages/shared/
   src/directions.ts       向きの定義
   src/flowShape.ts        向きごとの道の形 (まっすぐ・ジグザグ・カーブ) と、その波の計算 (オーバーレイと投稿ページで共通)
   src/superchat.ts        スパチャの金額と色の定義 (色は発表者の画面用の color と、画面部品用の uiColor)
-  src/signature.ts        署名 (文字が点にほどけて流れる 2 本の列) の座標。SVG は操作窓と投稿ページがそれぞれ組む
+  src/mark.ts             アイコンの絵 (スクリーンと客席) の座標と色の役割。SVG は投稿ページが組む
   src/wordmark.ts         ワードマーク (gayagaya) の字形 (Lilita One の輪郭 8 文字、a の色)。出典と licence を冒頭に書く。SVG は操作窓と投稿ページがそれぞれ組む
   src/reactions.ts        リアクションの種類、コンボのしきい値
   src/quiz.ts             クイズの選択肢・制限時間・上限の定数と、ホスト・参加者・サーバーのメッセージのスキーマ (→ 4.8)
@@ -206,9 +206,9 @@ apps/server/              conf-board と同じ形
   src/web/                投稿ページ (フレームワークなし)
     main.ts               パスを見て、案内の画面かルームの画面かを選ぶ
     landing.ts            ルーム以外のパスの案内の画面
-    entry.ts              入口の画面 (案内・参加・ログイン・行き止まり) の骨組み。上半分に署名、下にワードマークと一言
-    trail.ts              署名 (文字が点にほどけて流れる 2 本の列) の SVG。座標は shared の signature.ts
-    eggBurst.ts / eggPlay.ts  署名を触るとコメントが流れる隠し演出 (案内は出さない。連打すると 1 度だけ「弾幕！」)。決める部分と描く部分を分けてある
+    entry.ts              入口の画面 (案内・参加・ログイン・行き止まり) の骨組み。上半分にアイコンの絵、下にワードマークと一言
+    mark.ts               アイコンの絵の SVG。座標は shared の mark.ts、色と動きは style.css の `.mark-*`
+    eggBurst.ts / eggPlay.ts  アイコンの絵を触るとコメントが流れる隠し演出 (案内は出さない。連打すると 1 度だけ「弾幕！」)。決める部分と描く部分を分けてある
     roomFlow.ts           ルームの確認、参加の有無で参加画面と投稿ページを切り替える
     join.ts               ニックネームを入れて参加する画面
     signIn.ts / signInError.ts  Google ログイン必須のルームの、ログイン前の画面と、戻ったときの `?error=` の読み取り
@@ -230,7 +230,7 @@ apps/server/              conf-board と同じ形
     directions.ts         向きの矢印アイコン
     api.ts                fetch と応答の検証 (shared のスキーマ)
     dom.ts / motion.ts    DOM の小道具と、揺れなどの短い動き
-    wordmark.ts           ブランド表示 (ワードマークの SVG と、上部のバーの署名)
+    wordmark.ts           ブランド表示 (ワードマークの SVG と、上部のバーのブランド)
     style.css
 apps/desktop/             twin と同じ形
   forge.config.mts        Electron Forge の設定 (`packagerConfig.icon` は `./assets/icon`)
@@ -283,7 +283,6 @@ apps/desktop/             twin と同じ形
     roomPanel.ts          ルーム欄 (状態ごとの表示、参加用 URL、期限、ボタン)
     qr.ts                 参加用 URL の QR コード (SVG)
     directions.ts         コメントの向きを一覧に出す矢印
-    trail.ts              署名の SVG (参加ページの trail.ts と同じ。バンドルが別なので写して持つ)
     wordmark.ts           ワードマークの SVG (参加ページの wordmark.ts と同じ。同じく写して持つ)
     lists.ts              コメント一覧とユーザー一覧
     dom.ts                DOM の小道具と、金額・時刻の表示
@@ -294,13 +293,20 @@ apps/desktop/             twin と同じ形
 動くのは README の GIF (`docs/assets/gaya-*.gif`) だけで、ダーク / ライトの配色に合わせて `<picture>` で切り替える。
 投稿ページの favicon は `apps/server/public/favicon.svg`。
 アイコンの絵は「スクリーンと客席」: 発表の画面をコメント (黄と赤の棒、「ww」、ハート) が横切り、下に観客が 4 人並んで 2 人が手を挙げる。
-発表者と見ている人がワイワイしている様子を、ひと目で分かるようにした (2026-12-12 に決めた。前の絵は署名と同じジグザグ 2 本で、形はきれいだが何のアプリか読み取れなかった)。
-favicon は小さく表示されるので、コメント 2 本・観客 3 人に減らした版を使う。投稿ページと操作窓の署名 (ジグザグ 2 本) は変えていない。
+発表者と見ている人がワイワイしている様子を、ひと目で分かるようにした (2026-12-12 に決めた。前の絵はジグザグ 2 本で、形はきれいだが何のアプリか読み取れなかった)。
+favicon は小さく表示されるので、コメント 2 本・観客 3 人に減らした版を使う。
+
+アイコンの絵は、入口の画面にも出す (2026-12-12 に決めた。前は文字が点にほどけて流れるジグザグ 2 本の「署名」を出していたが、プロダクトの顔を 1 つにするため置き換えた。署名はきれいだったが、何のアプリかは伝えなかった)。
+- 出す所は入口の画面 (案内・参加・ログイン・行き止まり) の上半分だけ。投稿ページの上部のバーと操作窓の見出しは、ワードマークだけで、小さい絵は置かない。操作窓にはこの絵を大きく出す画面も無い
+- 角丸の台は描かず、暗い地へ直に描く (台つきのアイコンを画像として貼ると、地に角丸の四角が浮き、色も CSS の変数に従えない)。座標は `packages/shared/src/mark.ts` にアイコン (`docs/assets/icon-dark.svg`) の 220 x 220 のまま置き、SVG は投稿ページが `createElementNS` で組む。観客の体は viewBox の下端で切れる
+- 色は役割だけをデータに持ち、実際の色は CSS で決める: 黄・珊瑚・ミントは `--mark-yellow` / `--mark-coral` / `--mark-mint`、枠と白い人と「ww」は文字色 (`currentColor`)、画面の面は `--surface`
+- 動き: コメント 3 行が右から入って止まり、左へ抜ける。手を挙げた 2 人が小さく弾む (README の GIF と同じ 3.2 秒の繰り返し)。動きを減らす設定 (`prefers-reduced-motion`) のときは動かさず、止まった絵のままにする (`no-preference` のときだけ動かす)
+- 隠し演出 (`eggPlay.ts`) の触る的はこの絵。ボタンとして読み上げられ、名前は「Make some noise」。触ると観客が跳ね、絵のある領域にコメント (www・888・草など) が流れる。8 回を 3 秒以内に触ると 1 度だけ「弾幕！」の壁になる。動きを減らす設定のときは流さず、画面のコメントが一瞬薄くなるだけ
 
 ワードマーク: 名前の「gayagaya」は、フォント Lilita One の輪郭に、字ごとの傾き (-7〜8 度) と縦のずれ (±3〜4px) を付けた SVG で出す (2026-12-12 に決めた。ただの太字では、ガヤガヤと騒がしいアプリの名前に見えず、生き生きしなかったため)。
 4 つの a だけ黄 (`--accent`)、珊瑚 (`#ff6b5e`)、ミント (`#5fd6b0`)、黄の順に色を付け、ほかの字は周りの文字色 (`currentColor`)。傾けた角がはみ出すので viewBox に 10 の余白を持つ。
 入口の画面 (大きく)、投稿ページの上部のバー、操作窓の左上に出す。高さで大きさを決め、`role="img"` と `aria-label="gayagaya"` を付ける。動かさない (傾きはアニメーションではない)。
-字形は `packages/shared/src/wordmark.ts` に 1 度だけ置き、SVG は操作窓と投稿ページがそれぞれ組む (署名と同じ)。
+字形は `packages/shared/src/wordmark.ts` に 1 度だけ置き、SVG は操作窓と投稿ページがそれぞれ組む。
 出典: Lilita One、Copyright (c) 2011 Juan Montoreano (Reserved Font Name "Lilita")、SIL Open Font License 1.1。上流の `LilitaOne-Regular.ttf` (google/fonts の `ofl/lilitaone`) を 58px で輪郭にした。
 輪郭にしたのは、Web フォントを配ると読み込みが 1 つ増え、フォントが届くまで字が変わり、操作窓には同梱も要るため。PNG にしなかったのは、拡大でにじみ、文字色に追従できないため。
 
@@ -927,7 +933,7 @@ type ParticipantEvent = // その人の接続にだけ送る。他の人の情�
 - エラー: サーバーが `{ error }` を返したときはその文をそのまま出す。応答が読めない、想定の形でない、通信できないときは「Something went wrong. Try again.」を出し、詳細は `console.error` に残す。
   ルームの期限が切れたあとの投稿は 404 になり、「This room doesn't exist. …」が投稿のエラーとして出る
 - サーバーの応答は `@gayagaya/shared` のスキーマ (`apiErrorResponseSchema`、`roomInfoSchema`、`meResponseSchema` など) で境界で検証する
-- 動きを減らす設定 (`prefers-reduced-motion`) のときは、飛ばす演出、揺れ、送信ボタンの輪を止める
+- 動きを減らす設定 (`prefers-reduced-motion`) のときは、飛ばす演出、揺れ、送信ボタンの輪、入口の絵の動きを止める
 - スマホで使う前提の幅にする
 
 ## 8. デスクトップアプリ
