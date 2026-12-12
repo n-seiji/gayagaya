@@ -1,6 +1,7 @@
 export * from "./constants";
 export * from "./directions";
 export * from "./flowShape";
+export * from "./mark";
 export * from "./publicKey";
 export * from "./quiz";
 export * from "./reactions";
