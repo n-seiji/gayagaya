@@ -104,9 +104,7 @@ a {
 
 .wordmark-large {
   --wordmark-height: calc(var(--text-hero) * 1.4);
-  align-self: flex-start;
-  /* viewBox の余白 (10/86.3) ぶん左へ寄せ、一言の左端と字の左端を揃える */
-  margin-left: calc(var(--wordmark-height) * -0.116);
+  align-self: center;
 }
 
 .wordmark-yellow {
@@ -272,12 +270,14 @@ a {
   margin: calc(-1 * var(--space-2)) 0 var(--space-4);
   color: var(--text-muted);
   font-size: var(--text-lg);
+  text-align: center;
 }
 
 .entry-note {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
+  text-align: center;
 }
 
 .entry-form {

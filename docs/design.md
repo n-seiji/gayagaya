@@ -305,7 +305,7 @@ favicon は小さく表示されるので、コメント 2 本・観客 3 人に
 
 ワードマーク: 名前の「gayagaya」は、フォント Lilita One の輪郭に、字ごとの傾き (-7〜8 度) と縦のずれ (±3〜4px) を付けた SVG で出す (2026-12-12 に決めた。ただの太字では、ガヤガヤと騒がしいアプリの名前に見えず、生き生きしなかったため)。
 4 つの a だけ黄 (`--accent`)、珊瑚 (`#ff6b5e`)、ミント (`#5fd6b0`)、黄の順に色を付け、ほかの字は周りの文字色 (`currentColor`)。傾けた角がはみ出すので viewBox に 10 の余白を持つ。
-入口の画面 (大きく)、投稿ページの上部のバー、操作窓の左上に出す。高さで大きさを決め、`role="img"` と `aria-label="gayagaya"` を付ける。動かさない (傾きはアニメーションではない)。
+入口の画面 (大きく)、投稿ページの上部のバー、操作窓の左上に出す。高さで大きさを決め、`role="img"` と `aria-label="gayagaya"` を付ける。動かさない (傾きはアニメーションではない)。入口の画面では、上の絵に合わせてワードマークと一言を中央に寄せる。
 字形は `packages/shared/src/wordmark.ts` に 1 度だけ置き、SVG は操作窓と投稿ページがそれぞれ組む。
 出典: Lilita One、Copyright (c) 2011 Juan Montoreano (Reserved Font Name "Lilita")、SIL Open Font License 1.1。上流の `LilitaOne-Regular.ttf` (google/fonts の `ofl/lilitaone`) を 58px で輪郭にした。
 輪郭にしたのは、Web フォントを配ると読み込みが 1 つ増え、フォントが届くまで字が変わり、操作窓には同梱も要るため。PNG にしなかったのは、拡大でにじみ、文字色に追従できないため。
