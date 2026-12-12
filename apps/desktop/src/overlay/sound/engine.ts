@@ -42,6 +42,7 @@ export const createSoundEngine = (
     setEnabled: (next) => {
       enabled = next;
       if (!next) stopQuizTicks();
+      else player.prepare();
       player.setAudible(next);
     },
     startQuizTicks: (closesAt) => {

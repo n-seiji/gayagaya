@@ -6,7 +6,13 @@ import { getSound } from "./sounds";
 const fakePlayer = () => {
   const play = vi.fn<SoundPlayer["play"]>();
   const setAudible = vi.fn<SoundPlayer["setAudible"]>();
-  return { play, setAudible, player: { play, setAudible } satisfies SoundPlayer };
+  const prepare = vi.fn<SoundPlayer["prepare"]>();
+  return {
+    play,
+    setAudible,
+    prepare,
+    player: { play, setAudible, prepare } satisfies SoundPlayer,
+  };
 };
 
 describe("createSoundEngine", () => {
@@ -72,5 +78,16 @@ describe("createSoundEngine", () => {
     vi.advanceTimersByTime(6_000);
     expect(play).toHaveBeenCalledTimes(5);
     expect(play).toHaveBeenLastCalledWith(getSound("quizTickFinal"));
+  });
+});
+
+describe("録音の準備", () => {
+  it("鳴らしてよい状態になったら、最初の音を待たせないよう先に準備する。消音では準備しない", () => {
+    const { player, prepare } = fakePlayer();
+    const engine = createSoundEngine(player, () => 0);
+    engine.setEnabled(false);
+    expect(prepare).not.toHaveBeenCalled();
+    engine.setEnabled(true);
+    expect(prepare).toHaveBeenCalledTimes(1);
   });
 });

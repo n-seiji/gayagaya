@@ -21,6 +21,8 @@ export type SoundPlayer = Readonly<{
   play: (sound: Sound) => void;
   /** `false` にすると、音量を短く下げてから、鳴っている音をすべて止める。`true` で戻す。 */
   setAudible: (audible: boolean) => void;
+  /** 録音の復号を先に始める。復号は非同期で、最初に鳴らす時点で始めると、その 1 回が鳴らない。 */
+  prepare: () => void;
 }>;
 
 type Voice = Readonly<{ stop: () => void }>;
@@ -58,7 +60,7 @@ export const createSoundPlayer = (
     warn(`Sound effects are unavailable: ${reason}.`, error);
   };
 
-  // AudioContext は最初に鳴らすときまで作らない (鳴らさない人の窓で音声の経路を開かない)。
+  // AudioContext は prepare か最初の再生まで作らない (消音のままの窓で音声の経路を開かない)。
   const ensureGraph = (): Graph => {
     if (graph) return graph;
     const ctx = createContext();
@@ -214,5 +216,13 @@ export const createSoundPlayer = (
     }, STOP_AFTER_FADE_MS);
   };
 
-  return { play, setAudible };
+  const prepare: SoundPlayer["prepare"] = () => {
+    try {
+      ensureGraph();
+    } catch (error) {
+      warnOnce(error);
+    }
+  };
+
+  return { play, setAudible, prepare };
 };

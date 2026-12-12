@@ -204,6 +204,30 @@ describe("createSoundPlayer", () => {
       return { ...audio, warn, player };
     };
 
+    it("prepare で先に復号しておけば、最初に鳴らす音が録音でも鳴る", async () => {
+      const { ctx, sources, player, warn } = await decoded();
+      player.prepare();
+      expect(ctx.decodeAudioData).toHaveBeenCalledTimes(SAMPLE_NAMES.length);
+      await flush();
+      player.play(FEVER);
+      expect(sources).toHaveLength(1);
+      expect(sources[0]?.start).toHaveBeenCalledTimes(1);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("prepare は AudioContext を作れなくても例外を投げない", () => {
+      const warn = vi.fn();
+      const player = createSoundPlayer(
+        () => {
+          throw new Error("no audio");
+        },
+        warn,
+        { sampleData: SAMPLE_DATA },
+      );
+      expect(() => player.prepare()).not.toThrow();
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
     it("最初に鳴らすときに、すべての録音の復号を始め、復号した録音を鳴らす", async () => {
       const { ctx, sources, gains, player, warn } = await decoded();
       player.play(OPEN);
