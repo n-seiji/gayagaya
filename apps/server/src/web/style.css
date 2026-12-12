@@ -13,6 +13,9 @@
   --text-muted: #a3a7b5;
   --text-faint: #8a8f9e;
   --accent: #ffcb3d;
+  --mark-yellow: var(--accent);
+  --mark-coral: #ff6b5e;
+  --mark-mint: #5fd6b0;
   --accent-ink: #1f1600;
   --danger: #ff8a80;
   --warn: #ff9a4a;
@@ -90,17 +93,32 @@ a {
     calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--space-4));
 }
 
-/* ワードマーク。画像は使わず、文字の太さと詰め具合で作る。 */
+/* ワードマーク。字ごとに傾けた輪郭の SVG。高さで大きさを決め、色の無い字は周りの文字色。 */
 .wordmark {
-  font-weight: 800;
-  font-size: var(--text-xl);
-  letter-spacing: -0.03em;
-  line-height: 1;
+  display: block;
+  flex: none;
+  width: auto;
+  height: var(--wordmark-height);
+  fill: currentColor;
 }
 
 .wordmark-large {
-  display: block;
-  font-size: var(--text-hero);
+  --wordmark-height: calc(var(--text-hero) * 1.4);
+  align-self: flex-start;
+  /* viewBox の余白 (10/86.3) ぶん左へ寄せ、一言の左端と字の左端を揃える */
+  margin-left: calc(var(--wordmark-height) * -0.116);
+}
+
+.wordmark-yellow {
+  fill: var(--mark-yellow);
+}
+
+.wordmark-coral {
+  fill: var(--mark-coral);
+}
+
+.wordmark-mint {
+  fill: var(--mark-mint);
 }
 
 /* 署名: 文字が点にほどけて横へ流れる 2 本の列。a は右へ、b は左へ (アイコンと同じ)。 */
@@ -129,6 +147,7 @@ a {
 }
 
 .brand {
+  --wordmark-height: 32px;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
