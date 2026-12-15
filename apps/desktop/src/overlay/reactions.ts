@@ -1,40 +1,14 @@
-import { REACTION_IDS, REACTIONS, type ReactionCounts } from "@gayagaya/shared";
+import { REACTION_IDS, REACTIONS, type ReactionCounts, type ReactionId } from "@gayagaya/shared";
 import { prefersReducedMotion } from "./motion";
 import { advanceCombo, createComboState, type ComboGauge, type ComboResult } from "./combo";
 import { playEffectByReaction } from "./effects";
+import { REACTION_SIZE_RANGE_PX, reactionMotion } from "./reactionMotion";
 
 /** 同時に画面に置けるリアクションの上限 (設計書 8.5)。超えた分は出さない。 */
 const MAX_REACTIONS_ON_SCREEN = 80;
 
-/** リアクションが浮いて消えるまでの時間 (ミリ秒、設計書 8.5)。 */
-const REACTION_FLOAT_DURATION_MS = 2500;
-
-/** 浮かぶ絵文字の大きさの範囲 (px)。大きさを散らして、まとめて出たときに単調にしない。 */
-const REACTION_SIZE_RANGE_PX = [32, 56] as const;
-/** 左右の揺れの幅の範囲 (px)。 */
-const SWAY_RANGE_PX = [8, 20] as const;
-/** 揺れに合わせて傾ける角度の上限 (度)。 */
-const MAX_TILT_DEG = 14;
-
 const randomBetween = (range: readonly [number, number]): number =>
   range[0] + Math.random() * (range[1] - range[0]);
-
-/** 下端から上へ浮かせるキーフレーム。画面の下端を抜けるまでは見せない (縁で切れて見えないように)。 */
-const floatFrames = (screenHeight: number, sway: number, tilt: number): Keyframe[] => [
-  { transform: `translate(0px, ${screenHeight}px) rotate(0deg)`, opacity: 0 },
-  { transform: `translate(0px, ${screenHeight - 80}px) rotate(0deg)`, opacity: 0, offset: 0.1 },
-  {
-    transform: `translate(${sway}px, ${screenHeight * 0.55}px) rotate(${tilt}deg)`,
-    opacity: 1,
-    offset: 0.25,
-  },
-  {
-    transform: `translate(${-sway}px, ${screenHeight * 0.25}px) rotate(${-tilt}deg)`,
-    opacity: 1,
-    offset: 0.6,
-  },
-  { transform: "translate(0px, -64px) rotate(0deg)", opacity: 0 },
-];
 
 export type ReactionLayerDeps = Readonly<{
   renderGauges: (gauges: readonly ComboGauge[]) => void;
@@ -59,30 +33,31 @@ export const createReactionLayer = (
     }
   };
 
-  // 1 回ぶんの表示 (設計書 8.5): 画面の下端から上へ浮かせながら消す。
-  const floatReaction = (emoji: string, delayMs: number): void => {
+  // 1 回ぶんの表示 (設計書 8.5): 絵文字ごとの動きで、出して消す。
+  const floatReaction = (reaction: ReactionId, emoji: string, delayMs: number): void => {
     if (reactionsOnScreen >= MAX_REACTIONS_ON_SCREEN) return;
 
     const node = document.createElement("div");
     node.className = "reaction-emoji";
     node.textContent = emoji;
-    const screenWidth = stage.clientWidth;
-    const screenHeight = stage.clientHeight;
     const size = randomBetween(REACTION_SIZE_RANGE_PX);
+    const motion = reactionMotion({
+      reaction,
+      screen: { width: stage.clientWidth, height: stage.clientHeight },
+      size,
+      random: Math.random,
+      reduced: prefersReducedMotion(),
+    });
     node.style.fontSize = `${size}px`;
-    node.style.left = `${Math.random() * Math.max(0, screenWidth - size)}px`;
+    node.style.left = `${motion.left}px`;
     stage.append(node);
 
     reactionsOnScreen += 1;
-    // 動きを減らす設定では揺れと傾きを付けず、まっすぐ浮かせる。
-    const reduced = prefersReducedMotion();
-    const sway = reduced ? 0 : randomBetween(SWAY_RANGE_PX);
-    const tilt = reduced ? 0 : (Math.random() * 2 - 1) * MAX_TILT_DEG;
-    const animation = node.animate(floatFrames(screenHeight, sway, tilt), {
-      duration: REACTION_FLOAT_DURATION_MS,
+    const animation = node.animate(motion.frames, {
+      duration: motion.durationMs,
       // まとめて届く分を 1 秒の中に散らす (設計書 8.5)。遅延中は最初のキーフレームで隠す。
       delay: delayMs,
-      easing: "ease-out",
+      easing: motion.easing,
       fill: "backwards",
     });
     let removed = false;
@@ -109,7 +84,7 @@ export const createReactionLayer = (
         const result = advanceCombo(comboState, { reaction: reaction.id, at: shownAt }, shownAt);
         comboState = result.state;
         applyComboResult(result);
-        floatReaction(reaction.emoji, delayMs);
+        floatReaction(reaction.id, reaction.emoji, delayMs);
       }
     }
   };
