@@ -94,6 +94,8 @@ export type OverlayEvent = Readonly<
   | { type: "quiz"; view: QuizView | null }
   // 効果音を鳴らしてよいか。「Sound」の設定と、窓が見えているかを main が合わせて送る。
   | { type: "sound"; enabled: boolean }
+  // 流れる文字を半透明にするか。「See-through comments」の設定を main が送る。
+  | { type: "comment-see-through"; enabled: boolean }
 >;
 
 /** 書き出しの結果。保存先を選ばなかったときは `cancelled`。 */
@@ -122,6 +124,9 @@ export type GayagayaApi = Readonly<{
   /** 効果音を鳴らす設定。鳴らすのはこの Mac のオーバーレイ窓だけ。 */
   getSoundEnabled: () => Promise<boolean>;
   setSoundEnabled: (enabled: boolean) => Promise<boolean>;
+  /** 流れる文字を半透明 (20%) にする設定。オフなら不透明。 */
+  getCommentSeeThrough: () => Promise<boolean>;
+  setCommentSeeThrough: (enabled: boolean) => Promise<boolean>;
   onControlEvent: (listener: (event: ControlEvent) => void) => Unsubscribe;
   onOverlayEvent: (listener: (event: OverlayEvent) => void) => Unsubscribe;
 }>;

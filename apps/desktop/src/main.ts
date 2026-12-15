@@ -14,6 +14,7 @@ let overlayWindow: BrowserWindow | undefined;
 let overlayVisible = true;
 // 設定は保存せず、起動のたびに ON から始める (表示・非表示と同じ。保存先を増やさない)。
 let soundEnabled = true;
+let commentSeeThrough = true;
 
 const sendTo = (win: BrowserWindow | undefined, channel: string, payload: unknown): void => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -49,6 +50,20 @@ const setSoundEnabled = (enabled: unknown): boolean => {
   soundEnabled = enabled;
   sendTo(overlayWindow, "gayagaya:overlay", overlaySoundEvent());
   return soundEnabled;
+};
+
+const commentSeeThroughEvent = (): OverlayEvent => ({
+  type: "comment-see-through",
+  enabled: commentSeeThrough,
+});
+
+/** 流れる文字の半透明の ON / OFF を切り替える。結果の設定を返す。窓の外から来た値なので、真偽値だけを受け付ける。 */
+const setCommentSeeThrough = (enabled: unknown): boolean => {
+  if (typeof enabled !== "boolean")
+    throw new Error("See-through comments must be switched with true or false.");
+  commentSeeThrough = enabled;
+  sendTo(overlayWindow, "gayagaya:overlay", commentSeeThroughEvent());
+  return commentSeeThrough;
 };
 
 /** 保存先を選ばせて、ルームのコメントを JSON で書き出す。 */
@@ -93,6 +108,7 @@ ipcMain.handle("gayagaya:ready", (event) => {
   } else if (win === overlayWindow) {
     // 音の状態を先に送る。あとに続く出題中の画面などで、状態が届く前に鳴らさないため。
     sendTo(win, "gayagaya:overlay", overlaySoundEvent());
+    sendTo(win, "gayagaya:overlay", commentSeeThroughEvent());
     for (const initial of controller.initialOverlayEvents())
       sendTo(win, "gayagaya:overlay", initial);
   }
@@ -103,6 +119,10 @@ ipcMain.handle("gayagaya:setOverlayVisible", (_event, visible: unknown) =>
 );
 ipcMain.handle("gayagaya:getSoundEnabled", () => soundEnabled);
 ipcMain.handle("gayagaya:setSoundEnabled", (_event, enabled: unknown) => setSoundEnabled(enabled));
+ipcMain.handle("gayagaya:getCommentSeeThrough", () => commentSeeThrough);
+ipcMain.handle("gayagaya:setCommentSeeThrough", (_event, enabled: unknown) =>
+  setCommentSeeThrough(enabled),
+);
 
 const openOverlayWindow = (): void => {
   overlayWindow = createOverlayWindow();
