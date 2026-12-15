@@ -6,6 +6,7 @@ import {
   SUPERCHAT_TOTAL_MILESTONE_DISPLAY_MS,
   formatAmount,
 } from "@gayagaya/shared";
+import { commentOpacity } from "../shared/commentOpacity";
 import { playCenterText } from "./centerText";
 import { createCommentLayer } from "./comments";
 import { playClapCrackers } from "./effects/clap";
@@ -25,6 +26,8 @@ import { visibleHeightPx } from "./viewport";
 // 投稿された文字列は必ず textContent で描く。
 
 const stage = document.getElementById("stage") as HTMLDivElement;
+// main からの最初の設定より先にコメントが届くこともあるので、既定の濃さを先に入れておく (CSS には既定を持たない)。
+stage.style.setProperty("--comment-opacity", String(commentOpacity(true)));
 
 // 描画の領域を、窓のうち画面に見えている高さに合わせる (下端の見切れを防ぐ)。
 const fitStageToScreen = (): void => {
@@ -103,6 +106,9 @@ window.gayagaya.onOverlayEvent((event) => {
     if (result.milestone !== null) celebrateMilestone(result.milestone);
   } else if (event.type === "sound") {
     sound.setEnabled(event.enabled);
+  } else if (event.type === "comment-see-through") {
+    // 画面に出ている文字にも効くよう、各文字ではなく stage の変数で切り替える。
+    stage.style.setProperty("--comment-opacity", String(commentOpacity(event.enabled)));
   } else if (event.type === "quiz") {
     quiz.show(event.view);
   } else {

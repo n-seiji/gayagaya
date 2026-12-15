@@ -48,7 +48,7 @@ As the host (macOS app):
 
 1. Press **Create room**. The join link and QR code appear.
 2. Share the link or show the QR code.
-3. Turn **Show overlay** on or off to show or hide the transparent window the comments flow in. Clicks pass through it. **Sound** turns the sound effects on or off.
+3. Turn **Show overlay** on or off to show or hide the transparent window the comments flow in. Clicks pass through it. **Sound** turns the sound effects on or off. **See-through comments** (on by default) makes the flowing comments 20% opaque; turn it off to show them fully opaque.
 4. Browse **Comments** and **People** (each person's super chat total). **Delete** removes a comment from this Mac.
 5. **Export (JSON)** saves the room's comments. **End room** makes the app let go of the room; the server's copy disappears when the room expires.
 

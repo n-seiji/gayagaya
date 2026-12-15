@@ -29,8 +29,6 @@ body {
   -webkit-text-stroke: 0.16em #000;
   paint-order: stroke fill;
   text-shadow: 0 0.06em 0.18em rgba(0, 0, 0, 0.55);
-  /* 流れる文字は半透明にして、後ろの画面を隠さない。 */
-  --comment-opacity: 0.2;
   opacity: var(--comment-opacity);
   will-change: transform;
   pointer-events: none;

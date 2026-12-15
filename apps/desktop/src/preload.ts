@@ -26,6 +26,8 @@ const api: GayagayaApi = {
   setOverlayVisible: (visible) => ipcRenderer.invoke("gayagaya:setOverlayVisible", visible),
   getSoundEnabled: () => ipcRenderer.invoke("gayagaya:getSoundEnabled"),
   setSoundEnabled: (enabled) => ipcRenderer.invoke("gayagaya:setSoundEnabled", enabled),
+  getCommentSeeThrough: () => ipcRenderer.invoke("gayagaya:getCommentSeeThrough"),
+  setCommentSeeThrough: (enabled) => ipcRenderer.invoke("gayagaya:setCommentSeeThrough", enabled),
   onControlEvent: subscribe<ControlEvent>("gayagaya:control"),
   onOverlayEvent: subscribe<OverlayEvent>("gayagaya:overlay"),
 };

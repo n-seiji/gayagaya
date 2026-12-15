@@ -98,6 +98,12 @@ switches.append(
     (enabled) => window.gayagaya.setSoundEnabled(enabled),
     "Couldn't switch the sound",
   ),
+  createSwitch(
+    "See-through comments",
+    () => window.gayagaya.getCommentSeeThrough(),
+    (enabled) => window.gayagaya.setCommentSeeThrough(enabled),
+    "Couldn't switch the comment opacity",
+  ),
 );
 
 const quizPanel = createQuizPanel(
