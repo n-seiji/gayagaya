@@ -2,7 +2,6 @@ import { COMBO_TRIGGER_COUNT, REACTIONS, type ReactionId } from "@gayagaya/share
 import type { ComboGauge } from "./combo";
 import { prefersReducedMotion } from "./motion";
 
-const FILL_MS = 220;
 const ROW_ENTER_MS = 260;
 const ROW_EXIT_MS = 220;
 const ROW_SLIDE_PX = 24;
@@ -14,24 +13,16 @@ const NEAR_TRIGGER_RATIO = 0.8;
 type Row = Readonly<{
   element: HTMLElement;
   label: HTMLElement;
-  fill: HTMLElement;
 }>;
 
-type RowState = Readonly<{ row: Row; count: number; ratio: number; pulse: Animation | null }>;
-
-const ratioOf = (count: number): number => Math.min(1, count / COMBO_TRIGGER_COUNT);
+type RowState = Readonly<{ row: Row; count: number; pulse: Animation | null }>;
 
 const buildRow = (): Row => {
   const element = document.createElement("div");
   element.className = "combo-gauge-row";
   const label = document.createElement("span");
-  const bar = document.createElement("div");
-  bar.className = "combo-gauge-bar";
-  const fill = document.createElement("div");
-  fill.className = "combo-gauge-fill";
-  bar.append(fill);
-  element.append(label, bar);
-  return { element, label, fill };
+  element.append(label);
+  return { element, label };
 };
 
 const startPulse = (row: Row): Animation =>
@@ -49,7 +40,7 @@ export const createGaugeLayer = (
   gaugeBox.className = "combo-gauges";
   gaugeBox.style.display = "none";
   stage.append(gaugeBox);
-  // 種類ごとに 1 行を持ち回し、幅だけを動かす (作り直すとバーが伸び縮みしない)。
+  // 種類ごとに 1 行を持ち回し、文字だけを書き換える (作り直すと脈打ちが途切れる)。
   const rows = new Map<ReactionId, RowState>();
 
   const addRow = (): RowState => {
@@ -65,7 +56,7 @@ export const createGaugeLayer = (
         { duration: ROW_ENTER_MS, easing: "ease-out" },
       );
     }
-    return { row, count: -1, ratio: 0, pulse: null };
+    return { row, count: -1, pulse: null };
   };
 
   const removeRow = (state: RowState): void => {
@@ -85,16 +76,10 @@ export const createGaugeLayer = (
     if (state.count === gauge.count) return state;
     const emoji = REACTIONS.find((reaction) => reaction.id === gauge.reaction)?.emoji ?? "•";
     state.row.label.textContent = `${emoji} ×${gauge.count}`;
-    const ratio = ratioOf(gauge.count);
-    state.row.fill.animate([{ width: `${state.ratio * 100}%` }, { width: `${ratio * 100}%` }], {
-      duration: FILL_MS,
-      easing: "ease-out",
-    });
-    state.row.fill.style.width = `${ratio * 100}%`;
-    const near = ratio >= NEAR_TRIGGER_RATIO && !prefersReducedMotion();
+    const near = gauge.count >= COMBO_TRIGGER_COUNT * NEAR_TRIGGER_RATIO && !prefersReducedMotion();
     if (!near) state.pulse?.cancel();
     const pulse = near ? (state.pulse ?? startPulse(state.row)) : null;
-    return { row: state.row, count: gauge.count, ratio, pulse };
+    return { row: state.row, count: gauge.count, pulse };
   };
 
   const render = (gauges: readonly ComboGauge[]): void => {

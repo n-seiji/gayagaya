@@ -10,7 +10,6 @@ import { playCenterText } from "./centerText";
 import { createCommentLayer } from "./comments";
 import { playClapCrackers } from "./effects/clap";
 import { playPartyConfetti } from "./effects/party";
-import { createFeverLayer } from "./fever";
 import { createGaugeLayer } from "./gauges";
 import { advanceHeat, createHeatState, type HeatEvent } from "./heat";
 import { applyMilestoneComment, baselineMilestoneState } from "./milestones";
@@ -51,7 +50,6 @@ const comments = createCommentLayer(stage, {
     sound.play("barrage");
   },
 });
-const fever = createFeverLayer(stage);
 // 音は、カードが画面に出る瞬間に鳴らす。
 const spotlight = createSpotlightLayer(stage, { onShow: () => sound.play("highTip") });
 const gauges = createGaugeLayer(stage);
@@ -67,12 +65,10 @@ const applyHeat = (addition: HeatEvent | null): void => {
   const result = advanceHeat(heatState, addition, Date.now());
   heatState = result.state;
   if (result.entered) {
-    fever.enter();
-    playCenterText(stage, "FEVER!!", FEVER_TEXT_MS);
+    playCenterText(stage, "FEVER", FEVER_TEXT_MS, "effect-jumbo-text effect-fever-text");
     playPartyConfetti(stage);
     sound.play("fever");
   }
-  if (result.left) fever.leave();
 };
 setInterval(() => applyHeat(null), HEAT_TICK_MS);
 

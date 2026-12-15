@@ -12,8 +12,6 @@ export type HeatResult = Readonly<{
   state: HeatState;
   /** 今回 calm から fever に変わった。 */
   entered: boolean;
-  /** 今回 fever から calm に変わった。 */
-  left: boolean;
 }>;
 
 export const createHeatState = (): HeatState => ({ phase: "calm", events: [] });
@@ -49,6 +47,5 @@ export const advanceHeat = (
   return {
     state: { phase, events },
     entered: state.phase === "calm" && phase === "fever",
-    left: state.phase === "fever" && phase === "calm",
   };
 };
