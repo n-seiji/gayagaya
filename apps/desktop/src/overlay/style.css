@@ -139,26 +139,6 @@ body {
   pointer-events: none;
 }
 
-.effect-thumbsup {
-  font-size: 180px;
-  line-height: 1;
-  will-change: transform, opacity;
-  pointer-events: none;
-}
-
-.effect-ripple {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 140px;
-  height: 140px;
-  margin: -70px 0 0 -70px;
-  border: 6px solid rgba(255, 255, 255, 0.9);
-  border-radius: 50%;
-  will-change: transform, opacity;
-  pointer-events: none;
-}
-
 .effect-jumbo-text {
   /* 狭い画面でも幅からはみ出さない。 */
   font-size: min(72px, 7vw);
