@@ -180,7 +180,11 @@ body {
   pointer-events: none;
 }
 
-/* ゲージ (設計書 8.5)。右下に種類ごとに表示する。明るい背景でも読めるよう濃い地にする。 */
+.effect-fever-text {
+  color: #ffcb3d;
+}
+
+/* ゲージ (設計書 8.5)。右下に種類ごとに表示する。地は敷かず、流れるコメントと同じ縁取り文字にする。 */
 
 .combo-gauges {
   position: absolute;
@@ -188,38 +192,24 @@ body {
   bottom: 32px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: rgba(15, 12, 25, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  align-items: flex-end;
+  gap: 6px;
   pointer-events: none;
   /* 浮かぶリアクションの絵文字に数字を隠されないようにする。 */
   z-index: 2;
 }
 
 .combo-gauge-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 20px;
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+  font-size: 24px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
+  text-align: right;
   color: #fff;
-}
-
-.combo-gauge-bar {
-  width: 132px;
-  height: 8px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.25);
-  overflow: hidden;
-}
-
-.combo-gauge-fill {
-  height: 100%;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #ffb347, #ffe078);
+  -webkit-text-stroke: 0.16em #000;
+  paint-order: stroke fill;
+  transform-origin: right center;
 }
 
 /* 高額スパチャの上部表示 (設計書 8.6)。同時に 1 件だけ出す。コメントより手前に置く。 */
@@ -302,35 +292,6 @@ body {
   pointer-events: none;
 }
 
-/* FEVER (設計書 8.7)。縁だけを細く光らせ、左上にバッジを置く。どちらもクリックを通す。 */
-
-.fever-frame {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  /* 内側へ 40px までに収める。縁の細い線は明るい背景でも暗い背景でも輪郭が出るよう濃い橙にする。 */
-  box-shadow:
-    inset 0 0 0 3px rgba(255, 96, 16, 0.95),
-    inset 0 0 22px 0 rgba(255, 120, 24, 0.7),
-    inset 0 0 40px 0 rgba(255, 170, 40, 0.3);
-}
-
-.fever-badge {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(30, 10, 0, 0.75);
-  border: 2px solid rgba(255, 140, 40, 0.95);
-  color: #ffd27a;
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: 0.04em;
-  pointer-events: none;
-}
-
 /*
  * クイズ。投影して読むので、流れるコメントのような透明度は掛けず、濃い地に大きな白い文字を載せる。
  * 窓ごとクリックを通すので、ここでも pointer-events は取らない。コメントや絵文字は下を流れ続ける。
@@ -358,12 +319,11 @@ body {
   width: min(1400px, 92vw);
   max-height: 92vh;
   padding: 4vh 3vw;
-  border: 3px solid rgba(255, 255, 255, 0.55);
-  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
   background: rgba(10, 10, 22, 0.94);
   color: #fff;
   font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
   animation: quiz-in 0.25s ease-out;
 }
 
@@ -383,7 +343,7 @@ body {
 .quiz-question {
   margin: 0;
   font-size: min(56px, 5.4vh);
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -392,7 +352,7 @@ body {
   margin: 0;
   color: #ffe078;
   font-size: min(32px, 3.4vh);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .quiz-countdown {
@@ -402,7 +362,7 @@ body {
   min-width: 2.4em;
   color: #ffe078;
   font-size: min(72px, 7vh);
-  font-weight: 800;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -420,8 +380,8 @@ body {
   gap: 1.2vw;
   min-height: 9vh;
   padding: 1.4vh 1.4vw;
-  border: 3px solid rgba(255, 255, 255, 0.35);
-  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }
@@ -431,7 +391,7 @@ body {
   width: 1.5em;
   color: #ffe078;
   font-size: min(48px, 5vh);
-  font-weight: 800;
+  font-weight: 600;
   text-align: center;
 }
 
@@ -439,7 +399,7 @@ body {
   position: relative;
   min-width: 0;
   font-size: min(40px, 4.2vh);
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
@@ -448,7 +408,7 @@ body {
   position: relative;
   margin-left: auto;
   font-size: min(44px, 4.6vh);
-  font-weight: 800;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -462,7 +422,13 @@ body {
 
 .quiz-choice.is-correct {
   border-color: #4ade80;
+  /* 枠を太くすると箱の大きさが変わり、発表の瞬間に選択肢がずれるので、太さは内側の影で足す。 */
+  box-shadow: inset 0 0 0 1px #4ade80;
   background: rgba(74, 222, 128, 0.28);
+}
+
+.quiz-choice.is-correct .quiz-choice-text {
+  font-weight: 700;
 }
 
 .quiz-choice.is-correct .quiz-bar {
@@ -483,7 +449,7 @@ body {
 .quiz-winners-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 1vh 1vw;
+  gap: 1vh 2vw;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -492,11 +458,8 @@ body {
 
 .quiz-winner {
   counter-increment: winner;
-  padding: 0.6vh 1.2vw;
-  border-radius: 999px;
-  background: rgba(74, 222, 128, 0.25);
   font-size: min(32px, 3.4vh);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .quiz-winner::before {
@@ -509,7 +472,7 @@ body {
   margin: 0;
   color: #d4d4e0;
   font-size: min(32px, 3.4vh);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .quiz-rank-list {
@@ -526,16 +489,17 @@ body {
   align-items: center;
   gap: 1.6vw;
   padding: 1.2vh 1.6vw;
-  border-radius: 14px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.1);
   font-size: min(44px, 4.6vh);
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .quiz-rank-number {
   flex: none;
   width: 1.6em;
   color: #ffe078;
+  font-weight: 600;
   text-align: center;
 }
 
