@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "types": ["vite/client", "@cloudflare/vitest-pool-workers/types"]
+    "types": ["vite/client", "@cloudflare/vitest-plugin/types"]
   },
   "include": ["src", "vite.config.ts", "vitest.config.ts", "worker-configuration.d.ts"]
 }

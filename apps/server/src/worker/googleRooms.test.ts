@@ -71,7 +71,9 @@ describe("POST /api/rooms の参加方法", () => {
       }),
     );
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toMatch(/Google sign-in/);
+    const body = (await res.json()) as { error: string; code?: string };
+    expect(body.error).toMatch(/Google sign-in/);
+    expect(body.code).toBe("google-unavailable");
   });
 
   it.each([

@@ -70,10 +70,21 @@ describe("decideAfterClose", () => {
 });
 
 describe("parseParticipantEvent", () => {
-  const open = { type: "quiz-open", quizId: "quiz-0123456789", remainingMs: 5000, answered: null };
+  const open = {
+    type: "quiz-open",
+    quizId: "quiz-0123456789",
+    remainingMs: 5000,
+    choiceCount: 2,
+    answered: null,
+  };
 
   it("形の正しいイベントを通す", () => {
     expect(parseParticipantEvent(JSON.stringify(open))).toEqual(open);
+  });
+
+  it("選択肢の数を持たない古いサーバーのイベントは、4 択として読む", () => {
+    const { choiceCount: _omitted, ...old } = open;
+    expect(parseParticipantEvent(JSON.stringify(old))).toEqual({ ...old, choiceCount: 4 });
   });
 
   it.each([
@@ -81,6 +92,7 @@ describe("parseParticipantEvent", () => {
     ["知らない種類", JSON.stringify({ type: "snapshot", comments: [] })],
     ["選択肢が A〜D でない", JSON.stringify({ ...open, answered: "E" })],
     ["残り時間が負", JSON.stringify({ ...open, remainingMs: -1 })],
+    ["選択肢の数が 1", JSON.stringify({ ...open, choiceCount: 1 })],
   ])("%s は捨てる", (_label, raw) => {
     expect(parseParticipantEvent(raw)).toBeNull();
   });

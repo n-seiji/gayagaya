@@ -10,3 +10,7 @@ enableGlobalVirtualStore: false
 allowBuilds:
   esbuild: true
   workerd: true
+# @electron/rebuild 4.2.1 は node-gyp ^12 のまま。tar 7.x に修正版は無く、
+# tar 8 は node-gyp 12 のストリーム抽出と非互換なので、tar 8 を使う node-gyp 13.2.0 へ上げる。
+overrides:
+  node-gyp: 13.2.0

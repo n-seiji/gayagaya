@@ -4,7 +4,7 @@ import { REACTIONS, participantMessageSchema, isReactionId } from "./index";
 
 describe("リアクションの種類", () => {
   it("rocket は 🚀 (打ち上げ) として一覧と判定に含まれる", () => {
-    expect(REACTIONS).toContainEqual({ id: "rocket", emoji: "🚀", meaning: "Rocket" });
+    expect(REACTIONS).toContainEqual({ id: "rocket", emoji: "🚀" });
     expect(isReactionId("rocket")).toBe(true);
   });
 

@@ -8,6 +8,7 @@ import {
   QUIZ_REVEAL_MS,
   QuizController,
 } from "./quizController";
+import { mainDictionaries } from "./texts";
 
 const START: QuizStartInput = {
   question: "What is 1+1?",
@@ -34,6 +35,7 @@ beforeEach(() => {
   sendOk = true;
   ids = 0;
   quiz = new QuizController({
+    texts: mainDictionaries.en,
     isConnected: () => connected,
     send: (message) => {
       if (sendOk) sent.push(message);
@@ -83,10 +85,12 @@ const playRound = (start: QuizStartInput, answers: readonly ReturnType<typeof an
 };
 
 describe("出題を始める", () => {
-  it("サーバーへ ID と制限時間だけを送り、オーバーレイには問題文と選択肢と締め切りを出す。正解はどこにも出ない", () => {
+  it("サーバーへ ID と制限時間と選択肢の数だけを送り、オーバーレイには問題文と選択肢と締め切りを出す。正解はどこにも出ない", () => {
     expect(quiz.start(START)).toEqual({ ok: true });
 
-    expect(sent).toEqual([{ type: "quiz-open", quizId: QUIZ_ID, durationMs: QUIZ_DURATION_MS }]);
+    expect(sent).toEqual([
+      { type: "quiz-open", quizId: QUIZ_ID, durationMs: QUIZ_DURATION_MS, choiceCount: 4 },
+    ]);
     expect(lastView()).toEqual({
       phase: "open",
       question: "What is 1+1?",
@@ -104,7 +108,7 @@ describe("出題を始める", () => {
   });
 
   it.each([
-    ["入力が不正", () => quiz.start({ ...START, choices: ["1"] }), "Fill in all four choices."],
+    ["入力が不正", () => quiz.start({ ...START, choices: ["1"] }), "2 to 4 choices"],
     [
       "つながっていない",
       () => {
@@ -129,6 +133,14 @@ describe("出題を始める", () => {
     expect(sent).toEqual([]);
   });
 
+  it("2 択は、選択肢の数 2 を送り、オーバーレイにも 2 つだけ渡す", () => {
+    quiz.start({ question: "q", choices: ["はい", "いいえ"], correct: "B" });
+    expect(sent).toEqual([
+      { type: "quiz-open", quizId: QUIZ_ID, durationMs: QUIZ_DURATION_MS, choiceCount: 2 },
+    ]);
+    expect(lastView()).toMatchObject({ phase: "open", choices: ["はい", "いいえ"] });
+  });
+
   it("出題中は、もう 1 つ始められない", () => {
     quiz.start(START);
     const second = quiz.start(START);
@@ -151,6 +163,15 @@ describe("答えの受け取り", () => {
     quiz.handleAnswer(answer("b", "A", 1000, "other-quiz-id"));
     quiz.handleAnswer(answer("c", "C"));
     expect(lastState()).toMatchObject({ kind: "open", answerCount: 2 });
+  });
+});
+
+describe("選択肢の数の外の答え", () => {
+  it("2 択で C が届いても (選択肢の数を知らない古いサーバー経由など) 数えない", () => {
+    quiz.start({ question: "q", choices: ["はい", "いいえ"], correct: "B" });
+    quiz.handleAnswer(answer("a", "C"));
+    quiz.handleAnswer(answer("b", "A"));
+    expect(lastState()).toMatchObject({ kind: "open", answerCount: 1 });
   });
 });
 

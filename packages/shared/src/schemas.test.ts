@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { MAX_COMMENT_BODY_CHARS, NICKNAME_MAX_CHARS } from "./constants";
-import { MAX_QUIZ_RESULTS } from "./quiz";
+import { MAX_QUIZ_RESULTS, quizChoicesFor } from "./quiz";
 import { createRoomRequestSchema } from "./roomAccess";
 import {
   commentTextSchema,
@@ -139,6 +139,14 @@ describe("クイズのメッセージ", () => {
       false,
     );
     expect(v.is(hostMessageSchema, { type: "quiz-open", quizId, durationMs: 0 })).toBe(false);
+    for (const choiceCount of [2, 3, 4]) {
+      const open = { type: "quiz-open", quizId, durationMs: 20_000, choiceCount };
+      expect(v.is(hostMessageSchema, open)).toBe(true);
+    }
+    for (const choiceCount of [1, 5, 2.5, "2", null]) {
+      const open = { type: "quiz-open", quizId, durationMs: 20_000, choiceCount };
+      expect(v.is(hostMessageSchema, open)).toBe(false);
+    }
     expect(v.is(hostMessageSchema, { type: "quiz-open", quizId, durationMs: 3_600_000 })).toBe(
       false,
     );
@@ -177,5 +185,13 @@ describe("クイズのメッセージ", () => {
     expect(v.is(participantMessageSchema, { type: "quiz-open", quizId, durationMs: 20_000 })).toBe(
       false,
     );
+  });
+});
+
+describe("quizChoicesFor", () => {
+  it("選択肢の数だけ、A から順に返す", () => {
+    expect(quizChoicesFor(2)).toEqual(["A", "B"]);
+    expect(quizChoicesFor(3)).toEqual(["A", "B", "C"]);
+    expect(quizChoicesFor(4)).toEqual(["A", "B", "C", "D"]);
   });
 });

@@ -12,16 +12,17 @@ import {
   PARTICIPANT_REJECTION_WINDOW_MS,
   PARTICIPANT_REJECTIONS_BEFORE_CLOSE,
   PARTICIPANT_SOCKET_REPLACED_CLOSE_CODE,
+  QUIZ_MAX_CHOICES,
   QUIZ_OPEN_MIN_INTERVAL_MS,
   REACTION_MIN_ACCEPT_INTERVAL_MS,
   REACTION_REQUESTS_PER_IP_PER_10S,
-  ROOM_NOT_FOUND_MESSAGE,
   SIGN_IN_CALLBACKS_PER_IP_PER_MINUTE,
   SIGN_IN_STARTS_PER_IP_PER_MINUTE,
   hostMessageSchema,
   participantMessageSchema,
   type CreateCommentInput,
   type ParticipantEvent,
+  quizChoicesFor,
   type QuizChoice,
   type CreateRoomRequest,
   type ReactionCounts,
@@ -33,9 +34,9 @@ import {
 import { DurableObject } from "cloudflare:workers";
 import * as v from "valibot";
 import { CommentQueue } from "./commentQueue";
-import { errorResponse } from "./http";
+import { errorResponse, roomNotFound } from "./http";
 import { IntervalLimiter, SlidingWindowLimiter } from "./rateLimit";
-import { QUIZ_KEY, remainingMs, type OpenQuiz } from "./quizState";
+import { QUIZ_KEY, remainingMs, storedQuiz, type OpenQuiz, type StoredQuiz } from "./quizState";
 import { CONFIG_KEY, accessOf, expiresAtOf, isExpired, type RoomConfig } from "./roomConfig";
 import {
   SOCKET_IDENTITY_HEADER,
@@ -244,7 +245,7 @@ export class Room extends DurableObject<Env> {
    * ここでは読むだけ。ヘッダーが無い・読めない接続は受け付けない。
    */
   override async fetch(request: Request): Promise<Response> {
-    if (!this.activeConfig()) return errorResponse(404, ROOM_NOT_FOUND_MESSAGE);
+    if (!this.activeConfig()) return roomNotFound();
     if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
       return errorResponse(426, "Connect with a WebSocket.");
     }
@@ -312,7 +313,8 @@ export class Room extends DurableObject<Env> {
         return;
       }
       if (parsed.type === "ack") this.queue.ack(parsed.seq);
-      else if (parsed.type === "quiz-open") this.startQuiz(parsed.quizId, parsed.durationMs);
+      else if (parsed.type === "quiz-open")
+        this.startQuiz(parsed.quizId, parsed.durationMs, parsed.choiceCount ?? QUIZ_MAX_CHOICES);
       else this.finishQuiz(parsed.quizId, parsed.correct, parsed.results);
       return;
     }
@@ -341,13 +343,13 @@ export class Room extends DurableObject<Env> {
    * 締め切りは、答えを受け付けるときの時刻比較で守る。ホストが close を送らなくても、締め切りを過ぎた答えは通らない。
    * 前の open から `QUIZ_OPEN_MIN_INTERVAL_MS` 経たないうちの open は、黙って捨てる (接続は閉じない。閉じると配布済みのアプリが再接続を繰り返す)。
    */
-  private startQuiz(quizId: string, durationMs: number): void {
+  private startQuiz(quizId: string, durationMs: number, choiceCount: number): void {
     const openedAt = Date.now();
     // 開いている出題があれば、その記録の時刻 (休止から戻っても残る) を使い、無ければメモリの値を使う。
     const previous = this.currentQuiz()?.openedAt ?? this.lastQuizOpenedAt;
     if (openedAt - previous < QUIZ_OPEN_MIN_INTERVAL_MS) return;
     this.lastQuizOpenedAt = openedAt;
-    const quiz: OpenQuiz = { id: quizId, openedAt, closesAt: openedAt + durationMs };
+    const quiz: OpenQuiz = { id: quizId, openedAt, closesAt: openedAt + durationMs, choiceCount };
     this.ctx.storage.kv.put(QUIZ_KEY, quiz);
     this.quiz = quiz;
     this.quizAnswers.clear();
@@ -357,6 +359,7 @@ export class Room extends DurableObject<Env> {
   /**
    * 出題を締め、参加者それぞれにその人の結果だけを送る。出題 ID が合わなければ何もしない
    * (遅れて届いた古い close が、次の出題を閉じないように)。締め切りを過ぎていても、close は受け付ける。
+   * 正解が選択肢の数の範囲の外 (2 択の C など) なら、ID の違いと同じに無視する (出題は開いたまま。接続も閉じない)。
    */
   private finishQuiz(
     quizId: string,
@@ -365,6 +368,10 @@ export class Room extends DurableObject<Env> {
   ): void {
     const quiz = this.currentQuiz();
     if (!quiz || quiz.id !== quizId) return;
+    if (!quizChoicesFor(quiz.choiceCount).includes(correct)) {
+      console.warn("選択肢の数の範囲の外の正解で締められたので無視します");
+      return;
+    }
     const byUser = new Map(results.map((entry) => [entry.userId, entry]));
     this.sendToParticipants((identity) => {
       const entry = byUser.get(identity.userId);
@@ -393,6 +400,7 @@ export class Room extends DurableObject<Env> {
     const now = Date.now();
     const quiz = this.openQuiz(now);
     if (!quiz || quiz.id !== quizId || this.answeredChoice(identity, quiz)) return false;
+    if (!quizChoicesFor(quiz.choiceCount).includes(choice)) return false;
     this.quizAnswers.set(identity.userId, choice);
     // 休止して Map を忘れても、この接続が「答え済み」を覚えている。
     ws.serializeAttachment({ ...identity, quizAnswer: { quizId, choice } });
@@ -408,7 +416,7 @@ export class Room extends DurableObject<Env> {
 
   /** 保存してある出題 (締め切りを過ぎていても返す)。休止から戻った直後に 1 回だけ読む。 */
   private currentQuiz(): OpenQuiz | null {
-    this.quiz ??= this.ctx.storage.kv.get<OpenQuiz>(QUIZ_KEY) ?? null;
+    this.quiz ??= storedQuiz(this.ctx.storage.kv.get<StoredQuiz>(QUIZ_KEY));
     return this.quiz;
   }
 
@@ -523,6 +531,7 @@ const quizOpenEvent = (
   type: "quiz-open",
   quizId: quiz.id,
   remainingMs: remainingMs(quiz, now),
+  choiceCount: quiz.choiceCount,
   answered,
 });
 

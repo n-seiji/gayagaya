@@ -1,16 +1,16 @@
 /** リアクションの種類と絵文字の定義 (設計書 4.5)。 */
 export const REACTIONS = [
-  { id: "clap", emoji: "👏", meaning: "Clap" },
-  { id: "laugh", emoji: "😂", meaning: "Laugh" },
-  { id: "party", emoji: "🎉", meaning: "Celebrate" },
-  { id: "heart", emoji: "❤️", meaning: "Love" },
-  { id: "wow", emoji: "😮", meaning: "Wow" },
-  { id: "thumbsup", emoji: "👍", meaning: "Agree" },
-  { id: "rocket", emoji: "🚀", meaning: "Rocket" },
-  { id: "ambulance", emoji: "🚑", meaning: "Ambulance" },
-  { id: "police", emoji: "🚓", meaning: "Police car" },
-  { id: "racecar", emoji: "🏎️", meaning: "Sports car" },
-  { id: "crab", emoji: "🦀", meaning: "Crab" },
+  { id: "clap", emoji: "👏" },
+  { id: "laugh", emoji: "😂" },
+  { id: "party", emoji: "🎉" },
+  { id: "heart", emoji: "❤️" },
+  { id: "wow", emoji: "😮" },
+  { id: "thumbsup", emoji: "👍" },
+  { id: "rocket", emoji: "🚀" },
+  { id: "ambulance", emoji: "🚑" },
+  { id: "police", emoji: "🚓" },
+  { id: "racecar", emoji: "🏎️" },
+  { id: "crab", emoji: "🦀" },
 ] as const;
 
 export type Reaction = (typeof REACTIONS)[number];

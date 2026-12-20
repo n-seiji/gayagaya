@@ -9,13 +9,13 @@ import { createReactionBar } from "./reactions";
 import { roomKeys } from "./roomKey";
 import { createSettingsCard } from "./settingsCard";
 import { loadFlowSettings } from "./settings";
-import { LEAVE_LABEL } from "./texts";
+import { t } from "./texts";
 import { brand } from "./wordmark";
 
 /** 上部のバー。ブランドと、誰として参加しているか、退出を置く。 */
 const createTopBar = (user: SessionUser, onLeave: () => void): HTMLElement => {
   const bar = element("header", "top-bar");
-  const leaveButton = element("button", "leave-button", LEAVE_LABEL);
+  const leaveButton = element("button", "leave-button", t.leaveLabel);
   leaveButton.type = "button";
   leaveButton.addEventListener("click", onLeave);
   appendAll(bar, brand(), element("span", "top-user", user.name), leaveButton);

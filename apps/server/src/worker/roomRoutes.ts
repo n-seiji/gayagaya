@@ -80,7 +80,7 @@ const authenticate = async (
   const session = await getSession(request, roomId, env.SESSION_SECRET);
   if (session) return session;
   const room = await requireRoom(env, roomId);
-  return room instanceof Response ? room : errorResponse(401, "Join the room first.");
+  return room instanceof Response ? room : errorResponse(401, "Join the room first.", "not-joined");
 };
 
 /** 作成の枠を取ってから作る。作れなかったら枠を返し、IP の上限を使い切らせない。 */
@@ -91,7 +91,7 @@ export const createRoom = async (request: Request, env: Env): Promise<Response> 
   const parsed = await parseJsonBody(request, createRoomRequestSchema, {});
   if (!parsed.ok) return parsed.response;
   if (parsed.value.access === "google" && googleCredentials(env) === null) {
-    return errorResponse(400, GOOGLE_UNAVAILABLE_MESSAGE);
+    return errorResponse(400, GOOGLE_UNAVAILABLE_MESSAGE, "google-unavailable");
   }
   const options = parsed.value;
   const ipKey = await clientIpKey(request, env.SESSION_SECRET);
@@ -99,7 +99,7 @@ export const createRoom = async (request: Request, env: Env): Promise<Response> 
   if (ipKey === null) return createRoomRecord(request, env, options);
   const limiter = env.LIMITER.getByName(ipKey);
   const slot = await limiter.acquireRoomCreation();
-  if (!slot.ok) return errorResponse(429, ROOM_CREATION_LIMIT_MESSAGE);
+  if (!slot.ok) return errorResponse(429, ROOM_CREATION_LIMIT_MESSAGE, "room-creation-limited");
   try {
     return await createRoomRecord(request, env, options);
   } catch (error) {
@@ -157,12 +157,12 @@ export const joinRoom = async (request: Request, env: Env, roomId: string): Prom
   if (!admitted.ok) {
     return admitted.reason === "not_found"
       ? roomNotFound()
-      : errorResponse(429, IP_JOIN_LIMITED_MESSAGE);
+      : errorResponse(429, IP_JOIN_LIMITED_MESSAGE, "join-ip-limited");
   }
   // Google のルームは、ログイン済みの印が無ければ入れない。ニックネームの検証より先に断る。
   const verified = admitted.access === "google";
   if (verified && !(await hasVerifiedCookie(request, roomId, env.SESSION_SECRET))) {
-    return errorResponse(403, SIGN_IN_REQUIRED_MESSAGE);
+    return errorResponse(403, SIGN_IN_REQUIRED_MESSAGE, "sign-in-required");
   }
   const parsed = await parseJsonBody(request, joinRequestSchema);
   if (!parsed.ok) return parsed.response;
@@ -212,10 +212,9 @@ export const leaveRoom = async (request: Request, env: Env, roomId: string): Pro
 /** 404 か 429 の応答。ユーザーの間隔と IP の予算では、文を変える。 */
 const limitedResponse = (reason: "not_found" | "rate_limited" | "ip_rate_limited"): Response => {
   if (reason === "not_found") return roomNotFound();
-  return errorResponse(
-    429,
-    reason === "rate_limited" ? USER_RATE_LIMITED_MESSAGE : IP_POST_LIMITED_MESSAGE,
-  );
+  return reason === "rate_limited"
+    ? errorResponse(429, USER_RATE_LIMITED_MESSAGE, "user-rate-limited")
+    : errorResponse(429, IP_POST_LIMITED_MESSAGE, "post-ip-limited");
 };
 
 export const postComment = async (

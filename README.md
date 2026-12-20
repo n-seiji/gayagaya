@@ -2,164 +2,163 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/gaya-dark.gif"><img src="docs/assets/gaya-light.gif" alt="gayagaya" width="120"></picture>
 
-**English** | [日本語](README.ja.md)
+[English](README.en.md) | **日本語**
 
 It's definitely gonna be a blast.
 
-gayagaya is an app where comments and reactions from the audience flow across the host's screen.
-The host creates a room that lasts 24 hours from the desktop app. People join from a link or QR code with just a nickname.
-The server only relays messages. Comments are kept on the host's Mac, and the server can't read them: each comment is encrypted in the participant's browser for the host's app.
+観客のコメントとリアクションが、ホストの画面の上を流れるアプリです。
+ホストがデスクトップアプリで 24 時間のルームを作り、参加者は URL か QR コードからニックネームだけで入って投稿します。
+サーバーは中継するだけで、コメントはホストの Mac に残ります。コメントは参加者のブラウザでホストのアプリあてに暗号化されるので、サーバーは読めません。
 
-## How it works
+## 仕組み
 
-- **Rooms.** The desktop app asks the server for a room. It lasts 24 hours, then everything the server holds for it is deleted.
-  There are no accounts: participants only pick a nickname. A room can optionally require Google sign-in first (see below).
-- **Relay, ack, local file.** Comments go from the participant's phone to the server and on to the host's app.
-  The app writes each comment to a file on the Mac, then tells the server it has it, and the server deletes its copy.
-  If the app is offline, the server holds up to 2,000 comments for it.
-- **Encrypted comments.** The app makes a key pair when it creates a room and keeps the private key on the Mac (encrypted with the OS keychain).
-  It sends only the public key to the server. The participant's page encrypts each comment for that key (ECDH P-256, HKDF-SHA-256, AES-256-GCM) before sending it,
-  and only the host's app can open it. Comments the app can't open are dropped.
-- **What the server stores.** The room's creation time, a hash of the host key, the host's public key, and comments the app hasn't acknowledged yet, still encrypted.
-  For rate limits it also keeps room-creation times under a keyed hash of the network address, never the address itself.
-- **What the server can still see.** Nicknames, direction, speed, tip amounts, reactions, when each comment was sent, the length of its ciphertext, and (during a quiz) which letter each person picked and when.
-  Only the comment text is encrypted.
-- **The limit of this protection.** The participant page's JavaScript is served by the same server, so a server that served malicious JavaScript could read comments before they are encrypted.
-  The encryption protects against comments leaking from the server's storage, logs or the network, not against a server that is willing to attack its own users.
-  It keeps comments secret but doesn't prove who wrote them: anyone who has the public key, the server included, can make a sealed comment.
-  For the same reason the public key is held by the server and isn't put in the link or QR code.
-  The page needs HTTPS (or `localhost`) because browsers only offer encryption there.
-- **Limits.** One comment per second per person. Per network (IP address): up to 3 rooms per 24 hours,
-  and caps on comments, reactions and joins per room, sized for a venue of 100 to 200 people behind one Wi-Fi.
-  Local development on `localhost` is not limited by network.
-- **Tip amounts.** A comment can carry an amount (100 to 10,000) shown in color. Amounts are shown with 💰 and are not money; nothing is charged.
-- **Effects.** Short comments are drawn bigger. The same text repeated by several people turns into a wall of 弾幕.
-  Busy moments trigger FEVER, with a glowing screen edge. Reactions have their own effects when many pile up.
-- **Sound.** Big moments (large tips, a wall of 弾幕, FEVER, a total-amount milestone, and each step of a quiz) also play a short sound, only on the host's Mac: recorded sounds for large tips, FEVER, milestones and the quiz ranking, synthesized ones for the rest. Turn it off with **Sound** in the control window.
-- **Quiz.** The host can run a four-choice question from the desktop app. The question and choices appear on the host's screen,
-  the audience taps A, B, C or D on their phones (20 seconds, one answer each), and the screen shows the correct answer, how many picked each choice,
-  who got it right fastest, and a ranking. People who got it right see a "Correct!" on their phone with their rank and streak.
-  The question text, the choices and the correct answer stay on the host's Mac until the reveal: the server only sees who picked which letter and when,
-  and the one correct letter at the end. Scores live in the app's memory for the current room and are lost when the room ends or the app quits.
+- **ルーム。** デスクトップアプリがサーバーにルームを作らせます。ルームは 24 時間で終わり、サーバーのデータはそこで全部消えます。
+  アカウントは無く、参加者はニックネームを入れるだけです。ルームごとに、先に Google ログインを必須にもできます (下の節)。
+- **中継と受け取り確認とローカルのファイル。** コメントは参加者のスマホからサーバーを通ってホストのアプリに届きます。
+  アプリは Mac のファイルに書いてから「受け取った」とサーバーに返し、サーバーはその分を消します。
+  アプリが繋がっていないあいだは、サーバーが 2,000 件まで預かります。
+- **暗号化したコメント。** アプリはルームを作るときに鍵のペアを作り、秘密鍵を Mac の中に (OS の鍵束で暗号化して) 残します。
+  サーバーに渡すのは公開鍵だけです。参加者のページは、その鍵あてにコメントを暗号化してから送ります (ECDH P-256、HKDF-SHA-256、AES-256-GCM)。
+  開けるのはホストのアプリだけで、開けなかったコメントは捨てます。
+- **サーバーが持つもの。** ルームの作成時刻、ホスト用の鍵のハッシュ、ホストの公開鍵、まだ受け取り確認が無いコメント (暗号化したまま)。
+  上限の判定のために、ネットワークのアドレスの鍵付きハッシュごとのルーム作成時刻も持ちます。アドレスそのものは持ちません。
+- **サーバーに見えるもの。** ニックネーム、向き、速度、スパチャの金額、リアクション、コメントを送った時刻、暗号文の長さ、(クイズ中は) 誰がどの文字をいつ選んだか。暗号化するのはコメントの本文だけです。
+- **この保護の限界。** 参加者のページの JavaScript は同じサーバーが配ります。悪意のある JavaScript を配るサーバーは、暗号化する前のコメントを読めます。
+  この暗号化が防ぐのは、サーバーの保存・ログ・通信経路からコメントが漏れることで、自分の利用者を攻撃するサーバーではありません。
+  守るのは中身を読まれないことだけで、誰が書いたかは保証しません。公開鍵を持つ人 (サーバーを含む) は、暗号化したコメントを作れます。
+  同じ理由で、公開鍵はサーバーが持ち、リンクや QR コードには載せません。
+  ブラウザが暗号化の機能を出すのは HTTPS (または `localhost`) のページだけなので、ページには HTTPS が要ります。
+- **上限。** 1 人あたり 1 秒に 1 件。ネットワーク (IP アドレス) ごとに、24 時間に 3 ルームまで、
+  ルームごとのコメント・リアクション・参加の上限もあります (1 つの Wi-Fi に 100〜200 人いる会場を想定した数)。
+  `localhost` でのローカル開発には、ネットワークごとの上限は掛かりません。
+- **スパチャの金額。** コメントに金額 (100〜10,000) を付けると色付きで流れます。金額は 💰 を付けて表示し、お金ではなく、課金もしません。
+- **演出。** 短いコメントほど大きく出ます。同じ文面が重なると 弾幕 になり、画面が埋まります。
+  盛り上がると FEVER になり、画面の縁が光ります。リアクションも、たくさん集まると演出が出ます。
+- **効果音。** 高額スパチャ、弾幕、FEVER、合計金額の節目、クイズの各場面では、短い効果音も鳴ります。鳴るのはホストの Mac だけです。高額スパチャ、FEVER、合計金額の節目、クイズの順位は録音、ほかは合成の音です。操作窓の「Sound」で消せます。
+- **クイズ。** ホストはデスクトップアプリから 2〜4 択の問題を出せます。問題文と選択肢はホストの画面に出て、
+  参加者はスマホで、選択肢の数だけ並ぶ文字 (A から最大 D まで) のボタンを押します (制限時間は 10 秒、1 人 1 回)。画面には、正解、選択肢ごとの人数、正解した人 (速い順)、順位が出ます。
+  正解した人のスマホには、順位と連続正解数つきの「Correct!」が出ます。
+  問題文・選択肢・正解は、発表までホストの Mac の外へ出ません。サーバーが知るのは、選択肢の数と、誰がどの文字をいつ選んだかと、最後の正解の 1 文字だけです。
+  成績は、いまのルームのあいだアプリのメモリにだけあり、ルームが終わるかアプリを終えると消えます。
 
-## Use it
+## 使い方
 
-As the host (macOS app):
+ホスト (macOS のアプリ):
 
-1. Press **Create room**. The join link and QR code appear.
-2. Share the link or show the QR code.
-3. Turn **Show overlay** on or off to show or hide the transparent window the comments flow in. Clicks pass through it. **Sound** turns the sound effects on or off. **See-through comments** (on by default) makes the flowing comments 20% opaque; turn it off to show them fully opaque.
-4. Browse **Comments** and **People** (each person's super chat total). **Delete** removes a comment from this Mac.
-5. **Export (JSON)** saves the room's comments. **End room** makes the app let go of the room; the server's copy disappears when the room expires.
+1. 操作窓の「Create room」を押すと、参加用の URL と QR コードが出ます。
+2. URL を送るか、QR コードを見せます。
+3. 「Show overlay」で、コメントを流す透明なウィンドウを出し入れします。クリックは下のウィンドウに通ります。「Sound」で効果音を入れたり切ったりします。「See-through comments」(既定は ON) は、流れる文字を 20% の濃さで半透明にします。切ると不透明になります。
+4. 「Comments」と「People」(参加者ごとのスパチャの合計) を見ます。「Delete」でこの Mac の記録からコメントを消せます。
+5. 「Export (JSON)」でルームのコメントを書き出します。「End room」はアプリがルームを手放すだけで、サーバーのコピーは期限で消えます。
 
-Comments are stored in the app's data folder (usually `~/Library/Application Support/gayagaya`) in `rooms/<room id>.ndjson`.
-The app never deletes them.
+コメントはアプリのデータフォルダ (通常 `~/Library/Application Support/gayagaya`) の `rooms/<ルーム ID>.ndjson` に保存されます。
+アプリはこれを消しません。
 
-As a participant (any phone browser):
+参加者 (スマホのブラウザ):
 
-1. Open the link or scan the QR code.
-2. Enter a nickname (up to 20 characters) and press **Join**.
-3. Type a comment (up to 140 characters), pick a direction and speed under **Flow settings**, optionally pick an amount under **Tip**, and press **Send**.
-4. Tap the reaction buttons at the bottom to send reactions.
+1. URL を開くか、QR コードを読みます。
+2. ニックネーム (20 文字まで) を入れて「Join」を押します。
+3. コメント (140 文字まで) を入れ、「Flow settings」で向きと速度を選び、必要なら「Tip」で金額を選んで「Send」を押します。
+4. 画面下のリアクションのボタンを押すと、リアクションを送れます。
 
-## Run locally
+## ローカルで動かす
 
-You need Node.js and pnpm. From the repository root:
+Node.js と pnpm が要ります。リポジトリ直下で次を実行します。
 
 ```sh
 pnpm install
 cp apps/server/.dev.vars.example apps/server/.dev.vars
 ```
 
-Put a random value in `SESSION_SECRET` in `apps/server/.dev.vars` (`openssl rand -base64 32`). It is the only required secret, and the file is gitignored.
+`apps/server/.dev.vars` の `SESSION_SECRET` に、`openssl rand -base64 32` で作ったランダムな値を入れます。必須の secret はこの 1 つだけで、ファイルは gitignore 済みです。
 
-Start the server on <http://localhost:5180>:
+サーバーを <http://localhost:5180> で起動します。
 
 ```sh
 pnpm --filter @gayagaya/server run dev
 ```
 
-In another terminal, start the app. Unpackaged, it connects to `http://localhost:5180`.
+別のターミナルでアプリを起動します。パッケージしていない起動では、接続先は `http://localhost:5180` です。
 
 ```sh
 pnpm --filter @gayagaya/desktop run start
 ```
 
-Press **Create room**, then open the join link in a browser.
-A phone can't reach `localhost`, so to try it on a phone you need to deploy (below).
+「Create room」を押し、出てきた参加用 URL をブラウザで開きます。
+スマホは `localhost` に繋がらないので、スマホで試すには下の手順でデプロイします。
 
-Checks and tests: `pnpm run check`.
+チェックとテストは `pnpm run check` です。
 
-## Deploy your own
+## 自分でデプロイする
 
-You need a Cloudflare account. The design aims to fit the Workers Free plan.
+Cloudflare のアカウントが要ります。設計は Workers Free プランに収める前提です。
 
 ```sh
 cd apps/server
 pnpm exec wrangler login
-cp .dev.vars.example .prod.vars   # set SESSION_SECRET to a new random value; it is the only required secret
+cp .dev.vars.example .prod.vars   # SESSION_SECRET を新しいランダムな値にする。必須の secret はこの 1 つだけ
 pnpm run deploy
 ```
 
-`pnpm run deploy` builds the page and sends the Worker and the secret. It prints the URL, such as `https://gayagaya.<subdomain>.workers.dev`.
-Then build the app against it, from the repository root:
+`pnpm run deploy` は投稿ページをビルドし、Worker と secret を送ります。終わると `https://gayagaya.<サブドメイン>.workers.dev` のような URL が出ます。
+その URL を指定して、リポジトリ直下でアプリをビルドします。
 
 ```sh
-GAYAGAYA_SERVER_URL=https://gayagaya.<subdomain>.workers.dev pnpm --filter @gayagaya/desktop run make
+GAYAGAYA_SERVER_URL=https://gayagaya.<サブドメイン>.workers.dev pnpm --filter @gayagaya/desktop run make
 ```
 
-The zip lands in `apps/desktop/out/make/zip/darwin/arm64/`.
-A packaged app only accepts an `https://` server URL, because the host key would otherwise travel unencrypted.
-Without `GAYAGAYA_SERVER_URL`, a packaged app shows an error and can't create rooms.
+zip は `apps/desktop/out/make/zip/darwin/arm64/` にできます。
+パッケージしたアプリは `https://` の接続先しか受け付けません (ホスト用の鍵が暗号化されずに流れるため)。
+`GAYAGAYA_SERVER_URL` を付けずにビルドしたアプリは、起動時にエラーを出し、ルームを作れません。
 
-Not verified: a real deployment has not been tested yet, nor has joining by scanning the QR code with a phone.
+確かめていないこと: 実際の Cloudflare へのデプロイ、スマホで QR コードを読んで参加すること。
 
-## Optional: Google sign-in for a room
+## 任意: ルームごとの Google ログイン
 
-A host can require Google sign-in for a room, with an optional list of allowed email domains (for example, to keep a room to one organisation).
-The option shows up in the app only when the server has Google credentials. Without them nothing changes.
+ホストは、ルームに Google ログインを必須にできます。メールのドメインの許可リストも付けられます (例: 1 つの組織の中だけで使う)。
+この選択肢は、サーバーに Google の資格情報があるときだけアプリに出ます。無ければ何も変わりません。
 
-1. In the [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an OAuth client ID of type **Web application**.
-2. Add this authorized redirect URI: `<your server origin>/api/auth/google/callback`, such as `https://gayagaya.<subdomain>.workers.dev/api/auth/google/callback`.
-   For local development, use `http://localhost:5180/api/auth/google/callback`.
-3. Put the client ID and secret in `apps/server/.prod.vars` (or `.dev.vars` locally), then deploy again:
+1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) で、種類が **ウェブ アプリケーション** の OAuth クライアント ID を作ります。
+2. 承認済みのリダイレクト URI に `<サーバーのオリジン>/api/auth/google/callback` を入れます。例: `https://gayagaya.<サブドメイン>.workers.dev/api/auth/google/callback`。
+   ローカルの開発では `http://localhost:5180/api/auth/google/callback` です。
+3. クライアント ID と secret を `apps/server/.prod.vars` (ローカルは `.dev.vars`) に入れて、もう一度デプロイします。
 
    ```
-   GOOGLE_CLIENT_ID=<client id>
-   GOOGLE_CLIENT_SECRET=<client secret>
+   GOOGLE_CLIENT_ID=<クライアント ID>
+   GOOGLE_CLIENT_SECRET=<クライアント secret>
    ```
 
-   Set them only through `.prod.vars`, and keep them there on every deploy: a deploy whose `.prod.vars` lacks them turns Google sign-in off, because `wrangler.jsonc` declares both as empty vars.
-4. In the app, tick **Require Google sign-in** before **Create room**, and optionally list the allowed domains, comma separated.
+   `.prod.vars` に入れなかった secret は、前のデプロイの値が残ります (`--secrets-file` は追加で効きます)。Google の値を変えるときだけ `.prod.vars` に入れてください。`wrangler.jsonc` は両方を宣言していないので、デプロイで空の値に置き換わることはありません。ローカルの開発では `vite.config.ts` が開発サーバーのときだけ宣言し、`.dev.vars` から読みます。
+4. アプリで「Create room」の前に **Require Google sign-in** をチェックし、必要なら許可するドメインをカンマ区切りで入れます。
 
-A participant signs in with Google, then picks a nickname as usual. The server checks the Google account's verified email domain and then throws the email address away.
-It never stores the address or the Google account ID, and the nickname is not tied to the account.
-The sign-in is requested with the `openid email` scope only.
+参加者は Google でログインしてから、いつもどおりニックネームを決めます。サーバーは Google アカウントの検証済みのメールのドメインを確かめ、そのあとでメールアドレスを捨てます。
+アドレスも Google のアカウント ID も保存せず、ニックネームはアカウントと結びつきません。
+ログインで求める scope は `openid email` だけです。
 
-Not verified: sign-in with real Google credentials has not been tested; the flow is tested against stubbed Google endpoints.
+確かめていないこと: 本物の Google の資格情報でのログイン (流れは、Google の通信を偽物にしたテストで確かめています)。
 
-## Project layout
+## リポジトリの構成
 
-- `packages/shared`: types, validation schemas and constants shared by the server and the app.
-- `apps/server`: the Cloudflare Worker (relay, Durable Objects) and the participant web page.
-- `apps/desktop`: the Electron host app (control window and overlay).
+- `packages/shared`: サーバーとアプリで共有する型、検証スキーマ、定数
+- `apps/server`: Cloudflare Worker (中継と Durable Object) と、参加者の投稿ページ
+- `apps/desktop`: ホストの Electron アプリ (操作窓とオーバーレイ)
 
-The design document is [docs/design.md](docs/design.md). It is written in Japanese.
+設計は [docs/design.md](docs/design.md) にあります (日本語)。
 
-The recorded sound effects are CC0; their sources and authors are in [apps/desktop/src/overlay/sound/assets/CREDITS.md](apps/desktop/src/overlay/sound/assets/CREDITS.md).
+効果音の録音は CC0 です。出典と作者は [apps/desktop/src/overlay/sound/assets/CREDITS.md](apps/desktop/src/overlay/sound/assets/CREDITS.md) にあります。
 
-The lettering of the name is the outline of the font Lilita One, Copyright (c) 2011 Juan Montoreano (Reserved Font Name "Lilita"), under the [SIL Open Font License 1.1](https://openfontlicense.org/). The font file itself is not included.
+名前のロゴの字形は、フォント Lilita One (Copyright (c) 2011 Juan Montoreano、Reserved Font Name "Lilita") の輪郭で、[SIL Open Font License 1.1](https://openfontlicense.org/) のもとで使っています。フォントのファイルは含みません。
 
-## Status
+## 現状
 
-Pre-release. macOS only. Releases are signed with a Developer ID and notarized by Apple (see Releasing); you can also build the app yourself, unsigned, on the Mac you use it on.
-Capacity: the free plan's daily quota is the limit to watch. 100 people posting once every 10 seconds would use up the day's 100,000 row writes in about 80 minutes, and the per-network limits don't protect that quota (details in the design document).
+リリース前です。macOS のみ。リリースは Developer ID で署名して Apple の公証を受けています (「リリース」を参照)。使う Mac で署名なしでビルドすることもできます。
+容量: 見るべきは無料枠の 1 日の上限です。100 人が 10 秒に 1 件ずつ投稿すると、1 日 10 万行の書き込みを約 80 分で使い切ります。ネットワークごとの上限は、この枠を守りません (詳しくは設計書)。
 
-## Releasing
+## リリース
 
-A release is built, signed, notarized and published by GitHub Actions (`.github/workflows/release.yml`), as two zips (Apple silicon and Intel) with checksums.
+リリースは GitHub Actions (`.github/workflows/release.yml`) がビルド・署名・公証・公開します。zip は 2 つ (Apple シリコン用と Intel 用) で、チェックサムが付きます。
 
-1. Once per repository: run `scripts/setup-release-env.sh`. It creates the `signing` and `release` environments, deployable from `main` only. Then set the secrets and the variable it prints: the Developer ID certificate and App Store Connect API key (secrets of `signing`), and `GAYAGAYA_SERVER_URL` (a repository variable, since it ends up in the app).
-2. Raise `version` in `apps/desktop/package.json` and push to `main`. A tag `v<version>` that already has a release, draft or tag is skipped. Any push that changes that file starts a release while its version has no tag yet, so the first one releases the current version.
-3. The workflow builds a draft release, then waits for your approval of the `release` environment.
-4. Approve it. The workflow checks the draft against the build's checksums, attests it and publishes it. If you reject it, delete the draft: while it exists, later runs skip that version.
+1. リポジトリごとに 1 回: `scripts/setup-release-env.sh` を実行します。`signing` と `release` の environment (どちらも `main` からだけデプロイできる) を作ります。そのあと、スクリプトが表示する secret と variable を設定します。Developer ID の証明書と App Store Connect の API キー (`signing` の secret)、`GAYAGAYA_SERVER_URL` (アプリに埋め込まれるので secret ではなく repository variable) です。
+2. `apps/desktop/package.json` の `version` を上げて、`main` に push します。`v<version>` の release・draft・tag が既にあれば何もしません。その version の tag がまだ無いあいだは、このファイルを変える push ならどれでもリリースが始まります (初回は今の version がそのまま出ます)。
+3. ワークフローが draft の release を作り、`release` environment の承認を待ちます。
+4. 承認すると、ビルドのチェックサムと draft を照合し、attestation を付けて公開します。承認しなかったときは draft を消してください。残っているあいだ、その version は以後も skip されます。

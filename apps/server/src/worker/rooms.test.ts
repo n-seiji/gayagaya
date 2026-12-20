@@ -145,7 +145,9 @@ describe("参加", () => {
     const room = await createRoom();
     const res = await postJson(`/api/rooms/${room.roomId}/join`, { nickname });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toMatch(/characters/);
+    const body = (await res.json()) as { error: string; code?: string };
+    expect(body.error).toMatch(/characters/);
+    expect(body.code).toBe("invalid-request");
   });
 
   it("JSON でない本文は 400、Origin が違えば 403", async () => {
@@ -219,7 +221,9 @@ describe("存在しないルーム", () => {
       ...(method === "POST" ? { body: JSON.stringify({ nickname: "a" }) } : {}),
     });
     expect(res.status).toBe(404);
-    expect(((await res.json()) as { error: string }).error).toBe(NOT_FOUND_MESSAGE);
+    const body = (await res.json()) as { error: string; code?: string };
+    expect(body.error).toBe(NOT_FOUND_MESSAGE);
+    expect(body.code).toBe("room-not-found");
     // 404 を返しただけでなく、作られていないルームの Durable Object に何も書いていないこと。
     const stored = await runInDurableObject(env.ROOM.getByName(UNKNOWN_ROOM_ID), (_i, state) => ({
       kv: [...state.storage.kv.list()].length,

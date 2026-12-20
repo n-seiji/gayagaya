@@ -4,6 +4,7 @@ import { el } from "./dom";
 import { createLists } from "./lists";
 import { createQuizPanel } from "./quizPanel";
 import { renderRoomPanel, type RoomActions } from "./roomPanel";
+import { locale, t } from "./texts";
 import { wordmark } from "./wordmark";
 import "./style.css";
 
@@ -15,6 +16,8 @@ let state: ControlState = initialControlState;
 let createForm: CreateForm = initialCreateForm;
 // Google ログインを選べるサーバーか。聞けるまでは null で、選択肢は出さない。
 let googleSignIn: boolean | null = null;
+
+document.documentElement.lang = locale;
 
 const app = document.getElementById("app") as HTMLDivElement;
 const message = el("p", "message");
@@ -30,29 +33,23 @@ const run = (task: () => Promise<unknown>, failure: string): void => {
   void task().catch(showError(failure));
 };
 
-const CONFIRM_END_ROOM =
-  "End this room?\nThe copy on the server disappears when the room expires. Comments saved on this Mac stay.";
-
 const actions: RoomActions = {
   create: () =>
-    run(
-      () => window.gayagaya.createRoom(createRoomOptions(createForm)),
-      "Couldn't create the room",
-    ),
+    run(() => window.gayagaya.createRoom(createRoomOptions(createForm)), t.createFailed),
   editCreateForm: (form) => {
     createForm = form;
   },
   end: () => {
-    if (window.confirm(CONFIRM_END_ROOM)) {
-      run(() => window.gayagaya.endRoom(), "Couldn't end the room");
+    if (window.confirm(t.confirmEndRoom)) {
+      run(() => window.gayagaya.endRoom(), t.endFailed);
     }
   },
-  copy: () => run(() => window.gayagaya.copyJoinUrl(), "Couldn't copy the link"),
+  copy: () => run(() => window.gayagaya.copyJoinUrl(), t.copyFailed),
   exportJson: () =>
     run(async () => {
       const result = await window.gayagaya.exportComments();
-      if (result.status === "saved") message.textContent = `Exported to ${result.path}`;
-    }, "Couldn't export"),
+      if (result.status === "saved") message.textContent = t.exportedTo(result.path);
+    }, t.exportFailed),
 };
 
 /** main が持つ ON / OFF を映すスイッチ。切り替えに失敗したら元に戻す。 */
@@ -87,37 +84,40 @@ const createSwitch = (
 const switches = el("div", "switches");
 switches.append(
   createSwitch(
-    "Show overlay",
+    t.showOverlay,
     () => window.gayagaya.getOverlayVisible(),
     (visible) => window.gayagaya.setOverlayVisible(visible),
-    "Couldn't switch the overlay",
+    t.overlaySwitchFailed,
   ),
   createSwitch(
-    "Sound",
+    t.sound,
     () => window.gayagaya.getSoundEnabled(),
     (enabled) => window.gayagaya.setSoundEnabled(enabled),
-    "Couldn't switch the sound",
+    t.soundSwitchFailed,
   ),
   createSwitch(
-    "See-through comments",
+    t.seeThrough,
     () => window.gayagaya.getCommentSeeThrough(),
     (enabled) => window.gayagaya.setCommentSeeThrough(enabled),
-    "Couldn't switch the comment opacity",
+    t.seeThroughSwitchFailed,
   ),
 );
 
 const quizPanel = createQuizPanel(
   {
-    start: (input) => window.gayagaya.startQuiz(input),
+    save: (input) => window.gayagaya.saveQuiz(input),
+    remove: (id) => window.gayagaya.deleteQuiz(id),
+    move: (id, toIndex) => window.gayagaya.moveQuiz(id, toIndex),
+    start: (id) => window.gayagaya.startPreparedQuiz(id),
     closeNow: () => window.gayagaya.closeQuizNow(),
     showFinalResults: () => window.gayagaya.showFinalResults(),
     hide: () => window.gayagaya.hideQuiz(),
   },
-  showError("Couldn't update the quiz"),
+  showError(t.quizUpdateFailed),
 );
 
 const lists = createLists((id) =>
-  window.gayagaya.deleteComment(id).catch(showError("Couldn't delete the comment")),
+  window.gayagaya.deleteComment(id).catch(showError(t.commentDeleteFailed)),
 );
 
 // 左は参加の案内と操作、右はコメントと人。右だけが長くなるので、列を分けて右を中で流す。
@@ -139,7 +139,13 @@ const render = (): void => {
       renderRoomPanel(state.room, actions, googleSignIn ? createForm : null),
     );
   }
-  quizPanel.update(state.room, state.quiz, state.quizNotice);
+  quizPanel.update({
+    room: state.room,
+    quiz: state.quiz,
+    notice: state.quizNotice,
+    quizzes: state.quizzes,
+    askedIds: state.askedIds,
+  });
   lists.render(state.comments, userTotals(state.comments));
 };
 
@@ -154,7 +160,7 @@ const loadServerConfig = (): void => {
       renderedRoom = undefined;
       render();
     })
-    .catch(showError("Couldn't read the server settings"));
+    .catch(showError(t.serverSettingsFailed));
 };
 
 window.gayagaya.onControlEvent((event) => {
@@ -163,6 +169,6 @@ window.gayagaya.onControlEvent((event) => {
   render();
 });
 
-void window.gayagaya.ready().catch(showError("Couldn't load the state"));
+void window.gayagaya.ready().catch(showError(t.stateLoadFailed));
 
 render();

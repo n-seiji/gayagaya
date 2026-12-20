@@ -2,14 +2,14 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "gayagaya",
   "main": "src/worker/index.ts",
-  // @cloudflare/vitest-pool-workers の workerd が対応する最新日付 (2026-08-22) に合わせる。ツール側が追いついたら実装日に上げる。
+  // テストは @cloudflare/vitest-plugin 経由の workerd 1.20261208.1 を使う。互換日は既存の Worker 挙動を変えないため当面このままにする。
   "compatibility_date": "2026-08-22",
   "secrets": {
     "required": ["SESSION_SECRET"],
   },
-  // 任意の secret。ここに空で宣言しておかないと、ローカルの開発 (.dev.vars) では secrets.required に無い名前が読まれない。
-  // デプロイでは --secrets-file の値が、同じ名前のこの空の値を置き換える。
-  "vars": { "GOOGLE_CLIENT_ID": "", "GOOGLE_CLIENT_SECRET": "" },
+  // GOOGLE_CLIENT_ID と GOOGLE_CLIENT_SECRET は任意の secret なので、ここには書かない。
+  // vars に空で書くと、.prod.vars に無いデプロイが本番の secret を空の値で置き換えてしまう。
+  // ローカルの開発で .dev.vars から読ませる宣言は vite.config.ts にある (開発サーバーのときだけ)。
   "assets": {
     "directory": "./dist/client",
     "not_found_handling": "none",

@@ -35,10 +35,23 @@ export type RoomState = Readonly<
 /** 操作窓から送る出題。main が検証し直す。 */
 export type QuizStartInput = Readonly<{
   question: string;
-  /** A, B, C, D の順に 4 つ。 */
+  /** A から順に 2〜4 つ。この数が出題の選択肢の数になる。 */
   choices: readonly string[];
   correct: QuizChoice;
 }>;
+
+/** 発表者が前もって用意した問題。この Mac の中だけに置き、サーバーへは出題のたびに ID と制限時間しか送らない。 */
+export type PreparedQuiz = Readonly<{
+  /** 一覧の中での目印。出題ごとに作り直す通信用の出題 ID とは別のもの (同じ問題を 2 回出しても答えが混ざらない)。 */
+  id: string;
+  question: string;
+  /** A から順に 2〜4 つ。この数が出題の選択肢の数になる。 */
+  choices: readonly string[];
+  correct: QuizChoice;
+}>;
+
+/** 問題を保存するときに操作窓から送る値。`id` があれば上書き、無ければ新しく足す。main が検証し直す。 */
+export type SaveQuizInput = Readonly<QuizStartInput & { id?: string }>;
 
 /** 出題を始められなかった理由は、操作窓にそのまま出せる文で返す。 */
 export type QuizStartResult = Readonly<{ ok: true } | { ok: false; message: string }>;
@@ -83,6 +96,8 @@ export type ControlEvent = Readonly<
   | { type: "quiz"; state: QuizState }
   // 操作窓に出す、クイズの知らせ (結果を送れなかった等)。null で消す。出題の状態とは別に、次の出題まで残る。
   | { type: "quiz-notice"; message: string | null }
+  // 用意した問題の一覧 (並び順どおり)。`askedIds` は出した順で、ルームを離れるまで覚えている。
+  | { type: "quiz-list"; quizzes: readonly PreparedQuiz[]; askedIds: readonly string[] }
 >;
 
 /** main からオーバーレイ窓へ送るイベント。`comment` は今届いた新しいものだけ。 */
@@ -114,8 +129,13 @@ export type GayagayaApi = Readonly<{
   deleteComment: (id: string) => Promise<void>;
   copyJoinUrl: () => Promise<void>;
   exportComments: () => Promise<ExportResult>;
-  /** 出題する。問題文・選択肢・正解は main だけが持ち、締め切りまでこの Mac の外へ出さない。 */
-  startQuiz: (input: QuizStartInput) => Promise<QuizStartResult>;
+  /** 問題を足す・上書きする。問題文・選択肢・正解は、保存先のこの Mac のファイルと main にだけ置き、締め切りまでこの Mac の外へ出さない。 */
+  saveQuiz: (input: SaveQuizInput) => Promise<QuizStartResult>;
+  deleteQuiz: (id: string) => Promise<void>;
+  /** `toIndex` は、動かしたあとの並びでの位置。 */
+  moveQuiz: (id: string, toIndex: number) => Promise<void>;
+  /** 用意した問題を出題する。 */
+  startPreparedQuiz: (id: string) => Promise<QuizStartResult>;
   closeQuizNow: () => Promise<void>;
   showFinalResults: () => Promise<void>;
   hideQuiz: () => Promise<void>;

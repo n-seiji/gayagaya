@@ -2,7 +2,7 @@ import type { ReactionId } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import { advanceCombo, createComboState, type ComboResult, type ComboState } from "./combo";
 
-// 受け入れ条件は設計書 8.5 と 10.1 フェーズ 8 の値 (5 秒、10 回、10 秒、3 回、
+// 受け入れ条件は設計書 8.5 の値 (5 秒、10 回、10 秒、3 回、
 // 30 秒で 4 種類、60 秒) をそのまま使う。定数を import して期待値を組み立てない。
 
 const add = (state: ComboState, reaction: ReactionId, at: number): ComboResult =>

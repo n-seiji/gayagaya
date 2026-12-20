@@ -24,7 +24,6 @@ describe("コメントの流れる速度", () => {
     expect(speeds).toEqual(["slow", "normal", "fast", "ultrafast"]);
     const durations = speeds.map(flowDurationMs);
     expect(durations).toEqual([...durations].sort((a, b) => b - a));
-    expect(FLOW_SPEEDS.ultrafast.label).toBe("Ultrafast");
   });
 
   it("一覧にない値は選択肢として受け付けない", () => {

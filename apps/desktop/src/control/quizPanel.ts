@@ -1,22 +1,53 @@
-import { QUIZ_CHOICES, QUIZ_CHOICE_MAX_CHARS, QUIZ_QUESTION_MAX_CHARS } from "@gayagaya/shared";
+import {
+  QUIZ_CHOICES,
+  QUIZ_CHOICE_MAX_CHARS,
+  QUIZ_DURATION_MS,
+  QUIZ_MAX_CHOICES,
+  QUIZ_MIN_CHOICES,
+  QUIZ_QUESTION_MAX_CHARS,
+  quizChoicesFor,
+} from "@gayagaya/shared";
+import { removeChoice } from "./choiceEdit";
 import { parseQuizInput } from "../shared/quizInput";
-import type { QuizStartInput, QuizStartResult, QuizState, RoomState } from "../shared/types";
+import { dropIndex, trackOpenId, turnEndKind, turnQuiz } from "../shared/quizList";
+import type {
+  PreparedQuiz,
+  QuizStartResult,
+  QuizState,
+  RoomState,
+  SaveQuizInput,
+} from "../shared/types";
 import { button, el } from "./dom";
 import { countdownSeconds, quizControls } from "./quizControls";
+import { t } from "./texts";
+
+/** 行の取っ手から始めたドラッグだけを受けるための印。ほかのドラッグ (ファイルや文字列) は受けない。 */
+const DRAG_TYPE = "application/x-gayagaya-quiz";
 
 /** 残り時間の表示を更新する間隔 (ミリ秒)。秒の切り替わりを見逃さない細かさ。 */
 const COUNTDOWN_TICK_MS = 250;
 
 export type QuizApi = Readonly<{
-  start: (input: QuizStartInput) => Promise<QuizStartResult>;
+  save: (input: SaveQuizInput) => Promise<QuizStartResult>;
+  remove: (id: string) => Promise<void>;
+  move: (id: string, toIndex: number) => Promise<void>;
+  start: (id: string) => Promise<QuizStartResult>;
   closeNow: () => Promise<void>;
   showFinalResults: () => Promise<void>;
   hide: () => Promise<void>;
 }>;
 
+export type QuizPanelView = Readonly<{
+  room: RoomState | null;
+  quiz: QuizState;
+  notice: string | null;
+  quizzes: readonly PreparedQuiz[];
+  askedIds: readonly string[];
+}>;
+
 export type QuizPanel = Readonly<{
   element: HTMLElement;
-  update: (room: RoomState | null, quiz: QuizState, notice: string | null) => void;
+  update: (view: QuizPanelView) => void;
 }>;
 
 const textInput = (placeholder: string, maxChars: number, label: string): HTMLInputElement => {
@@ -28,132 +59,476 @@ const textInput = (placeholder: string, maxChars: number, label: string): HTMLIn
   return input;
 };
 
+const iconButton = (
+  glyph: string,
+  label: string,
+  onClick: () => void,
+  className = "quiz-icon",
+): HTMLButtonElement => {
+  const node = button(glyph, onClick, className);
+  node.setAttribute("aria-label", label);
+  return node;
+};
+
 /**
- * 操作窓のクイズ欄。入力欄はルーム欄のように作り直さず、1 つの要素を持ち続ける (コメントが届くたびに入力が消えないように)。
- * 問題文・選択肢・正解は main へ送る入力だけで、ここには戻ってこない。
+ * 操作窓のクイズ欄。用意した問題の一覧と、行の場で開く編集欄。一覧は main が持ち、ここは表示と操作だけ。
+ * 問題文・選択肢・正解は、編集のために main から戻ってくる (この窓の中だけ。サーバーへは出題のたびの ID と制限時間しか行かない)。
+ * 一覧が変わるたびに行は作り直すが、編集欄・進行の表示・ボタンは 1 つの要素を持ち続ける (コメントが届くたびに入力が消えないように)。
  */
 export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => void): QuizPanel => {
   const panel = el("section", "quiz");
-  const question = textInput("Question", QUIZ_QUESTION_MAX_CHARS, "Question");
-  const choiceInputs = QUIZ_CHOICES.map((letter) =>
-    textInput(`Choice ${letter}`, QUIZ_CHOICE_MAX_CHARS, `Choice ${letter}`),
-  );
-  const radios = QUIZ_CHOICES.map((letter) => {
+  let current: QuizPanelView = {
+    room: null,
+    quiz: { kind: "idle" },
+    notice: null,
+    quizzes: [],
+    askedIds: [],
+  };
+  let editing: { id: string | null } | null = null;
+  let starting = false;
+  let dragId: string | undefined;
+  /** キーボードで動かした行の ID。作り直した一覧で、この行の取っ手にフォーカスを戻す。 */
+  let focusGripId: string | undefined;
+  let startButtons: HTMLButtonElement[] = [];
+  let rendered: { quizzes: unknown; askedIds: readonly string[]; open: boolean } | undefined;
+  let openId: string | undefined;
+  /** 「次の番」の代わりに、操作する人が選んだ行。この窓の中だけで持つ。 */
+  let selectedId: string | undefined;
+
+  // 編集欄は 1 つの要素を使い回す。コメントが届いて一覧を作り直しても、入力が消えないように。
+  const question = textInput(t.questionField, QUIZ_QUESTION_MAX_CHARS, t.questionField);
+  // 4 行ぶんを持ち続け、選択肢の数 (`choiceCount`) を超える行は隠す。行を作り直さないので、入力は保たれる。
+  let choiceCount: number = QUIZ_MAX_CHOICES;
+  const choiceRows = QUIZ_CHOICES.map((letter, index) => {
+    const input = textInput(t.choiceField(letter), QUIZ_CHOICE_MAX_CHARS, t.choiceField(letter));
     const radio = el("input");
     radio.type = "radio";
     radio.name = "quiz-correct";
     radio.value = letter;
-    radio.setAttribute("aria-label", `Choice ${letter} is correct`);
-    return radio;
-  });
-
-  const choices = el("div", "quiz-choices");
-  QUIZ_CHOICES.forEach((letter, index) => {
+    radio.setAttribute("aria-label", t.choiceIsCorrect(letter));
+    const remove = iconButton("×", t.removeChoice(letter), () => dropChoice(index), "quiz-icon");
     const row = el("label", "quiz-choice");
-    row.append(
-      radios[index] as HTMLInputElement,
-      el("span", "quiz-letter", letter),
-      choiceInputs[index] as HTMLInputElement,
-    );
-    choices.append(row);
+    row.append(radio, el("span", "quiz-letter", letter), input, remove);
+    return { row, input, radio, remove };
   });
+  const choices = el("div", "quiz-choices");
+  choices.append(...choiceRows.map(({ row }) => row));
+  const addChoice = button(t.addChoice, () => setChoiceCount(choiceCount + 1), "quiz-add-choice");
 
-  const error = el("p", "quiz-error");
-  // 出題の入力の結果 (error) とは別に持つ。入力し直しで消えず、次の出題まで残る知らせ。
-  const notice = el("p", "quiz-error");
-  notice.setAttribute("role", "status");
-  const hint = el("p", "note");
-  const progress = el("p", "quiz-progress");
-  let starting = false;
-  let current: { room: RoomState | null; quiz: QuizState; notice: string | null } = {
-    room: null,
-    quiz: { kind: "idle" },
-    notice: null,
-  };
+  function setChoiceCount(count: number): void {
+    choiceCount = count;
+    choiceRows.forEach(({ row, input, radio, remove }, index) => {
+      const shown = index < count;
+      row.hidden = !shown;
+      // 隠した行の入力と正解は持ち越さない。足し直したときに、前の文字が現れないように。
+      if (!shown) {
+        input.value = "";
+        radio.checked = false;
+      }
+      remove.disabled = count <= QUIZ_MIN_CHOICES;
+    });
+    addChoice.disabled = count >= QUIZ_MAX_CHOICES;
+  }
 
-  const start = button(
-    "Start quiz",
+  function dropChoice(at: number): void {
+    const visible = choiceRows.slice(0, choiceCount);
+    const correct = visible.findIndex(({ radio }) => radio.checked);
+    const next = removeChoice(
+      { choices: visible.map(({ input }) => input.value), correct: correct < 0 ? null : correct },
+      at,
+    );
+    next.choices.forEach((value, index) => {
+      const row = choiceRows[index];
+      if (row) {
+        row.input.value = value;
+        row.radio.checked = index === next.correct;
+      }
+    });
+    setChoiceCount(next.choices.length);
+  }
+  const editorError = el("p", "quiz-error");
+  const save = button(
+    t.save,
     () => {
-      const correct = radios.find((radio) => radio.checked)?.value;
-      const parsed = parseQuizInput({
-        question: question.value,
-        choices: choiceInputs.map((input) => input.value),
-        correct,
-      });
+      const parsed = parseQuizInput(
+        {
+          question: question.value,
+          choices: choiceRows.slice(0, choiceCount).map(({ input }) => input.value),
+          correct: choiceRows.find(({ radio }) => radio.checked)?.radio.value,
+        },
+        t.quizInput,
+      );
       if (!parsed.ok) {
-        error.textContent = parsed.message;
+        editorError.textContent = parsed.message;
         return;
       }
-      error.textContent = "";
-      starting = true;
-      render();
+      editorError.textContent = "";
+      save.disabled = true;
+      const id = editing?.id;
       void api
-        .start(parsed.input)
+        .save(id ? { ...parsed.input, id } : parsed.input)
         .then((result) => {
-          if (result.ok) {
-            // 次の問題をすぐ書けるよう、出題できたら入力を空にする。
-            question.value = "";
-            for (const input of choiceInputs) input.value = "";
-            for (const radio of radios) radio.checked = false;
-          } else {
-            error.textContent = result.message;
-          }
+          if (result.ok) closeEditor();
+          else editorError.textContent = result.message;
         })
         .catch(onFailure)
         .finally(() => {
-          starting = false;
-          render();
+          save.disabled = false;
         });
     },
-    "primary",
+    "quiz-save",
   );
-  const closeNow = button("Close now", () => void api.closeNow().catch(onFailure));
-  const showFinal = button(
-    "Show final results",
-    () => void api.showFinalResults().catch(onFailure),
+  const remove = button(
+    t.remove,
+    () => {
+      const id = editing?.id;
+      if (!id) return;
+      void api.remove(id).then(closeEditor).catch(onFailure);
+    },
+    "danger",
   );
-  const hide = button("Hide", () => void api.hide().catch(onFailure));
+  const cancel = button(t.cancel, () => closeEditor());
+  const editorActions = el("div", "quiz-editor-actions");
+  editorActions.append(remove, cancel, save);
+  const editor = el("div", "quiz-editor");
+  editor.setAttribute("role", "group");
+  editor.setAttribute("aria-label", t.editQuestion);
+  editor.append(question, choices, addChoice, editorError, editorActions);
 
+  const openEditor = (id: string | null): void => {
+    const quiz = id === null ? undefined : current.quizzes.find((item) => item.id === id);
+    editing = { id: quiz?.id ?? null };
+    question.value = quiz?.question ?? "";
+    setChoiceCount(quiz?.choices.length ?? QUIZ_MAX_CHOICES);
+    choiceRows.forEach(({ input, radio }, index) => {
+      input.value = quiz?.choices[index] ?? "";
+      radio.checked = quiz?.correct === radio.value;
+    });
+    editorError.textContent = "";
+    remove.hidden = quiz === undefined;
+    renderBody();
+    question.focus();
+  };
+
+  function closeEditor(): void {
+    editing = null;
+    renderBody();
+  }
+
+  const closeNow = button(t.closeNow, () => void api.closeNow().catch(onFailure));
+  const startError = el("p", "quiz-error");
+  const notice = el("p", "quiz-error");
+  notice.setAttribute("role", "status");
+  const hint = el("p", "note");
+
+  const startPrepared = (id: string): void => {
+    startError.textContent = "";
+    starting = true;
+    applyControls();
+    void api
+      .start(id)
+      .then((result) => {
+        if (!result.ok) startError.textContent = result.message;
+      })
+      .catch(onFailure)
+      .finally(() => {
+        starting = false;
+        applyControls();
+      });
+  };
+
+  const startButton = (id: string, label: string, className?: string): HTMLButtonElement => {
+    const node = button(label, () => startPrepared(id), className);
+    startButtons.push(node);
+    return node;
+  };
+
+  // 出題中の表示 (残り時間・回答数・Close now)。作り直しても要素は同じものを使い、ticker がこれを書き換える。
+  const timeFill = el("div", "quiz-time-fill");
+  const timeBar = el("div", "quiz-time");
+  timeBar.setAttribute("role", "progressbar");
+  timeBar.setAttribute("aria-label", t.timeLeftLabel);
+  timeBar.setAttribute("aria-valuemin", "0");
+  timeBar.setAttribute("aria-valuemax", String(QUIZ_DURATION_MS / 1000));
+  timeBar.append(timeFill);
+  const timeLeft = el("span", "quiz-time-left");
+  const answered = el("span", "quiz-answered-count");
+  const answeredLabel = el("span", "quiz-answered");
+  answeredLabel.append(t.answeredAround[0], answered, t.answeredAround[1]);
+  const live = el("div", "quiz-live");
+  const liveTime = el("div", "quiz-live-row");
+  liveTime.append(timeBar, timeLeft);
+  const liveAnswers = el("div", "quiz-live-row");
+  liveAnswers.append(answeredLabel, closeNow);
+  live.append(liveTime, liveAnswers);
+
+  const list = el("ol", "quiz-list");
+  const summary = el("p", "note");
+
+  function focusGrip(): void {
+    if (focusGripId === undefined) return;
+    list.querySelector<HTMLElement>(`[data-id="${CSS.escape(focusGripId)}"] .quiz-grip`)?.focus();
+  }
+
+  const moveTo = (id: string, toIndex: number): void => {
+    void api
+      .move(id, toIndex)
+      .catch(onFailure)
+      .finally(() => {
+        // 一覧の更新は返事より先に届く。念のため、返事のあとにも戻す。
+        focusGrip();
+        focusGripId = undefined;
+      });
+  };
+
+  const clearDropMarks = (): void => {
+    for (const mark of list.querySelectorAll(".drop-before, .drop-after")) {
+      mark.classList.remove("drop-before", "drop-after");
+    }
+  };
+
+  const cardHeader = (grip: HTMLElement, label: HTMLElement, edit: HTMLElement): HTMLElement => {
+    const header = el("div", "quiz-card-header");
+    header.append(grip, label, el("span", "quiz-card-spacer"), edit);
+    return header;
+  };
+
+  const row = (quiz: PreparedQuiz, index: number, expanded: boolean): HTMLElement => {
+    const number = index + 1;
+    const asked = current.askedIds.includes(quiz.id);
+    const item = el("li", "quiz-row");
+    item.dataset.id = quiz.id;
+
+    const grip = iconButton("⠿", t.reorderQuestion(number), () => {}, "quiz-icon quiz-grip");
+    grip.draggable = true;
+    grip.title = t.gripTitle;
+    grip.addEventListener("dragstart", (event) => {
+      dragId = quiz.id;
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData(DRAG_TYPE, quiz.id);
+        event.dataTransfer.setDragImage(item, 0, 0);
+      }
+      item.classList.add("dragging");
+    });
+    grip.addEventListener("dragend", () => {
+      dragId = undefined;
+      item.classList.remove("dragging");
+      clearDropMarks();
+    });
+    grip.addEventListener("keydown", (event) => {
+      if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+      event.preventDefault();
+      const from = current.quizzes.findIndex((other) => other.id === quiz.id);
+      const target = from + (event.key === "ArrowUp" ? -1 : 1);
+      if (from < 0 || target < 0 || target >= current.quizzes.length) return;
+      focusGripId = quiz.id;
+      moveTo(quiz.id, target);
+    });
+
+    const inLowerHalf = (event: DragEvent): boolean => {
+      const box = item.getBoundingClientRect();
+      return event.clientY > box.top + box.height / 2;
+    };
+    const fromGrip = (event: DragEvent): boolean =>
+      dragId !== undefined && event.dataTransfer?.types.includes(DRAG_TYPE) === true;
+    item.addEventListener("dragover", (event) => {
+      if (!fromGrip(event)) return;
+      event.preventDefault();
+      clearDropMarks();
+      item.classList.add(inLowerHalf(event) ? "drop-after" : "drop-before");
+    });
+    item.addEventListener("drop", (event) => {
+      if (!fromGrip(event) || dragId === undefined) return;
+      event.preventDefault();
+      const dropped = dragId;
+      const to = dropIndex(current.quizzes, dropped, quiz.id, inLowerHalf(event));
+      dragId = undefined;
+      clearDropMarks();
+      if (to !== null) moveTo(dropped, to);
+    });
+
+    const edit = iconButton(
+      "✎",
+      t.editQuestionNumber(number),
+      () => openEditor(quiz.id),
+      "quiz-icon quiz-edit",
+    );
+    edit.disabled = editing !== null;
+
+    if (!expanded) {
+      const mark = el("span", "quiz-num", String(number));
+      if (asked) mark.append(el("span", "quiz-check", "✓"));
+      mark.setAttribute("aria-label", asked ? t.questionAsked(number) : t.questionNumber(number));
+      const show = button(
+        "",
+        () => {
+          selectedId = quiz.id;
+          renderBody();
+        },
+        "quiz-show",
+      );
+      show.append(el("span", "quiz-text", quiz.question));
+      show.setAttribute("aria-label", t.showQuestionNumber(number));
+      show.title = quiz.question;
+      show.disabled = current.quiz.kind === "open";
+      item.append(grip, mark, show, edit);
+      return item;
+    }
+
+    item.className = "quiz-card";
+    const label = el("span", "quiz-card-label", t.questionNumber(number));
+    if (asked) {
+      const check = el("span", "quiz-check", "✓");
+      check.setAttribute("role", "img");
+      check.setAttribute("aria-label", t.asked);
+      label.append(check);
+    }
+    const chips = el("ul", "quiz-chips");
+    quizChoicesFor(quiz.choices.length).forEach((letter, i) => {
+      const chip = el("li", "quiz-chip");
+      chip.append(
+        el("span", "quiz-chip-letter", letter),
+        el("span", undefined, quiz.choices[i] ?? ""),
+      );
+      chips.append(chip);
+    });
+    item.append(
+      cardHeader(grip, label, edit),
+      el("p", "quiz-question", quiz.question),
+      chips,
+      current.quiz.kind === "open"
+        ? live
+        : startButton(quiz.id, t.startQuestionNumber(number), "primary quiz-start"),
+    );
+    return item;
+  };
+
+  const editorRow = (): HTMLElement => {
+    const item = el("li", "quiz-row quiz-row-editing");
+    item.append(editor);
+    return item;
+  };
+
+  const add = button(t.addQuestion, () => openEditor(null), "quiz-add");
+  const reorderHint = el("p", "note quiz-reorder-hint", t.reorderHint);
+  const showFinal = button(t.showFinal, () => void api.showFinalResults().catch(onFailure));
+  const hide = button(t.hide, () => void api.hide().catch(onFailure));
   const actions = el("div", "actions quiz-actions");
-  actions.append(closeNow, showFinal, hide);
+  actions.append(showFinal, hide);
+
   panel.append(
-    el("h2", undefined, "Quiz"),
-    question,
-    choices,
-    start,
-    progress,
-    error,
+    el("h2", undefined, t.quizTitle),
+    startError,
+    list,
+    summary,
+    add,
+    reorderHint,
     notice,
     hint,
     actions,
   );
 
+  /** 状態欄と一覧の行を作り直す。編集欄の入力は保つ (作り直しで外れるフォーカスと選択も戻す)。 */
+  function renderBody(): void {
+    const { quizzes, askedIds, quiz } = current;
+    // 出したあと、または選んだ行が一覧から消えたら、選びを捨てて「次の番」に戻す。
+    if (
+      (rendered !== undefined && rendered.askedIds !== askedIds) ||
+      !quizzes.some((item) => item.id === selectedId)
+    ) {
+      selectedId = undefined;
+    }
+    openId =
+      quiz.kind === "open"
+        ? trackOpenId(openId, rendered?.askedIds ?? [], askedIds, quizzes)
+        : undefined;
+    rendered = { quizzes, askedIds, open: quiz.kind === "open" };
+    // 作り直しで取っ手が外れると dragend が届かないので、ここで終わらせる。
+    dragId = undefined;
+    clearDropMarks();
+    if (editing?.id && !quizzes.some((item) => item.id === editing?.id)) editing = null;
+    const active = document.activeElement;
+    const keep =
+      active instanceof HTMLInputElement && editor.contains(active)
+        ? { input: active, from: active.selectionStart, to: active.selectionEnd }
+        : null;
+
+    startButtons = [];
+    const open = quiz.kind === "open";
+    const turn = turnQuiz(quizzes, askedIds);
+    const expandedId = open ? openId : (selectedId ?? turn?.id);
+    const rows = quizzes.map((item, index) =>
+      editing?.id === item.id ? editorRow() : row(item, index, item.id === expandedId),
+    );
+    if (editing?.id === null) rows.push(editorRow());
+    // 出題中の問題が一覧から消えていても、状況と「Close now」の置き場は残す。
+    if (open && !quizzes.some((item) => item.id === openId)) {
+      const orphan = el("li", "quiz-card");
+      orphan.append(live);
+      rows.unshift(orphan);
+    }
+    list.replaceChildren(...rows);
+    list.hidden = rows.length === 0;
+    summary.textContent =
+      quizzes.length === 0
+        ? t.noQuestions
+        : !open && expandedId === undefined
+          ? turnEndKind(quizzes, askedIds) === "all-asked"
+            ? t.allAsked
+            : t.endOfList
+          : "";
+    add.disabled = editing !== null;
+    reorderHint.hidden = quizzes.length < 2;
+
+    if (keep) {
+      keep.input.focus();
+      if (keep.from !== null && keep.to !== null) keep.input.setSelectionRange(keep.from, keep.to);
+    }
+    focusGrip();
+    applyControls();
+  }
+
   let ticker: ReturnType<typeof setInterval> | undefined;
 
   const renderProgress = (): void => {
     const { quiz } = current;
-    if (quiz.kind !== "open") {
-      progress.textContent = "";
-      return;
-    }
+    if (quiz.kind !== "open") return;
+    const remaining = Math.max(0, quiz.closesAt - Date.now());
     const seconds = countdownSeconds(quiz.closesAt, Date.now());
-    progress.textContent = `${quiz.answerCount} answered · ${seconds}s left`;
+    timeFill.style.width = `${Math.min(1, remaining / QUIZ_DURATION_MS) * 100}%`;
+    timeBar.setAttribute("aria-valuenow", String(seconds));
+    timeLeft.textContent = t.timeLeft(seconds);
+    answered.textContent = String(quiz.answerCount);
   };
 
-  function render(): void {
+  function applyControls(): void {
     const controls = quizControls(current.room, current.quiz);
-    panel.hidden = !controls.visible;
-    start.disabled = !controls.canStart || starting;
+    for (const node of startButtons) node.disabled = !controls.canStart || starting;
     closeNow.disabled = !controls.canClose;
     showFinal.disabled = !controls.canShowFinal;
     hide.disabled = !controls.canHide;
-    notice.textContent = current.notice ?? "";
-    hint.textContent = controls.hint ?? "";
+    hint.textContent = controls.hint === null ? "" : t.disconnectedHint;
     hint.hidden = controls.hint === null;
+  }
+
+  function render(): void {
+    notice.textContent = current.notice ?? "";
+    const open = current.quiz.kind === "open";
+    if (
+      rendered === undefined ||
+      rendered.quizzes !== current.quizzes ||
+      rendered.askedIds !== current.askedIds ||
+      rendered.open !== open
+    ) {
+      renderBody();
+    } else {
+      applyControls();
+    }
     renderProgress();
-    if (current.quiz.kind === "open" && ticker === undefined) {
+    if (open && ticker === undefined) {
       ticker = setInterval(renderProgress, COUNTDOWN_TICK_MS);
-    } else if (current.quiz.kind !== "open" && ticker !== undefined) {
+    } else if (!open && ticker !== undefined) {
       clearInterval(ticker);
       ticker = undefined;
     }
@@ -162,8 +537,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   render();
   return {
     element: panel,
-    update: (room, quiz, quizNotice) => {
-      current = { room, quiz, notice: quizNotice };
+    update: (view) => {
+      current = view;
       render();
     },
   };

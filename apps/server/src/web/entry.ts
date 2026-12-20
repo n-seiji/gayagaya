@@ -2,7 +2,7 @@ import { TAGLINE } from "@gayagaya/shared";
 import { appendAll, element } from "./dom";
 import { attachEgg } from "./eggPlay";
 import { markSvg } from "./mark";
-import { EGG_LABEL } from "./texts";
+import { t } from "./texts";
 import { wordmark } from "./wordmark";
 
 /**
@@ -14,7 +14,7 @@ export const entryScreen = (...body: readonly (Node | string)[]): HTMLElement =>
   const visual = element("div", "entry-visual");
   const icon = element("button", "entry-icon");
   icon.type = "button";
-  icon.setAttribute("aria-label", EGG_LABEL);
+  icon.setAttribute("aria-label", t.eggLabel);
   icon.appendChild(markSvg("mark"));
   visual.appendChild(icon);
   attachEgg(icon, visual);

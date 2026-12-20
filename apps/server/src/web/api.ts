@@ -11,9 +11,12 @@ import {
   type MeResponse,
   type RoomInfo,
   type SuperchatAmount,
+  codePointLength,
+  isApiErrorCode,
+  MAX_COMMENT_BODY_CHARS,
 } from "@gayagaya/shared";
 import * as v from "valibot";
-import { GENERIC_ERROR } from "./texts";
+import { t } from "./texts";
 
 export type ApiResult<T> = Readonly<{ ok: true; data: T }> | Readonly<{ ok: false; error: string }>;
 
@@ -53,10 +56,10 @@ const readJson = async (response: Response): Promise<unknown> => {
   }
 };
 
-/** サーバーが返した `{ error }` の文を取り出す。読めなければ汎用文を返す。 */
+/** サーバーが返した `code` に当たる文を、この端末の言語で返す。コードが無い・知らないものなら汎用文を返す。 */
 const errorMessageFrom = async (response: Response): Promise<string> => {
   const data = parseBoundary(apiErrorResponseSchema, await readJson(response));
-  return data && data.error.length > 0 ? data.error : GENERIC_ERROR;
+  return (isApiErrorCode(data?.code) ? t.apiErrors[data.code] : undefined) ?? t.genericError;
 };
 
 const roomUrl = (roomId: string, suffix = ""): string =>
@@ -74,7 +77,7 @@ const postJson = (url: string, body: unknown): Promise<Response> =>
 
 const failure = (error: unknown): Readonly<{ ok: false; error: string }> => {
   console.error(error);
-  return { ok: false, error: GENERIC_ERROR };
+  return { ok: false, error: t.genericError };
 };
 
 /** 401 の本文から、Google ログイン済みか (あとはニックネームだけか) を読む。読めなければ未ログイン。 */
@@ -96,10 +99,10 @@ const fetchChecked = async <T extends v.GenericSchema>(
     if (response.status === 401) return await signedOut(response);
     if (!response.ok) return { status: "error", message: await errorMessageFrom(response) };
     const data = parseBoundary(schema, await readJson(response));
-    return data ? { status: "found", data } : { status: "error", message: GENERIC_ERROR };
+    return data ? { status: "found", data } : { status: "error", message: t.genericError };
   } catch (error) {
     console.error(error);
-    return { status: "error", message: GENERIC_ERROR };
+    return { status: "error", message: t.genericError };
   }
 };
 
@@ -143,7 +146,11 @@ export const postComment = async (
 ): Promise<ApiResult<undefined>> => {
   const { superchatAmount, body, ...rest } = payload;
   const text = v.safeParse(commentTextSchema, body);
-  if (!text.success) return { ok: false, error: text.issues[0]?.message ?? GENERIC_ERROR };
+  if (!text.success) {
+    const length = codePointLength(body.trim());
+    const inRange = length >= 1 && length <= MAX_COMMENT_BODY_CHARS;
+    return { ok: false, error: inRange ? t.commentChars : t.commentLength(MAX_COMMENT_BODY_CHARS) };
+  }
   try {
     // 型を付けて、平文の `body` を載せるとコンパイルが落ちるようにする。
     const request: CreateCommentInput = {

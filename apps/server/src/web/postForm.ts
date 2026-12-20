@@ -12,17 +12,7 @@ import { flyOff } from "./flyOff";
 import { createNudge } from "./firstPost";
 import { reveal, shake } from "./motion";
 import type { FlowSettings } from "./settings";
-import {
-  COMMENT_ARIA_LABEL,
-  COMMENT_PLACEHOLDER,
-  FORM_TITLE,
-  NUDGE_LABEL,
-  SENT_LABEL,
-  SUBMIT_LABEL,
-  SUPERCHAT_GROUP_LABEL,
-  SUPERCHAT_NONE_LABEL,
-  charsLeftText,
-} from "./texts";
+import { t } from "./texts";
 
 /** 残りがこの文字数以下になったら、数字の色を変えて知らせる。 */
 const LOW_REMAINING_CHARS = 20;
@@ -39,9 +29,9 @@ const superchatOf = (amount: SuperchatAmount | undefined) =>
 
 const createSuperchatGroup = (onChange: (amount: SuperchatAmount | undefined) => void) =>
   chipGroup<SuperchatAmount | undefined>({
-    label: SUPERCHAT_GROUP_LABEL,
+    label: t.superchatGroupLabel,
     options: [
-      { value: undefined, label: SUPERCHAT_NONE_LABEL },
+      { value: undefined, label: t.superchatNoneLabel },
       ...SUPERCHATS.map((superchat) => ({
         value: superchat.amount,
         label: formatAmount(superchat.amount),
@@ -59,15 +49,15 @@ const createComposer = (onInput: () => void) => {
   const input = element("textarea", "comment-body");
   input.id = "comment-body";
   input.maxLength = MAX_COMMENT_BODY_CHARS;
-  input.placeholder = COMMENT_PLACEHOLDER;
-  input.setAttribute("aria-label", COMMENT_ARIA_LABEL);
+  input.placeholder = t.commentPlaceholder;
+  input.setAttribute("aria-label", t.commentAriaLabel);
   const counter = element("span", "counter");
   appendAll(box, input, counter);
 
   const remaining = (): number => MAX_COMMENT_BODY_CHARS - codePointLength(input.value);
   const refresh = (): void => {
     const left = remaining();
-    counter.textContent = charsLeftText(left);
+    counter.textContent = t.charsLeft(left);
     counter.classList.toggle("is-low", left <= LOW_REMAINING_CHARS);
   };
   input.addEventListener("input", () => {
@@ -95,9 +85,9 @@ const isSendable = (body: string, remaining: number): boolean =>
 /** 送信ボタンと、送れたときに「Sent」へ一瞬変える動き。最初の 1 通だけ、押す先を示す輪とラベルを添える。 */
 const createSubmitButton = () => {
   const row = element("div", "submit-row");
-  const button = element("button", "submit-button", SUBMIT_LABEL);
+  const button = element("button", "submit-button", t.submitLabel);
   button.type = "submit";
-  const nudgeLabel = element("span", "submit-nudge", NUDGE_LABEL);
+  const nudgeLabel = element("span", "submit-nudge", t.nudgeLabel);
   // ボタンの名前は「Send」で足りる。ラベルは見た目だけの案内。
   nudgeLabel.setAttribute("aria-hidden", "true");
   appendAll(row, button, nudgeLabel);
@@ -109,10 +99,10 @@ const createSubmitButton = () => {
   const flashSent = (): void => {
     window.clearTimeout(sentTimer);
     button.classList.add("is-sent");
-    button.textContent = SENT_LABEL;
+    button.textContent = t.sentLabel;
     sentTimer = window.setTimeout(() => {
       button.classList.remove("is-sent");
-      button.textContent = SUBMIT_LABEL;
+      button.textContent = t.submitLabel;
     }, SENT_LABEL_MS);
   };
   return { element: row, button, flashSent, setNudge };
@@ -139,7 +129,7 @@ export const createPostForm = (
   let busy = false;
 
   const form = element("form", "card post-card");
-  const title = element("h2", "card-title", FORM_TITLE);
+  const title = element("h2", "card-title", t.formTitle);
   title.id = "post-card-title";
   form.setAttribute("aria-labelledby", title.id);
   const composer = createComposer(() => {

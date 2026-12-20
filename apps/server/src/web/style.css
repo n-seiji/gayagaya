@@ -1,26 +1,57 @@
+/*
+ * 見た目は端末の設定で切り替える。明るい設定は「昼のステッカー」(濃い輪郭と、ずらした影の付いたパステル)、
+ * 暗い設定は「夜のパーティ」(暗い面に 5 色のネオン)。部品の規則はトークンだけを読み、
+ * 2 つの見た目の違いは、ここの値 (色・輪郭の太さ・影・押したときの動き) だけにする。
+ * 操作窓 (apps/desktop/src/control/style.css) は別のバンドルなので、同じ値を写して持つ。
+ */
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  /* 色: 暗い面を段で分け、文字を 3 段。強調色 (投影の光) は黄色 1 色だけ。 */
-  --stage: #07080b;
-  --bg: #0d0e12;
-  --surface: #16181d;
-  --surface-2: #1d2027;
-  --surface-3: #272a33;
-  --line: #2c303a;
-  --line-strong: #444958;
-  --text: #f3f4f7;
-  --text-muted: #a3a7b5;
-  --text-faint: #8a8f9e;
-  --accent: #ffcb3d;
-  --mark-yellow: var(--accent);
-  --mark-coral: #ff6b5e;
+  /* 昼 (既定)。紙の地に、墨色の輪郭とパステル。 */
+  --ink: #1b1530;
+  --bg: #fff6e0;
+  --surface: #ffffff;
+  --surface-2: #fffdf7;
+  --surface-3: #ffe9b0;
+  --line: var(--ink);
+  --line-strong: var(--ink);
+  --divider: color-mix(in srgb, var(--ink) 16%, transparent);
+  --text: var(--ink);
+  --text-muted: #4a4266;
+  --text-faint: #675f82;
+  /* 強調は桃色。桃色は文字には薄いので、文字に使うときは --accent-text (濃い桃色)。 */
+  --accent: #ff5f8f;
+  --accent-ink: var(--ink);
+  --accent-text: #b3124f;
+  --focus: var(--ink);
+  --mark-yellow: #ffd23f;
+  --mark-coral: #ff8fab;
   --mark-mint: #5fd6b0;
-  --accent-ink: #1f1600;
-  --danger: #ff8a80;
-  --warn: #ff9a4a;
-  --ok: #4fd1a0;
-  --ok-ink: #05281c;
+  --mark-outline: var(--ink);
+  --danger: #b3261e;
+  --warn: #9a4a00;
+  --ok: #3ddc97;
+  --ok-ink: var(--ink);
+  --ok-text: #0f7a4f;
+  --party-1: #ffd23f;
+  --party-2: #ff8fab;
+  --party-3: #8ecae6;
+  --party-4: #95e1c4;
+  --party-5: #ffb870;
+
+  /* 部品の作り。昼は 2px の輪郭とずらした影、押すと影の上へ沈む。 */
+  --border-w: 2px;
+  --btn-edge: var(--ink);
+  --shadow-card: 4px 4px 0 var(--ink);
+  --shadow-sm: 3px 3px 0 var(--ink);
+  --press: 3px;
+  --press-scale: 1;
+  --ring-w: 3px;
+  --panel-edge: var(--ink);
+  --react-fill: 100%;
+  --react-edge-mix: 0%;
+  --react-edge-base: var(--ink);
+  --react-gap: 6px;
 
   /* 余白は 4px の倍数だけを使う。 */
   --space-1: 4px;
@@ -30,10 +61,10 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  /* 角丸は大きさで決める。小さい部品 6、操作部品 10、カード 16。 */
+  /* 角丸は大きさで決める。小さい部品 6、操作部品 10、カード 20。 */
   --radius-xs: 6px;
   --radius-control: 10px;
-  --radius-card: 16px;
+  --radius-card: 20px;
 
   /* 文字の大きさ。 */
   --text-xs: 12px;
@@ -49,6 +80,53 @@
   --font:
     system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
     "Yu Gothic", sans-serif;
+}
+
+/* 夜 (端末が暗い設定のとき)。暗い面に、5 色のパーティカラー。 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #120f1a;
+    --surface: #1a1624;
+    --surface-2: #1f1a2b;
+    --surface-3: #2c2640;
+    --line: #2f2842;
+    --line-strong: #3a3349;
+    --divider: #2f2842;
+    --text: #f5f3fa;
+    --text-muted: #c9c3d8;
+    --text-faint: #a8a0bd;
+    --accent: #ffcb3d;
+    --accent-ink: #1f1600;
+    --accent-text: var(--accent);
+    --focus: var(--accent);
+    --mark-yellow: #ffcb3d;
+    --mark-coral: #ff5fa2;
+    --mark-mint: #5fd6b0;
+    --mark-outline: none;
+    --danger: #ff8a80;
+    --warn: #ff9a4a;
+    --ok: #5fd6b0;
+    --ok-ink: #05281c;
+    --ok-text: var(--ok);
+    --party-1: #ffcb3d;
+    --party-2: #ff5fa2;
+    --party-3: #4cc9f0;
+    --party-4: #5fd6b0;
+    --party-5: #ff9a4a;
+
+    --border-w: 1px;
+    --btn-edge: transparent;
+    --shadow-card: none;
+    --shadow-sm: none;
+    --press: 0px;
+    --press-scale: 0.97;
+    --ring-w: 1px;
+    --panel-edge: var(--accent);
+    --react-fill: 16%;
+    --react-edge-mix: 45%;
+    --react-edge-base: var(--surface);
+    --react-gap: 4px;
+  }
 }
 
 *,
@@ -82,7 +160,7 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -109,6 +187,16 @@ a {
 
 .wordmark-yellow {
   fill: var(--mark-yellow);
+}
+
+/* 昼の地では黄色・桃色・緑が薄いので、色の付いた字だけ墨色で縁取る (夜は縁取りなし)。 */
+.wordmark-yellow,
+.wordmark-coral,
+.wordmark-mint {
+  stroke: var(--mark-outline);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
 }
 
 .wordmark-coral {
@@ -213,7 +301,7 @@ a {
 }
 
 .entry-icon:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: var(--space-2);
 }
 
@@ -250,7 +338,7 @@ a {
 
 .egg-word--plain,
 .egg-word--big {
-  color: var(--text);
+  color: #fff;
 }
 
 /* 大きな 1 行は壁の上を通す。下に潜ると読めない。 */
@@ -297,7 +385,7 @@ a {
 .entry-input {
   min-height: 48px;
   padding: 0 var(--space-4);
-  border: 1px solid var(--line-strong);
+  border: var(--border-w) solid var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text);
@@ -306,7 +394,7 @@ a {
 }
 
 .entry-input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -324,21 +412,27 @@ a {
   align-items: center;
   justify-content: center;
   min-height: 48px;
-  border: 0;
+  border: var(--border-w) solid var(--btn-edge);
   border-radius: var(--radius-control);
-  background: var(--text);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-sm);
   font: inherit;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   text-decoration: none;
   transition:
     transform 0.12s var(--ease),
+    box-shadow 0.12s var(--ease),
     opacity 0.12s var(--ease);
 }
 
-.primary-button:active:not(:disabled) {
-  transform: scale(0.98);
+.primary-button:active:not(:disabled),
+.submit-button:active:not(:disabled),
+.reaction-button:active,
+.quiz-answer:active:not(:disabled) {
+  transform: translate(var(--press), var(--press)) scale(var(--press-scale));
+  box-shadow: none;
 }
 
 .primary-button:disabled {
@@ -369,7 +463,7 @@ a {
 .leave-button {
   min-height: var(--touch);
   padding: 0 var(--space-3);
-  border: 1px solid var(--line);
+  border: var(--border-w) solid var(--line);
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-muted);
@@ -390,9 +484,10 @@ a {
 .card {
   margin-bottom: var(--space-3);
   padding: var(--space-4);
-  border: 1px solid var(--line);
+  border: var(--border-w) solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .card-note {
@@ -506,7 +601,7 @@ a {
   gap: var(--space-2);
   min-height: 48px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--line);
+  border: var(--border-w) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--surface-2);
   color: var(--text-muted);
@@ -564,7 +659,7 @@ a {
 
 .composer {
   padding: var(--space-3) var(--space-4) var(--space-2);
-  border: 1px solid var(--line-strong);
+  border: var(--border-w) solid var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--surface-2);
   transition:
@@ -575,7 +670,7 @@ a {
 
 .composer:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: 0 0 0 var(--ring-w) var(--accent);
 }
 
 /* スパチャを選ぶと、枠と地がその色になる。 */
@@ -630,27 +725,26 @@ a {
   width: 100%;
   min-height: 52px;
   margin-top: var(--space-2);
-  border: none;
+  border: var(--border-w) solid var(--btn-edge);
   border-radius: var(--radius-control);
   background: var(--accent);
   color: var(--accent-ink);
+  box-shadow: var(--shadow-sm);
   font-size: var(--text-lg);
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   transition:
     background-color 0.2s var(--ease),
     color 0.2s var(--ease),
     transform 0.12s var(--ease),
+    box-shadow 0.12s var(--ease),
     opacity 0.2s var(--ease);
-}
-
-.submit-button:active:not(:disabled) {
-  transform: scale(0.98);
 }
 
 .submit-button:disabled {
   background: var(--surface-3);
   color: var(--text-faint);
+  box-shadow: none;
   cursor: default;
 }
 
@@ -666,7 +760,7 @@ a {
   left: 0;
   z-index: 30;
   width: max-content;
-  color: var(--ghost-color, var(--text));
+  color: var(--ghost-color, #fff);
   font-size: var(--text-xl);
   font-weight: 800;
   line-height: 1.4;
@@ -698,10 +792,10 @@ a {
   top: 0;
   right: var(--space-4);
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-text);
   border-radius: var(--radius-xs);
   background: var(--surface);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1.2;
@@ -740,10 +834,10 @@ a {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: var(--space-1);
+  gap: var(--react-gap);
   padding: var(--space-2) max(var(--space-2), calc((100vw - 480px) / 2))
     calc(var(--space-2) + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--line);
+  border-top: var(--border-w) solid var(--line);
   background: var(--surface);
   transition: border-color 0.2s var(--ease);
 }
@@ -752,29 +846,49 @@ a {
   border-top-color: var(--accent);
 }
 
-/* 11 個を 6 + 5 の 2 段に折る。360px の画面でも 1 つが 54px 幅 x 48px 高さで、押せる大きさ (44px) を保つ。 */
+/*
+ * 11 個を 6 + 5 の 2 段に折る。360px の画面でも 1 つが 54px 幅 x 48px 高さで、押せる大きさ (44px) を保つ。
+ * 色は 5 色を順に回す (先頭の子は「いっぱい」の吹き出しなので、ボタンは 2 番目の子から)。
+ */
 .reaction-button-wrap {
+  --party: var(--party-1);
   position: relative;
-  flex: 0 0 calc((100% - 5 * var(--space-1)) / 6);
+  flex: 0 0 calc((100% - 5 * var(--react-gap)) / 6);
+}
+
+.reaction-button-wrap:nth-child(5n + 3) {
+  --party: var(--party-2);
+}
+
+.reaction-button-wrap:nth-child(5n + 4) {
+  --party: var(--party-3);
+}
+
+.reaction-button-wrap:nth-child(5n + 5) {
+  --party: var(--party-4);
+}
+
+.reaction-button-wrap:nth-child(5n + 6) {
+  --party: var(--party-5);
 }
 
 .reaction-button {
   width: 100%;
   min-height: 48px;
   padding: 0;
-  border: none;
+  border: var(--border-w) solid
+    color-mix(in srgb, var(--party) var(--react-edge-mix), var(--react-edge-base));
   border-radius: var(--radius-control);
-  background: transparent;
+  background: color-mix(in srgb, var(--party) var(--react-fill), var(--surface));
+  box-shadow: var(--shadow-sm);
   font-size: 28px;
   line-height: 1;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  transition: background-color 0.12s var(--ease);
-}
-
-.reaction-button:active {
-  background: var(--surface-3);
+  transition:
+    transform 0.12s var(--ease),
+    box-shadow 0.12s var(--ease);
 }
 
 .reaction-bar.is-full .reaction-button {
@@ -928,9 +1042,10 @@ a {
   gap: var(--space-3);
   margin: var(--space-3) 0;
   padding: var(--space-4);
-  border: 2px solid var(--accent);
+  border: 2px solid var(--panel-edge);
   border-radius: var(--radius-card);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
 }
 
@@ -953,6 +1068,7 @@ a {
 .quiz-timer-track {
   flex: 1;
   height: 8px;
+  border: 1px solid var(--divider);
   border-radius: 4px;
   background: var(--surface-3);
   overflow: hidden;
@@ -980,17 +1096,26 @@ a {
   gap: var(--space-3);
 }
 
+/* 3 択のとき、1 つ余る最後のボタンは 2 列ぶんの幅にする。 */
+.quiz-answer:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .quiz-answer {
   min-height: 72px;
   border: 2px solid var(--line-strong);
   border-radius: var(--radius-card);
   background: var(--surface-2);
   color: var(--text);
+  box-shadow: var(--shadow-sm);
   font: inherit;
   font-size: 32px;
   font-weight: 800;
   cursor: pointer;
   touch-action: manipulation;
+  transition:
+    transform 0.12s var(--ease),
+    box-shadow 0.12s var(--ease);
 }
 
 .quiz-answer:active:not(:disabled) {
@@ -1018,7 +1143,7 @@ a {
 
 /* 正解した人にだけ、はっきり出す。間違い・無回答は枠も文字も控えめにして、正解の文字だけを見せる。 */
 .quiz-panel.is-correct {
-  border-color: var(--ok);
+  border-color: var(--ok-text);
   background: color-mix(in srgb, var(--ok) 14%, var(--surface));
   text-align: center;
 }
@@ -1029,7 +1154,7 @@ a {
 
 .quiz-correct {
   margin: 0;
-  color: var(--ok);
+  color: var(--ok-text);
   font-size: var(--text-hero);
   font-weight: 800;
   line-height: 1.1;
@@ -1043,12 +1168,12 @@ a {
 }
 
 .quiz-streak {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .quiz-dismiss {
   min-height: var(--touch);
-  border: 1px solid var(--line-strong);
+  border: var(--border-w) solid var(--line-strong);
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-muted);

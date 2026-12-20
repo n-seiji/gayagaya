@@ -107,10 +107,10 @@ export const MAX_QUEUED_COMMENTS = 2000;
  * ultrafast は 0.8 秒で画面を横切り、読ませるつもりのない速さ (笑うための選択肢)。
  */
 export const FLOW_SPEEDS = {
-  slow: { label: "Slow", durationMs: 9000 },
-  normal: { label: "Normal", durationMs: 6000 },
-  fast: { label: "Fast", durationMs: 4000 },
-  ultrafast: { label: "Ultrafast", durationMs: 800 },
+  slow: { durationMs: 9000 },
+  normal: { durationMs: 6000 },
+  fast: { durationMs: 4000 },
+  ultrafast: { durationMs: 800 },
 } as const;
 
 /** 投稿ページで選ぶコメントの流れる速度。 */

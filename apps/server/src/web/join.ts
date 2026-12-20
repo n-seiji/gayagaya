@@ -3,7 +3,7 @@ import { join } from "./api";
 import { appendAll, element } from "./dom";
 import { entryScreen } from "./entry";
 import { loadNickname, saveNickname } from "./settings";
-import { JOIN_LABEL, NICKNAME_LABEL } from "./texts";
+import { t } from "./texts";
 
 /** 参加前の画面。ニックネームを入れて参加する。入れたニックネームは次回のために覚えておく。 */
 export const renderJoin = (
@@ -12,14 +12,14 @@ export const renderJoin = (
   onJoined: (me: MeResponse) => void,
 ): void => {
   const form = element("form", "entry-form");
-  const label = element("label", "entry-label", NICKNAME_LABEL);
+  const label = element("label", "entry-label", t.nicknameLabel);
   const input = element("input", "entry-input");
   input.type = "text";
   input.maxLength = NICKNAME_MAX_CHARS;
   input.setAttribute("autocomplete", "nickname");
   input.value = loadNickname();
   label.appendChild(input);
-  const button = element("button", "primary-button", JOIN_LABEL);
+  const button = element("button", "primary-button", t.joinLabel);
   button.type = "submit";
   const error = element("p", "error");
   error.setAttribute("role", "alert");

@@ -5,7 +5,9 @@ import { renderLanding } from "./landing";
 import { renderMessage } from "./message";
 import { runRoomFlow } from "./roomFlow";
 import { clearSignInErrorFromUrl, signInErrorFromSearch } from "./signInError";
-import { ROOM_NOT_FOUND_TEXT } from "./texts";
+import { locale, t } from "./texts";
+
+document.documentElement.lang = locale;
 
 const ROOM_PATH = /^\/r\/([^/]+)\/?$/;
 
@@ -17,7 +19,7 @@ const main = async (root: HTMLElement): Promise<void> => {
     return renderLanding(root, error);
   }
   const roomId = match[1] ?? "";
-  if (!v.is(roomIdSchema, roomId)) return renderMessage(root, ROOM_NOT_FOUND_TEXT);
+  if (!v.is(roomIdSchema, roomId)) return renderMessage(root, t.roomNotFound);
   await runRoomFlow(root, roomId);
 };
 

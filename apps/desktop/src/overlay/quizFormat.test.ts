@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { barRatio, countdownLabel, moreWinnersLabel } from "./quizFormat";
+import { barRatio, countdownLabel } from "./quizFormat";
+
+const TIMES_UP = "Time's up!";
 
 describe("クイズの表示用の文字と比率", () => {
   it("棒の長さは、いちばん多い選択肢を 1 とした割合 (誰も選ばなければ全部 0)", () => {
@@ -11,13 +13,9 @@ describe("クイズの表示用の文字と比率", () => {
   });
 
   it("残り時間は切り上げた秒数で、過ぎたら終わりの文にする", () => {
-    expect(countdownLabel(20_000, 0)).toBe("20");
-    expect(countdownLabel(20_000, 19_001)).toBe("1");
-    expect(countdownLabel(20_000, 20_000)).toBe("Time's up!");
-    expect(countdownLabel(20_000, 30_000)).toBe("Time's up!");
-  });
-
-  it("表示しきれなかった正解者は人数で示す", () => {
-    expect(moreWinnersLabel(3)).toBe("+3 more");
+    expect(countdownLabel(20_000, 0, TIMES_UP)).toBe("20");
+    expect(countdownLabel(20_000, 19_001, TIMES_UP)).toBe("1");
+    expect(countdownLabel(20_000, 20_000, TIMES_UP)).toBe(TIMES_UP);
+    expect(countdownLabel(20_000, 30_000, TIMES_UP)).toBe(TIMES_UP);
   });
 });

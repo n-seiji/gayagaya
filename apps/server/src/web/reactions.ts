@@ -7,7 +7,7 @@ import {
 import { element, prefersReducedMotion } from "./dom";
 import type { ParticipantSocket } from "./participantSocket";
 import { createReactionBatch } from "./reactionBatch";
-import { REACTION_FULL_HINT } from "./texts";
+import { t } from "./texts";
 
 const VIBRATE_MS = 10;
 const FULL_HINT_MS = 900;
@@ -70,7 +70,7 @@ export type ReactionBar = Readonly<{ element: HTMLElement; stop: () => void }>;
  */
 export const createReactionBar = (socket: ParticipantSocket): ReactionBar => {
   const bar = element("div", "reaction-bar");
-  const hint = element("span", "reaction-full-hint", REACTION_FULL_HINT);
+  const hint = element("span", "reaction-full-hint", t.reactionFullHint);
   bar.appendChild(hint);
   const batch = createReactionBatch(MAX_REACTIONS_PER_REQUEST);
   let hintTimer: number | undefined;
@@ -99,7 +99,7 @@ export const createReactionBar = (socket: ParticipantSocket): ReactionBar => {
     const wrap = element("span", "reaction-button-wrap");
     const button = element("button", "reaction-button", reaction.emoji);
     button.type = "button";
-    button.setAttribute("aria-label", reaction.meaning);
+    button.setAttribute("aria-label", t.reactionMeanings[reaction.id]);
     button.addEventListener("click", () => press(reaction, wrap, button));
     wrap.appendChild(button);
     bar.appendChild(wrap);

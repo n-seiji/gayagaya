@@ -1,12 +1,12 @@
 import { DIRECTIONS, FLOW_SPEEDS, type Direction, type FlowSpeed } from "@gayagaya/shared";
 import { chipGroup } from "./chips";
-import { arrowIcon, DIRECTION_ARIA } from "./directions";
+import { arrowIcon } from "./directions";
 import { appendAll, element } from "./dom";
 import { saveFlowSettings, type FlowSettings } from "./settings";
-import { DIRECTION_GROUP_LABEL, SETTINGS_NOTE, SETTINGS_TITLE, SPEED_GROUP_LABEL } from "./texts";
+import { t } from "./texts";
 
 const DIRECTION_COLUMNS = 4;
-// "Ultrafast" が 360px の画面で 4 列の 1 つに収まらないので、2 列で 2 段に並べる。
+// 英語の "Ultrafast" が 360px の画面で 4 列の 1 つに収まらないので、2 列で 2 段に並べる。
 const SPEED_COLUMNS = 2;
 
 const speedIds = (): readonly FlowSpeed[] => Object.keys(FLOW_SPEEDS) as FlowSpeed[];
@@ -15,7 +15,7 @@ const speedIds = (): readonly FlowSpeed[] => Object.keys(FLOW_SPEEDS) as FlowSpe
 const renderSummaryValues = (target: HTMLElement, flow: FlowSettings): void => {
   target.replaceChildren(
     arrowIcon(flow.direction),
-    document.createTextNode(` · ${FLOW_SPEEDS[flow.flowSpeed].label}`),
+    document.createTextNode(` · ${t.speedLabels[flow.flowSpeed]}`),
   );
 };
 
@@ -27,7 +27,7 @@ export const createSettingsCard = (
   let current = initial;
   const card = element("details", "card settings-card");
   const summary = element("summary", "settings-summary");
-  summary.appendChild(element("span", "settings-title", SETTINGS_TITLE));
+  summary.appendChild(element("span", "settings-title", t.settingsTitle));
   const values = element("span", "settings-values");
   summary.appendChild(values);
   renderSummaryValues(values, current);
@@ -40,10 +40,10 @@ export const createSettingsCard = (
   };
 
   const directionGroup = chipGroup<Direction>({
-    label: DIRECTION_GROUP_LABEL,
+    label: t.directionGroupLabel,
     options: DIRECTIONS.map((direction) => ({
       value: direction,
-      label: DIRECTION_ARIA[direction],
+      label: t.directionAria[direction],
       icon: () => arrowIcon(direction),
     })),
     initial: initial.direction,
@@ -51,8 +51,8 @@ export const createSettingsCard = (
     onChange: (direction) => update({ ...current, direction }),
   });
   const speedGroup = chipGroup<FlowSpeed>({
-    label: SPEED_GROUP_LABEL,
-    options: speedIds().map((id) => ({ value: id, label: FLOW_SPEEDS[id].label })),
+    label: t.speedGroupLabel,
+    options: speedIds().map((id) => ({ value: id, label: t.speedLabels[id] })),
     initial: initial.flowSpeed,
     columns: SPEED_COLUMNS,
     onChange: (flowSpeed) => update({ ...current, flowSpeed }),
@@ -61,7 +61,7 @@ export const createSettingsCard = (
   const body = element("div", "settings-body");
   appendAll(
     body,
-    element("p", "card-note", SETTINGS_NOTE),
+    element("p", "card-note", t.settingsNote),
     directionGroup.element,
     speedGroup.element,
   );

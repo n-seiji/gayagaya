@@ -1,4 +1,5 @@
 import { prefersReducedMotion } from "./motion";
+import { t } from "./texts";
 
 const FADE_IN_MS = 400;
 const FADE_OUT_MS = 700;
@@ -16,7 +17,7 @@ export const createFeverLayer = (
     frame.className = "fever-frame";
     const badge = document.createElement("div");
     badge.className = "fever-badge";
-    badge.textContent = "🔥 FEVER";
+    badge.textContent = `🔥 ${t.feverBadge}`;
     for (const node of [frame, badge]) {
       node.setAttribute("aria-hidden", "true");
       stage.append(node);

@@ -15,18 +15,6 @@ const DIRECTION_ARROWS: Readonly<Record<Direction, readonly string[]>> = {
   "br-tl": ["M21 21L8 8", "M13 8H8v5"],
 };
 
-/** 読み上げ用の向きの名前。画面には出さない。 */
-export const DIRECTION_ARIA: Readonly<Record<Direction, string>> = {
-  rtl: "Flows right to left",
-  ltr: "Flows left to right",
-  ttb: "Flows top to bottom",
-  btt: "Flows bottom to top",
-  "tl-br": "Flows top left to bottom right",
-  "tr-bl": "Flows top right to bottom left",
-  "bl-tr": "Flows bottom left to top right",
-  "br-tl": "Flows bottom right to top left",
-};
-
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** 向きの矢印アイコンを作る。 */

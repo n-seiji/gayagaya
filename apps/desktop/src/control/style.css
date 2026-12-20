@@ -1,24 +1,52 @@
+/*
+ * 見た目は端末の設定で切り替える。明るい設定は「昼のステッカー」(濃い輪郭と、ずらした影の付いたパステル)、
+ * 暗い設定は「夜のパーティ」(暗い面に 5 色のネオン)。部品の規則はトークンだけを読み、
+ * 2 つの見た目の違いは、ここの値 (色・輪郭の太さ・影・押したときの動き) だけにする。
+ * 参加者のページ (apps/server/src/web/style.css) と同じ値を写して持つ (別のバンドルなので)。
+ */
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  /* 参加者のページ (apps/server/src/web/style.css) と同じトークン。別のバンドルなので、値を写して持つ。 */
-  --bg: #0d0e12;
-  --surface: #16181d;
-  --surface-2: #1d2027;
-  --surface-3: #272a33;
-  --line: #2c303a;
-  --line-strong: #444958;
-  --text: #f3f4f7;
-  --text-muted: #a3a7b5;
-  --text-faint: #8a8f9e;
-  --accent: #ffcb3d;
-  --mark-yellow: var(--accent);
-  --mark-coral: #ff6b5e;
+  /* 昼 (既定)。紙の地に、墨色の輪郭とパステル。 */
+  --ink: #1b1530;
+  --bg: #fff6e0;
+  --surface: #ffffff;
+  --surface-2: #fffdf7;
+  --surface-3: #ffe9b0;
+  --line: var(--ink);
+  --line-strong: var(--ink);
+  --divider: color-mix(in srgb, var(--ink) 16%, transparent);
+  --text: var(--ink);
+  --text-muted: #4a4266;
+  --text-faint: #675f82;
+  /* 強調は桃色。 */
+  --accent: #ff5f8f;
+  --accent-ink: var(--ink);
+  /* 文字に使う強調色。桃色は文字には薄いので濃い桃色。 */
+  --accent-text: #b3124f;
+  --focus: var(--ink);
+  --mark-yellow: #ffd23f;
+  --mark-coral: #ff8fab;
   --mark-mint: #5fd6b0;
-  --accent-ink: #1f1600;
-  --danger: #ff8a80;
-  --warn: #ff9a4a;
-  --ok: #4fd1a0;
+  --mark-outline: var(--ink);
+  /* 金額の札: 昼は色の付いた札に墨色の字、夜は色の付いた字。 */
+  --amount-fill: 100%;
+  --amount-tint: 0%;
+  --danger: #b3261e;
+  --warn: #9a4a00;
+  --ok: #3ddc97;
+
+  /* 部品の作り。昼は 2px の輪郭とずらした影、押すと影の上へ沈む。 */
+  --border-w: 2px;
+  --btn-edge: var(--ink);
+  --shadow-card: 4px 4px 0 var(--ink);
+  --shadow-sm: 3px 3px 0 var(--ink);
+  /* 出題カード。昼は墨色の輪郭に桃色のずらした影、夜は強調色の輪郭で影なし。 */
+  --card-edge: var(--border-w) solid var(--line-strong);
+  --card-shadow: 4px 4px 0 var(--accent);
+  --chip-bg: var(--surface);
+  --press: 3px;
+  --press-scale: 1;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -27,11 +55,11 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  /* 角丸は大きさで決める。小さい部品 4〜6、操作部品と行 8〜10、カード 16。 */
+  /* 角丸は大きさで決める。小さい部品 4〜6、操作部品と行 8〜10、カード 20。 */
   --radius-xs: 4px;
   --radius-row: 8px;
   --radius-control: 10px;
-  --radius-card: 16px;
+  --radius-card: 20px;
 
   --text-xs: 12px;
   --text-sm: 14px;
@@ -47,6 +75,51 @@
   --font:
     system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
     "Yu Gothic", sans-serif;
+}
+
+/* 夜 (端末が暗い設定のとき)。暗い面に、5 色のパーティカラー。 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #120f1a;
+    --surface: #1a1624;
+    --surface-2: #1f1a2b;
+    --surface-3: #2c2640;
+    --line: #2f2842;
+    --line-strong: #3a3349;
+    --divider: #2f2842;
+    --text: #f5f3fa;
+    --text-muted: #c9c3d8;
+    --text-faint: #a8a0bd;
+    --accent: #ffcb3d;
+    --accent-ink: #1f1600;
+    --accent-text: var(--accent);
+    --focus: var(--accent);
+    --mark-yellow: #ffcb3d;
+    --mark-coral: #ff5fa2;
+    --mark-mint: #5fd6b0;
+    --mark-outline: none;
+    --amount-fill: 0%;
+    --amount-tint: 100%;
+    --danger: #ff8a80;
+    --warn: #ff9a4a;
+    --ok: #5fd6b0;
+
+    --border-w: 1px;
+    --btn-edge: transparent;
+    --shadow-card: none;
+    --shadow-sm: none;
+    --card-edge: 2px solid var(--accent);
+    --card-shadow: none;
+    --chip-bg: var(--surface-3);
+    --press: 0px;
+    --press-scale: 0.97;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 *,
@@ -70,7 +143,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -99,6 +172,8 @@ body::before {
   flex-direction: column;
   gap: var(--space-4);
   min-height: 0;
+  /* 縦に流れる枠は影を切るので、昼のカードのずらした影 (4px) の分だけ右と下に余白を取る。 */
+  padding: 0 var(--space-1) var(--space-1) 0;
   overflow-y: auto;
 }
 
@@ -124,6 +199,16 @@ h1 {
   fill: var(--mark-yellow);
 }
 
+/* 昼の地では黄色・桃色・緑が薄いので、色の付いた字だけ墨色で縁取る (夜は縁取りなし)。 */
+.wordmark-yellow,
+.wordmark-coral,
+.wordmark-mint {
+  stroke: var(--mark-outline);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+}
+
 .wordmark-coral {
   fill: var(--mark-coral);
 }
@@ -136,10 +221,11 @@ h1 {
 button {
   min-height: 36px;
   padding: 0 var(--space-4);
-  border: 1px solid var(--line-strong);
+  border: var(--border-w) solid var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--surface-2);
   color: var(--text);
+  box-shadow: var(--shadow-sm);
   font: inherit;
   font-size: var(--text-sm);
   font-weight: 600;
@@ -147,11 +233,18 @@ button {
   transition:
     background-color 0.12s var(--ease),
     border-color 0.12s var(--ease),
-    color 0.12s var(--ease);
+    color 0.12s var(--ease),
+    transform 0.12s var(--ease),
+    box-shadow 0.12s var(--ease);
 }
 
 button:hover:not(:disabled) {
   background: var(--surface-3);
+}
+
+button:active:not(:disabled) {
+  transform: translate(var(--press), var(--press)) scale(var(--press-scale));
+  box-shadow: none;
 }
 
 button:disabled {
@@ -162,20 +255,22 @@ button:disabled {
 button.primary {
   min-height: 48px;
   padding: 0 var(--space-5);
-  border-color: transparent;
+  border-color: var(--btn-edge);
   background: var(--accent);
   color: var(--accent-ink);
   font-size: var(--text-md);
+  font-weight: 700;
 }
 
 button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, white);
+  background: color-mix(in srgb, var(--accent) 88%, var(--surface));
 }
 
 /* 取り返しのつかない操作。普段は目立たせず、触れたときに危険と分かる色にする。 */
 button.danger {
   border-color: var(--line-strong);
   background: transparent;
+  box-shadow: none;
   color: var(--text-muted);
 }
 
@@ -195,9 +290,9 @@ input[type="checkbox"] {
 input[type="text"] {
   min-height: 36px;
   padding: 0 var(--space-3);
-  border: 1px solid var(--line-strong);
+  border: var(--border-w) solid var(--line-strong);
   border-radius: var(--radius-control);
-  background: var(--bg);
+  background: var(--surface-2);
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
@@ -214,9 +309,10 @@ input:disabled {
 /* ルーム欄。中身が無い (状態待ち) あいだは枠も出さない。 */
 .room {
   padding: var(--space-5);
-  border: 1px solid var(--line);
+  border: var(--border-w) solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .room:empty {
@@ -311,6 +407,7 @@ input:disabled {
   max-width: 320px;
   aspect-ratio: 1;
   padding: var(--space-3);
+  border: var(--border-w) solid var(--btn-edge);
   border-radius: var(--space-3);
   background: var(--accent);
 }
@@ -353,7 +450,7 @@ input:disabled {
   gap: var(--space-2);
   margin-top: var(--space-4);
   padding-top: var(--space-4);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--divider);
 }
 
 .actions .danger {
@@ -363,7 +460,7 @@ input:disabled {
 .message {
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line);
+  border: var(--border-w) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text-muted);
@@ -413,7 +510,7 @@ input:disabled {
   gap: var(--space-2);
   height: 40px;
   padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--divider);
 }
 
 .panel h2 {
@@ -450,7 +547,7 @@ input:disabled {
 .comment-row,
 .user-row {
   content-visibility: auto;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--divider);
 }
 
 .comment-row:hover,
@@ -497,8 +594,13 @@ input:disabled {
   font-variant-emoji: text;
 }
 
+/* 金額の色は --amount-color (薄い黄色は明るい地では文字にできないので、昼は札の地に使う)。 */
 .superchat {
-  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--amount-color) var(--amount-fill), transparent);
+  color: color-mix(in srgb, var(--amount-color) var(--amount-tint), var(--text));
+  font-weight: 700;
 }
 
 /* 行の削除は、押すまでは枠も地も付けない。 */
@@ -509,6 +611,7 @@ input:disabled {
   padding: 0 var(--space-3);
   border-color: transparent;
   background: transparent;
+  box-shadow: none;
   color: var(--text-muted);
 }
 
@@ -568,18 +671,24 @@ input:disabled {
   }
 }
 
-/* クイズ欄。ルーム欄と同じカードで、問題と 4 つの選択肢を縦に並べる。選択肢の左のラジオが正解の選択。 */
+/*
+ * クイズ欄。ルーム欄と同じカードで、用意した問題の一覧と、行の場で開く編集欄を縦に並べる。
+ * 閉じた行は、取っ手・番号 (出したら ✓ も)・問題文 (1 行に切る)・編集。次の番の行 (選んだ行、出題中の行) だけカードに開いて、
+ * 問題文全部・選択肢・出題ボタン (出題中は残り時間と回答数) を出す。正解はどちらの行にも出さない (画面共有に映るため)。編集欄だけが見せる。
+ */
 .quiz {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-5);
-  border: 1px solid var(--line);
+  border: var(--border-w) solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
-.quiz[hidden] {
+.quiz[hidden],
+.quiz [hidden] {
   display: none;
 }
 
@@ -587,6 +696,314 @@ input:disabled {
   margin: 0;
   font-size: var(--text-md);
   font-weight: 700;
+}
+
+.quiz-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.quiz-list > li {
+  position: relative;
+}
+
+/* 閉じた行。左右の余白は、開いた行 (カード) の枠と余白の分 (2px + 16px) に合わせ、取っ手と編集を縦に揃える。 */
+.quiz-row {
+  display: grid;
+  grid-template-columns: auto 2.75em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) calc(var(--space-4) + 2px);
+  border-bottom: 1px solid var(--line);
+}
+
+.quiz-list > li.dragging {
+  opacity: 0.4;
+}
+
+/* 落とす位置の目印。行の上か下の縁に、強調色の線を引く。 */
+.quiz-list > li.drop-before::before,
+.quiz-list > li.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+}
+
+.quiz-list > li.drop-before::before {
+  top: -1px;
+}
+
+.quiz-list > li.drop-after::after {
+  bottom: -1px;
+}
+
+/* 開いた行はカード 1 枚。取っ手・番号・編集、問題文、選択肢、出題ボタンか出題中の表示を縦に積む。 */
+.quiz-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-block: var(--space-2);
+  padding: var(--space-4);
+  border: var(--card-edge);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  box-shadow: var(--card-shadow);
+}
+
+.quiz-card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.quiz-card-label {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.quiz-card-spacer {
+  flex: 1;
+}
+
+.quiz-card button.quiz-edit {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.quiz-card .quiz-check {
+  margin-inline-start: var(--space-1);
+}
+
+.quiz-question {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.quiz-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 3 択のとき、1 つ余る最後の枠は 2 列ぶんの幅にして、空きマスを残さない。 */
+.quiz-chip:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.quiz-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-w) solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--chip-bg);
+  overflow-wrap: anywhere;
+}
+
+.quiz-chip-letter {
+  flex: none;
+  color: var(--accent-text);
+  font-weight: 800;
+}
+
+button.quiz-start {
+  width: 100%;
+  min-height: 56px;
+  font-size: var(--text-lg);
+  font-weight: 800;
+}
+
+/* 出題中。カードの中に枠を重ねず、残り時間の行と回答数の行を並べる。 */
+.quiz-live {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quiz-live-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.quiz-time {
+  flex: 1;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.quiz-time-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 250ms linear;
+}
+
+.quiz-time-left {
+  min-width: 4.5em;
+  font-size: var(--text-md);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.quiz-answered {
+  flex: 1;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.quiz-answered-count {
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.quiz-live-row button {
+  min-height: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quiz-time-fill {
+    transition: none;
+  }
+}
+
+.quiz-row-editing {
+  display: block;
+  padding: var(--space-3) 0;
+}
+
+.quiz-num {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.quiz-check {
+  color: var(--text-faint);
+  font-size: var(--text-xs);
+}
+
+/* 閉じた行の本体。行そのものが押せる。 */
+button.quiz-show {
+  display: block;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  text-align: left;
+}
+
+button.quiz-show:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+button.quiz-show:disabled {
+  color: var(--text-muted);
+}
+
+/* 省略記号が効くよう block にする (inline の span には overflow が効かない)。 */
+.quiz-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 行の中の小さなボタン。押すまでは枠も地も付けない。 */
+button.quiz-icon {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+/* 静かなボタンは押しても沈めない (汎用の :active の方が詳細度が高いので重ねて打ち消す)。 */
+button.quiz-icon:active:not(:disabled),
+button.quiz-show:active:not(:disabled) {
+  transform: none;
+}
+
+button.quiz-icon:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+button.quiz-grip {
+  cursor: grab;
+}
+
+button.quiz-edit {
+  font-size: 20px;
+}
+
+button.quiz-add,
+button.quiz-add-choice {
+  align-self: flex-start;
+}
+
+.quiz-reorder-hint {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+
+.quiz-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.quiz-editor-actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.quiz-editor-actions .danger {
+  margin-right: auto;
+}
+
+button.quiz-save {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+button.quiz-save:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, white);
 }
 
 .quiz-choices {
@@ -620,17 +1037,6 @@ input[type="radio"] {
   accent-color: var(--accent);
 }
 
-.quiz-progress {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.quiz-progress:empty {
-  display: none;
-}
-
 .quiz-error {
   margin: 0;
   color: var(--danger);
@@ -638,6 +1044,7 @@ input[type="radio"] {
 }
 
 .quiz-error:empty,
+.quiz .note:empty,
 .quiz .note[hidden] {
   display: none;
 }

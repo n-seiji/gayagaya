@@ -66,7 +66,7 @@ const handleFetch = async (request: Request, env: Env): Promise<Response> => {
   } catch (error) {
     console.error(error);
     return isLimitError(error)
-      ? errorResponse(503, "Today's limit has been reached. Try again tomorrow.")
+      ? errorResponse(503, "Today's limit has been reached. Try again tomorrow.", "service-busy")
       : errorResponse(500, "Something went wrong on the server. Try again.");
   }
 };

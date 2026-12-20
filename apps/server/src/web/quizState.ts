@@ -16,7 +16,7 @@ type Result = Extract<ParticipantEvent, { type: "quiz-result" }>;
  */
 export type QuizUi = Readonly<
   | { kind: "none" }
-  | { kind: "choosing"; quizId: string; deadlineAt: number; until: number }
+  | { kind: "choosing"; quizId: string; choiceCount: number; deadlineAt: number; until: number }
   | { kind: "answered"; quizId: string; deadlineAt: number; until: number; choice: QuizChoice }
   | { kind: "result"; quizId: string; correct: QuizChoice; you: Result["you"]; until: number }
 >;
@@ -55,7 +55,9 @@ export const reduceQuizUi = (state: QuizUi, action: QuizUiAction, now: number): 
       const known =
         state.kind === "answered" && state.quizId === event.quizId ? state.choice : null;
       const choice = event.answered ?? known;
-      return choice ? { kind: "answered", ...base, choice } : { kind: "choosing", ...base };
+      return choice
+        ? { kind: "answered", ...base, choice }
+        : { kind: "choosing", ...base, choiceCount: event.choiceCount };
     }
     case "answered":
       return state.kind === "choosing"

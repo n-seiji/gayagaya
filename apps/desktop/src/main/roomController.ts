@@ -10,19 +10,17 @@ import type {
 import { ackSeq, openCommentLog, type CommentLog } from "./commentLog";
 import { HostConnection } from "./connection";
 import { createRoomOnServer, fetchServerConfig, parseCreateRoomOptions } from "./roomApi";
+import { PreparedQuizzes } from "./preparedQuizzes";
 import { QuizController } from "./quizController";
+import type { QuizListStore } from "./quizListStore";
 import { createRoomKeys, restoreRoomKeys, type RoomKeys } from "./roomKeys";
 import { initialRoomState, reduceRoom, roomOf, type RoomEvent } from "./roomState";
 import type { RoomStore, StoredRoom } from "./roomStore";
 import { openComment } from "./sealedComments";
 import { joinUrlFor, type ServerUrlResolution } from "./serverUrl";
+import type { MainTexts } from "./texts";
 import { UserFacingError } from "./userFacingError";
 
-const CREATE_FAILED_MESSAGE =
-  "Couldn't create the room. Check that the server is reachable, then try again.";
-const LOAD_FAILED_MESSAGE = "Couldn't load the saved room. Create a new one.";
-const WRITE_FAILED_MESSAGE =
-  "Couldn't save comments on this Mac. Check your free disk space and reopen the app.";
 const SOCKET_EVENT = {
   connecting: "socket-connecting",
   connected: "socket-open",
@@ -35,6 +33,8 @@ export type RoomControllerDeps = Readonly<{
   server: ServerUrlResolution;
   roomsDir: string;
   store: RoomStore;
+  quizStore: QuizListStore;
+  texts: MainTexts;
   emitControl: (event: ControlEvent) => void;
   emitOverlay: (event: OverlayEvent) => void;
 }>;
@@ -53,9 +53,17 @@ export class RoomController {
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly connection: HostConnection;
   private readonly quiz: QuizController;
+  private readonly quizzes: PreparedQuizzes;
 
   constructor(private readonly deps: RoomControllerDeps) {
+    this.quizzes = new PreparedQuizzes({
+      store: deps.quizStore,
+      texts: deps.texts,
+      emitControl: deps.emitControl,
+      newId: () => crypto.randomUUID(),
+    });
     this.quiz = new QuizController({
+      texts: deps.texts,
       isConnected: () => this.state.kind === "connected",
       send: (message) => this.connection.send(message),
       emitControl: deps.emitControl,
@@ -69,7 +77,8 @@ export class RoomController {
         if (status === "connecting") this.lastAcked = 0;
         this.dispatch({ type: SOCKET_EVENT[status] });
       },
-      onUnauthorized: () => this.dispatch({ type: "unauthorized" }),
+      onUnauthorized: () =>
+        this.dispatch({ type: "unauthorized", message: deps.texts.unauthorized }),
       onGone: () => this.dispatch({ type: "gone" }),
       onPolicyViolation: () => this.quiz.serverRejectedQuiz(),
     });
@@ -81,6 +90,9 @@ export class RoomController {
       { type: "state", state: this.state },
       { type: "history", comments: this.log?.comments() ?? [] },
       ...this.quiz.controlEvents(),
+      this.quizzes.controlEvent(),
+      // 壊れた一覧を読めなかった理由は、窓が読み込み直しても見えるように、ここで毎回出す。
+      ...quizListFailure(this.quizzes.loadFailure()),
     ];
   }
 
@@ -91,6 +103,7 @@ export class RoomController {
 
   /** 起動時に 1 回。保存されたルームがあれば、期限内なら再接続する。 */
   async start(): Promise<void> {
+    await this.quizzes.load();
     if (!this.deps.server.ok) {
       this.dispatch({ type: "config-invalid", message: this.deps.server.message });
       return;
@@ -100,7 +113,10 @@ export class RoomController {
       stored = await this.deps.store.load();
     } catch (error) {
       console.error(error);
-      this.dispatch({ type: "storage-failed", message: userMessage(error, LOAD_FAILED_MESSAGE) });
+      this.dispatch({
+        type: "storage-failed",
+        message: userMessage(error, this.deps.texts.loadFailed),
+      });
       return;
     }
     if (!stored) return;
@@ -108,7 +124,7 @@ export class RoomController {
       this.keys = await restoreRoomKeys(stored.keys);
     } catch (error) {
       console.error(error);
-      this.dispatch({ type: "storage-failed", message: LOAD_FAILED_MESSAGE });
+      this.dispatch({ type: "storage-failed", message: this.deps.texts.loadFailed });
       return;
     }
     this.hostKey = stored.hostKey;
@@ -135,15 +151,16 @@ export class RoomController {
     this.dispatch({ type: "create-requested" });
     if (this.state.kind !== "creating") return;
     try {
-      const options = parseCreateRoomOptions(rawOptions);
+      const options = parseCreateRoomOptions(rawOptions, this.deps.texts);
       if (!(await this.deps.store.canPersist())) {
-        throw new UserFacingError("Can't save the room key: OS encryption isn't available here.");
+        throw new UserFacingError(this.deps.texts.encryptionUnavailable);
       }
       const { keys, stored: storedKeys } = await createRoomKeys();
       const created = await createRoomOnServer(
         this.deps.server.origin,
         options,
         storedKeys.publicKey,
+        this.deps.texts,
       );
       const stored: StoredRoom = {
         room: { roomId: created.roomId, expiresAt: created.expiresAt, access: options.access },
@@ -152,7 +169,7 @@ export class RoomController {
       };
       const room = this.sessionOf(stored.room);
       await this.deps.store.save(stored);
-      this.quiz.reset();
+      this.resetQuiz();
       this.hostKey = created.hostKey;
       this.keys = keys;
       await this.attachRoom(room);
@@ -160,14 +177,17 @@ export class RoomController {
       if (this.isConnecting()) this.connect(room);
     } catch (error) {
       console.error(error);
-      this.dispatch({ type: "create-failed", message: userMessage(error, CREATE_FAILED_MESSAGE) });
+      this.dispatch({
+        type: "create-failed",
+        message: userMessage(error, this.deps.texts.createFailed),
+      });
     }
   }
 
   /** 今のルームを手元から外す。サーバーのコピーは期限で消える。コメントの記録は残す。 */
   async endRoom(): Promise<void> {
     this.connection.stop();
-    this.quiz.reset();
+    this.resetQuiz();
     await this.deps.store.clear();
     this.detachRoom();
     this.dispatch({ type: "end" });
@@ -175,8 +195,25 @@ export class RoomController {
   }
 
   /** `rawInput` は操作窓から来た値なので、使う前に検証する。 */
-  startQuiz(rawInput: unknown): QuizStartResult {
-    return this.quiz.start(rawInput);
+  saveQuiz(rawInput: unknown): Promise<QuizStartResult> {
+    return this.quizzes.save(rawInput);
+  }
+
+  deleteQuiz(id: string): Promise<void> {
+    return this.quizzes.remove(id);
+  }
+
+  moveQuiz(id: string, toIndex: unknown): Promise<void> {
+    return this.quizzes.move(id, toIndex);
+  }
+
+  /** 用意した問題を出す。出題を始められたときだけ「出した」に入れる。 */
+  startPreparedQuiz(id: string): QuizStartResult {
+    const prepared = this.quizzes.find(id);
+    if (!prepared) return { ok: false, message: this.deps.texts.quizGone };
+    const result = this.quiz.start(prepared);
+    if (result.ok) this.quizzes.markAsked(id);
+    return result;
   }
 
   closeQuizNow(): void {
@@ -208,8 +245,13 @@ export class RoomController {
 
   stop(): void {
     this.connection.stop();
-    this.quiz.reset();
+    this.resetQuiz();
     clearTimeout(this.expiryTimer);
+  }
+
+  private resetQuiz(): void {
+    this.quiz.reset();
+    this.quizzes.clearAsked();
   }
 
   private sessionOf(room: StoredRoom["room"]): RoomSession {
@@ -239,7 +281,7 @@ export class RoomController {
     if (next.kind !== "connecting" && next.kind !== "connected" && next.kind !== "disconnected") {
       this.connection.stop();
       clearTimeout(this.expiryTimer);
-      this.quiz.reset();
+      this.resetQuiz();
     }
     this.deps.emitControl({ type: "state", state: next });
   }
@@ -249,7 +291,7 @@ export class RoomController {
       this.log = await openCommentLog(path.join(this.deps.roomsDir, `${room.roomId}.ndjson`));
     } catch (error) {
       console.error(error);
-      this.dispatch({ type: "storage-failed", message: WRITE_FAILED_MESSAGE });
+      this.dispatch({ type: "storage-failed", message: this.deps.texts.writeFailed });
       return;
     }
     this.lastAcked = 0;
@@ -311,7 +353,7 @@ export class RoomController {
       added = await log.append(comments);
     } catch (error) {
       console.error(error);
-      this.dispatch({ type: "storage-failed", message: WRITE_FAILED_MESSAGE });
+      this.dispatch({ type: "storage-failed", message: this.deps.texts.writeFailed });
       return;
     }
     if (this.log !== log) return;
@@ -333,6 +375,9 @@ export class RoomController {
     }
   }
 }
+
+const quizListFailure = (message: string | null): readonly ControlEvent[] =>
+  message === null ? [] : [{ type: "quiz-notice", message }];
 
 const userMessage = (error: unknown, fallback: string): string =>
   error instanceof UserFacingError ? error.message : fallback;

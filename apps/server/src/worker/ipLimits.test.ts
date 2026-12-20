@@ -64,8 +64,7 @@ const joinMany = (roomId: string, key: string | null, count: number): Promise<nu
     return admitted;
   });
 
-const errorOf = async (res: Response): Promise<string> =>
-  ((await res.json()) as { error: string }).error;
+const bodyOf = async (res: Response): Promise<unknown> => res.json();
 
 describe("コメントの IP ごとの上限", () => {
   it("同じ IP の別々のユーザーは上限まで通り、残りは IP 用の 429。別の IP には影響しない", async () => {
@@ -77,7 +76,7 @@ describe("コメントの IP ごとの上限", () => {
 
     const rejected = await postComment({ ...(await joinRoom(room.roomId)), ip: shared });
     expect(rejected.status).toBe(429);
-    expect(await errorOf(rejected)).toBe(IP_LIMITED_MESSAGE);
+    expect(await bodyOf(rejected)).toEqual({ error: IP_LIMITED_MESSAGE, code: "post-ip-limited" });
     expect((await postComment(await joinRoom(room.roomId))).status).toBe(201);
   });
 
@@ -94,7 +93,10 @@ describe("コメントの IP ごとの上限", () => {
     expect((await postComment(guest)).status).toBe(201);
     const second = await postComment(guest);
     expect(second.status).toBe(429);
-    expect(await errorOf(second)).toBe(USER_LIMITED_MESSAGE);
+    expect(await bodyOf(second)).toEqual({
+      error: USER_LIMITED_MESSAGE,
+      code: "user-rate-limited",
+    });
   });
 
   it("ユーザーの上限で断られた分は、IP の予算を使わない", async () => {
@@ -119,7 +121,10 @@ describe("参加の IP ごとの上限", () => {
 
     const rejected = await joinRequest(room.roomId, "はなこ", shared);
     expect(rejected.status).toBe(429);
-    expect(await errorOf(rejected)).toBe(JOIN_LIMITED_MESSAGE);
+    expect(await bodyOf(rejected)).toEqual({
+      error: JOIN_LIMITED_MESSAGE,
+      code: "join-ip-limited",
+    });
     expect((await joinRequest(other.roomId, "はなこ", shared)).status).toBe(200);
     expect((await joinRequest(room.roomId, "はなこ", randomIp())).status).toBe(200);
   });
@@ -159,7 +164,10 @@ describe("ローカルのホスト名 (localhost)", () => {
     expect((await post()).status).toBe(201);
     const second = await post();
     expect(second.status).toBe(429);
-    expect(await errorOf(second)).toBe(USER_LIMITED_MESSAGE);
+    expect(await bodyOf(second)).toEqual({
+      error: USER_LIMITED_MESSAGE,
+      code: "user-rate-limited",
+    });
   });
 });
 
@@ -172,7 +180,10 @@ describe("IP の上限で断られた分は、ユーザーの間隔を使わな�
     for (let i = 0; i < 2; i += 1) {
       const rejected = await postComment(victim);
       expect(rejected.status).toBe(429);
-      expect(await errorOf(rejected)).toBe(IP_LIMITED_MESSAGE);
+      expect(await bodyOf(rejected)).toEqual({
+        error: IP_LIMITED_MESSAGE,
+        code: "post-ip-limited",
+      });
     }
   });
 });

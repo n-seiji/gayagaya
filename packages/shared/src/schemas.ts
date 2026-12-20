@@ -177,10 +177,6 @@ export const wsTicketResponseSchema = v.object({
   ticket: v.string(),
 });
 
-export const apiErrorResponseSchema = v.object({
-  error: v.string(),
-});
-
 /** サーバーからホストアプリへ流れるイベント。 */
 export const serverEventSchema = v.variant("type", [
   // 接続直後に 1 回。アプリがまだ ack していないコメントを古い順に載せる。

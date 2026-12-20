@@ -15,7 +15,6 @@ const open: QuizState = { kind: "open", closesAt: 20_000, answerCount: 3 };
 describe("クイズの操作の出し分け", () => {
   it("ルームがつながっていて、出題中でなければ、出題と最終結果を使える。消すものは無い", () => {
     expect(quizControls(connected, idle)).toEqual({
-      visible: true,
       canStart: true,
       canClose: false,
       canShowFinal: true,
@@ -41,16 +40,22 @@ describe("クイズの操作の出し分け", () => {
 
   it("つながっていないあいだは出題できず、理由を見せる。最終結果は出せる", () => {
     const controls = quizControls({ kind: "disconnected", room }, idle);
-    expect(controls).toMatchObject({ visible: true, canStart: false, canShowFinal: true });
-    expect(controls.hint).toContain("connected");
+    expect(controls).toMatchObject({ canStart: false, canShowFinal: true });
+    expect(controls.hint).toBe("disconnected");
   });
 
   it.each([
     ["ルームが無い", { kind: "no-room" } as RoomState],
     ["状態待ち", null],
     ["期限切れ", { kind: "expired", room } as RoomState],
-  ])("%s ときはパネルを出さない", (_label, state) => {
-    expect(quizControls(state, idle).visible).toBe(false);
+  ])("%s ときは、問題は用意できるが、出題も最終結果も出せず、理由を見せる", (_label, state) => {
+    expect(quizControls(state, idle)).toEqual({
+      canStart: false,
+      canClose: false,
+      canShowFinal: false,
+      canHide: false,
+      hint: "disconnected",
+    });
   });
 });
 

@@ -8,6 +8,7 @@ import {
 import { DIRECTION_GLYPHS } from "./directions";
 import { button, el, formatTime } from "./dom";
 import type { UserTotal } from "./state";
+import { t } from "./texts";
 
 /** 一覧に出す色。発表者の画面に流れる色 (color) ではなく、暗い面になじむ色 (uiColor) を使う。 */
 const superchatColor = (amount: SuperchatAmount | null): string | undefined =>
@@ -22,7 +23,10 @@ const commentMeta = (comment: Comment): HTMLElement => {
   );
   if (comment.superchatAmount !== null) {
     const amount = el("span", "superchat", formatAmount(comment.superchatAmount));
-    amount.style.color = superchatColor(comment.superchatAmount) ?? "";
+    amount.style.setProperty(
+      "--amount-color",
+      superchatColor(comment.superchatAmount) ?? "transparent",
+    );
     meta.append(amount);
   }
   return meta;
@@ -31,7 +35,7 @@ const commentMeta = (comment: Comment): HTMLElement => {
 const commentRow = (comment: Comment, onDelete: (id: string) => Promise<void>): HTMLElement => {
   const row = el("li", "comment-row");
   const deleteButton = button(
-    "Delete",
+    t.deleteComment,
     () => {
       deleteButton.disabled = true;
       void onDelete(comment.id).finally(() => {
@@ -71,9 +75,9 @@ export const createLists = (
   const empty = el("p", "empty", TAGLINE);
 
   const commentsSection = el("section", "panel panel-comments");
-  commentsSection.append(panelHead("Comments"), empty, commentsList);
+  commentsSection.append(panelHead(t.commentsTitle), empty, commentsList);
   const usersSection = el("section", "panel panel-users");
-  usersSection.append(panelHead("People"), usersList);
+  usersSection.append(panelHead(t.peopleTitle), usersList);
   const element = el("main", "lists");
   element.append(commentsSection, usersSection);
 

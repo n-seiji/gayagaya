@@ -1,5 +1,6 @@
 import {
   QUIZ_DURATION_MS,
+  quizChoicesFor,
   type HostMessage,
   type QuizChoice,
   type ServerEvent,
@@ -21,6 +22,7 @@ import {
   type QuizAnswer,
   type Scoreboard,
 } from "./quizScoring";
+import type { MainTexts } from "./texts";
 
 /**
  * 締め切りのあと、ホストが閉じるまで待つ時間 (ミリ秒)。サーバーは自分の時計の締め切りまでの答えを中継するので、
@@ -41,13 +43,8 @@ const FINAL_RANKING_COUNT = 10;
 /** 発表で名前を並べる正解者の数。超えた分は人数だけ出す。 */
 const MAX_WINNER_NAMES = 10;
 
-const NOT_CONNECTED_MESSAGE = "Connect to the room before you start a quiz.";
-const SEND_FAILED_MESSAGE = "Couldn't reach the server. Try again in a moment.";
-const ALREADY_OPEN_MESSAGE = "A quiz is already running.";
-const RESULTS_NOT_SENT_MESSAGE = "Couldn't send the results to phones. The connection was down.";
-const SERVER_UNSUPPORTED_MESSAGE = "This server doesn't support quizzes yet. Update the server.";
-
 export type QuizControllerDeps = Readonly<{
+  texts: MainTexts;
   /** ホストの WebSocket がつながっているか。出題はつながっているときだけ始められる。 */
   isConnected: () => boolean;
   send: (message: HostMessage) => boolean;
@@ -95,14 +92,19 @@ export class QuizController {
 
   /** `raw` は操作窓から来た値なので、ここで検証し直す。 */
   start(raw: unknown): QuizStartResult {
-    if (this.open) return { ok: false, message: ALREADY_OPEN_MESSAGE };
-    const parsed = parseQuizInput(raw);
+    if (this.open) return { ok: false, message: this.deps.texts.quizAlreadyOpen };
+    const parsed = parseQuizInput(raw, this.deps.texts.quizInput);
     if (!parsed.ok) return parsed;
-    if (!this.deps.isConnected()) return { ok: false, message: NOT_CONNECTED_MESSAGE };
+    if (!this.deps.isConnected()) return { ok: false, message: this.deps.texts.quizNotConnected };
 
     const id = this.deps.newId();
-    const sent = this.deps.send({ type: "quiz-open", quizId: id, durationMs: QUIZ_DURATION_MS });
-    if (!sent) return { ok: false, message: SEND_FAILED_MESSAGE };
+    const sent = this.deps.send({
+      type: "quiz-open",
+      quizId: id,
+      durationMs: QUIZ_DURATION_MS,
+      choiceCount: parsed.input.choices.length,
+    });
+    if (!sent) return { ok: false, message: this.deps.texts.quizSendFailed };
 
     this.clearTimer();
     this.setNotice(null);
@@ -125,6 +127,8 @@ export class QuizController {
   handleAnswer(event: QuizAnswerEvent): void {
     const open = this.open;
     if (!open || open.id !== event.quizId) return;
+    // サーバーも落とすが、選択肢の数を知らない古いサーバーは落とさないので、ここでも数の外を数えない。
+    if (!quizChoicesFor(open.input.choices.length).includes(event.choice)) return;
     const answers = recordAnswer(
       open.answers,
       {
@@ -166,7 +170,7 @@ export class QuizController {
     if (!this.open) return;
     this.clearTimer();
     this.open = undefined;
-    this.setNotice(SERVER_UNSUPPORTED_MESSAGE);
+    this.setNotice(this.deps.texts.quizServerUnsupported);
     this.show({ kind: "idle" }, null);
   }
 
@@ -197,7 +201,7 @@ export class QuizController {
     // 送り直さない: 接続が戻ったときには、参加者の待ちはもう終わっている。ホストには知らせだけ出す。
     if (!sent) {
       console.error("クイズの結果をサーバーへ送れませんでした");
-      this.setNotice(RESULTS_NOT_SENT_MESSAGE);
+      this.setNotice(this.deps.texts.quizResultsNotSent);
     }
 
     this.timer = setTimeout(() => this.showRanking("top"), QUIZ_REVEAL_MS);

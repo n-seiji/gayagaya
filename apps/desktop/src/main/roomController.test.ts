@@ -14,6 +14,8 @@ import type { ControlEvent, OverlayEvent, RoomState } from "../shared/types";
 import { RoomController } from "./roomController";
 import { createRoomKeys } from "./roomKeys";
 import type { RoomStore, StoredRoom } from "./roomStore";
+import type { QuizListStore } from "./quizListStore";
+import { mainDictionaries, type MainTexts } from "./texts";
 
 const ORIGIN = "http://localhost:5180";
 const ROOM_ID = "room-0123456789abcdef";
@@ -93,6 +95,8 @@ const flush = async (): Promise<void> => {
 let dir: string;
 let control: ControlEvent[];
 let overlay: OverlayEvent[];
+/** テストが作った controller。終わったら止める (止めないと、切れた接続の再接続が後のテストの最中に走り、FakeSocket.current を奪う)。 */
+let controllers: RoomController[] = [];
 
 const roomStore = (overrides: Partial<RoomStore> = {}): RoomStore => ({
   canPersist: async () => true,
@@ -102,17 +106,29 @@ const roomStore = (overrides: Partial<RoomStore> = {}): RoomStore => ({
   ...overrides,
 });
 
+const memoryQuizStore = (): QuizListStore => {
+  let list: Awaited<ReturnType<QuizListStore["load"]>> = [];
+  return { load: async () => list, save: async (next) => void (list = next) };
+};
+
 const newController = (
   store: RoomStore,
   emitOverlay: (event: OverlayEvent) => void = (e) => overlay.push(e),
-): RoomController =>
-  new RoomController({
+  quizStore: QuizListStore = memoryQuizStore(),
+  texts: MainTexts = mainDictionaries.en,
+): RoomController => {
+  const controller = new RoomController({
     server: { ok: true, origin: ORIGIN },
     roomsDir: path.join(dir, "rooms"),
     store,
+    quizStore,
+    texts,
     emitControl: (e) => control.push(e),
     emitOverlay,
   });
+  controllers.push(controller);
+  return controller;
+};
 
 const openSocket = async (): Promise<FakeSocket> => {
   await flush();
@@ -151,6 +167,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  for (const controller of controllers) controller.stop();
+  controllers = [];
   vi.unstubAllGlobals();
   await fs.rm(dir, { recursive: true, force: true });
 });
@@ -205,19 +223,26 @@ describe("RoomController", () => {
       choices: ["ひみつ A", "ひみつ B", "ひみつ C", "ひみつ D"],
       correct: "C",
     } as const;
+    /** 問題を用意して、その場で出す。 */
+    const startQuiz = async (controller: RoomController) => {
+      await controller.saveQuiz(quizInput);
+      const list = control.filter((e) => e.type === "quiz-list").at(-1);
+      const id = list?.type === "quiz-list" ? list.quizzes.at(-1)?.id : undefined;
+      return controller.startPreparedQuiz(id ?? "");
+    };
     const quizFrames = (socket: FakeSocket) =>
       socket.frames.map((frame) => JSON.parse(frame) as { type: string });
 
     it("つながっていないあいだは出題を始められない", async () => {
       const controller = newController(roomStore());
       await controller.start();
-      const result = controller.startQuiz(quizInput);
+      const result = await startQuiz(controller);
       expect(result.ok).toBe(false);
     });
 
     it("出題はサーバーへ ID と制限時間だけを送り、問題文・選択肢・正解は、閉じるまでソケットに載らない", async () => {
       const { socket, controller } = await start();
-      expect(controller.startQuiz(quizInput)).toEqual({ ok: true });
+      expect(await startQuiz(controller)).toEqual({ ok: true });
 
       const frames = quizFrames(socket);
       expect(frames.map((frame) => frame.type)).toEqual(["quiz-open"]);
@@ -227,7 +252,7 @@ describe("RoomController", () => {
 
     it("サーバーから届いた答えを採点し、閉じたときに正解の文字と正解者の順位だけを送る", async () => {
       const { socket, controller } = await start();
-      controller.startQuiz(quizInput);
+      await startQuiz(controller);
       const quizId = (quizFrames(socket)[0] as unknown as { quizId: string }).quizId;
       const user = { id: "u-1", name: "Aさん" };
       await deliver(socket, { type: "quiz-answer", quizId, choice: "C", user, elapsedMs: 1200 });
@@ -254,15 +279,17 @@ describe("RoomController", () => {
       });
     });
 
-    it("renderer に送るイベントに、締め切り前の正解は含まれない", async () => {
+    it("オーバーレイ (会場に映る窓) と、用意した問題の一覧以外の操作窓のイベントに、締め切り前の正解は含まれない", async () => {
       const { controller } = await start();
-      controller.startQuiz(quizInput);
-      expect(JSON.stringify([...control, ...overlay])).not.toContain('"correct"');
+      await startQuiz(controller);
+      expect(
+        JSON.stringify([...control.filter((e) => e.type !== "quiz-list"), ...overlay]),
+      ).not.toContain('"correct"');
     });
 
     it("ルームを終えたら、出題も成績も消え、画面からも消す", async () => {
       const { controller } = await start();
-      controller.startQuiz(quizInput);
+      await startQuiz(controller);
       await controller.endRoom();
       expect(control.filter((e) => e.type === "quiz").at(-1)).toEqual({
         type: "quiz",
@@ -273,7 +300,7 @@ describe("RoomController", () => {
 
     it("出題の直後にホストの接続が 1008 で閉じられたら、出題を取り消して、サーバーが未対応だと操作窓に出す", async () => {
       const { controller, socket } = await start();
-      controller.startQuiz(quizInput);
+      await startQuiz(controller);
       socket.emit("close", { code: 1008 });
       expect(overlay.filter((e) => e.type === "quiz").at(-1)).toEqual({ type: "quiz", view: null });
       expect(control.filter((e) => e.type === "quiz-notice").at(-1)).toEqual({
@@ -284,7 +311,7 @@ describe("RoomController", () => {
 
     it("操作窓や overlay が読み込み直したら、今のクイズの状態と画面を送り直す", async () => {
       const { controller } = await start();
-      controller.startQuiz(quizInput);
+      await startQuiz(controller);
       expect(controller.initialControlEvents()).toContainEqual({
         type: "quiz",
         state: expect.objectContaining({ kind: "open" }),
@@ -293,6 +320,124 @@ describe("RoomController", () => {
         type: "quiz",
         view: expect.objectContaining({ phase: "open" }),
       });
+    });
+  });
+
+  describe("用意した問題", () => {
+    const prepared = {
+      question: "ひみつの問題文",
+      choices: ["ひみつ A", "ひみつ B", "ひみつ C", "ひみつ D"],
+      correct: "C",
+    } as const;
+    const lastList = () => {
+      const last = control.filter((e) => e.type === "quiz-list").at(-1);
+      if (last?.type !== "quiz-list") throw new Error("quiz-list が出ていない");
+      return last;
+    };
+    const addTwo = async (controller: RoomController): Promise<string[]> => {
+      await controller.saveQuiz(prepared);
+      await controller.saveQuiz({ ...prepared, question: "二問目" });
+      return lastList().quizzes.map((q) => q.id);
+    };
+
+    it("出題できたら、その問題を「出した」に入れる。出した問題の中身ではなく、サーバーへは通信用の新しい ID だけが行く", async () => {
+      const { controller, socket } = await start();
+      const [first] = await addTwo(controller);
+
+      expect(await controller.startPreparedQuiz(first as string)).toEqual({ ok: true });
+
+      expect(lastList().askedIds).toEqual([first]);
+      expect(socket.frames.join("")).not.toContain("ひみつ");
+      expect(socket.frames.join("")).not.toContain(first as string);
+    });
+
+    it("同じ問題を 2 回出すと、通信用の出題 ID は毎回別になる (答えが混ざらない)", async () => {
+      const { controller, socket } = await start();
+      const [first] = await addTwo(controller);
+      await controller.startPreparedQuiz(first as string);
+      controller.closeQuizNow();
+      await controller.startPreparedQuiz(first as string);
+
+      const opens = socket.frames
+        .map((frame) => JSON.parse(frame) as { type: string; quizId: string })
+        .filter((frame) => frame.type === "quiz-open");
+      expect(opens).toHaveLength(2);
+      expect(opens[0]?.quizId).not.toBe(opens[1]?.quizId);
+    });
+
+    it("出題に失敗したら (つながっていない・出題中)、「出した」に入れない", async () => {
+      const offline = newController(roomStore());
+      await offline.start();
+      const [id] = await addTwo(offline);
+      expect((await offline.startPreparedQuiz(id as string)).ok).toBe(false);
+      expect(lastList().askedIds).toEqual([]);
+
+      const { controller } = await start();
+      const [first, second] = await addTwo(controller);
+      await controller.startPreparedQuiz(first as string);
+      expect((await controller.startPreparedQuiz(second as string)).ok).toBe(false);
+      expect(lastList().askedIds).toEqual([first]);
+    });
+
+    it("無い ID の出題は断る", async () => {
+      const { controller } = await start();
+      expect((await controller.startPreparedQuiz("nope")).ok).toBe(false);
+    });
+
+    it("再接続しても「出した」は残る", async () => {
+      const { controller, socket } = await start();
+      const [first] = await addTwo(controller);
+      await controller.startPreparedQuiz(first as string);
+      controller.closeQuizNow();
+
+      socket.emit("close", { code: 1006 });
+      expect(lastList().askedIds).toEqual([first]);
+    });
+
+    it("ルームを終えたら「出した」は消えるが、用意した問題は残る", async () => {
+      const { controller } = await start();
+      const [first] = await addTwo(controller);
+      await controller.startPreparedQuiz(first as string);
+      await controller.endRoom();
+
+      expect(lastList().askedIds).toEqual([]);
+      expect(lastList().quizzes).toHaveLength(2);
+    });
+
+    it("サーバーがルームを閉じたら (期限切れ)、「出した」は消える", async () => {
+      const { controller, socket } = await start();
+      const [first] = await addTwo(controller);
+      await controller.startPreparedQuiz(first as string);
+
+      socket.emit("close", { code: 1001 });
+
+      expect(lastState()?.kind).toBe("expired");
+      expect(lastList().askedIds).toEqual([]);
+    });
+
+    it("操作窓が読み込み直したら、一覧と出した問題を送り直す。問題の中身は renderer へ送ってよいが、サーバーへは行かない", async () => {
+      const { controller } = await start();
+      const [first] = await addTwo(controller);
+      await controller.startPreparedQuiz(first as string);
+      const initial = controller.initialControlEvents().find((e) => e.type === "quiz-list");
+      expect(initial).toMatchObject({ askedIds: [first] });
+    });
+
+    it("保存ファイルが壊れていたら、起動後に読み込み直した操作窓へ理由を出し、一覧は空のまま", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { UserFacingError } = await import("./userFacingError");
+      const controller = newController(roomStore(), undefined, {
+        load: async () => {
+          throw new UserFacingError("The saved quiz list is damaged.");
+        },
+        save: async () => {},
+      });
+      await controller.start();
+      expect(controller.initialControlEvents()).toContainEqual({
+        type: "quiz-notice",
+        message: "The saved quiz list is damaged.",
+      });
+      expect(lastList().quizzes).toEqual([]);
     });
   });
 
@@ -493,17 +638,59 @@ describe("RoomController", () => {
     expect(controller.joinUrl()).toBe(`${ORIGIN}/r/${stored.room.roomId}`);
   });
 
-  it("ルームの作成が上限で断られたら、サーバーの文を操作窓に出す", async () => {
-    const message = "You can create up to 3 rooms per 24 hours.";
+  it.each([
+    ["en", mainDictionaries.en],
+    ["ja", mainDictionaries.ja],
+  ])(
+    "ルームの作成が上限で断られたら、サーバーの code から %s の文を操作窓に出す",
+    async (_locale, texts) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json(
+            { error: "server's english", code: "room-creation-limited" },
+            { status: 429 },
+          ),
+        ),
+      );
+      const controller = newController(
+        roomStore({ load: async () => null }),
+        undefined,
+        undefined,
+        texts,
+      );
+      await controller.start();
+      await controller.createRoom();
+
+      expect(lastState()).toEqual({
+        kind: "error",
+        reason: "create",
+        message: texts.createRoomErrors["room-creation-limited"],
+        room: null,
+      });
+    },
+  );
+
+  it("サーバーが code の無い断り方をしたら、サーバーの文は出さず、作れなかったという決まりの文を出す", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json({ error: message }, { status: 429 })),
+      vi.fn(async () => Response.json({ error: "server's english" }, { status: 429 })),
     );
-    const controller = newController(roomStore({ load: async () => null }));
+    const controller = newController(
+      roomStore({ load: async () => null }),
+      undefined,
+      undefined,
+      mainDictionaries.ja,
+    );
     await controller.start();
     await controller.createRoom();
 
-    expect(lastState()).toEqual({ kind: "error", reason: "create", message, room: null });
+    expect(lastState()).toEqual({
+      kind: "error",
+      reason: "create",
+      message: mainDictionaries.ja.createFailed,
+      room: null,
+    });
   });
 
   it("ルームを作ったとき、サーバーが返した joinUrl は使わず保存もしない", async () => {
@@ -592,13 +779,19 @@ describe("RoomController", () => {
       expect(JSON.stringify(control)).not.toContain('"hostKey"');
     });
 
-    it("サーバーが 400 で断ったら、その文を操作窓に出す", async () => {
-      const message = "Google sign-in isn't set up on this server.";
-      stubServer(() => Response.json({ error: message }, { status: 400 }));
+    it("サーバーが 400 (code つき) で断ったら、その code の文を操作窓に出す", async () => {
+      stubServer(() =>
+        Response.json({ error: "server's english", code: "google-unavailable" }, { status: 400 }),
+      );
       const controller = newController(roomStore({ load: async () => null }));
       await controller.start();
       await controller.createRoom({ access: "google" });
-      expect(lastState()).toEqual({ kind: "error", reason: "create", message, room: null });
+      expect(lastState()).toEqual({
+        kind: "error",
+        reason: "create",
+        message: mainDictionaries.en.createRoomErrors["google-unavailable"],
+        room: null,
+      });
     });
 
     it("操作窓から来た指定が正しくなければ、サーバーに頼まずその文を出す", async () => {
@@ -610,10 +803,38 @@ describe("RoomController", () => {
       expect(lastState()).toEqual({
         kind: "error",
         reason: "create",
-        message: "Use domains like example.com.",
+        message: mainDictionaries.en.domainFormat,
         room: null,
       });
     });
+
+    it.each([
+      ["書式", { access: "google", allowedDomains: ["not a domain"] }, "domainFormat"],
+      [
+        "個数",
+        { access: "google", allowedDomains: Array.from({ length: 11 }, (_, i) => `a${i}.com`) },
+        "domainsTooMany",
+      ],
+      [
+        "Google でないルーム",
+        { access: "nickname", allowedDomains: ["example.com"] },
+        "domainsNeedGoogle",
+      ],
+    ] as const)(
+      "指定の誤り (%s) は、日本語の辞書の文で操作窓に出す",
+      async (_label, options, key) => {
+        stubServer();
+        const controller = newController(
+          roomStore({ load: async () => null }),
+          undefined,
+          undefined,
+          mainDictionaries.ja,
+        );
+        await controller.start();
+        await controller.createRoom(options);
+        expect(lastState()).toMatchObject({ kind: "error", message: mainDictionaries.ja[key] });
+      },
+    );
   });
 
   describe("サーバーの設定", () => {

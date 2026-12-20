@@ -33,10 +33,11 @@ export const SIGN_IN_REQUIRED_MESSAGE =
 /** Google の資格情報。どちらかが無い、または空なら使えない。 */
 export type GoogleCredentials = Readonly<{ clientId: string; clientSecret: string }>;
 
-export const googleCredentials = (env: Env): GoogleCredentials | null => {
-  // 生成された Env の型は、wrangler.jsonc の vars の空文字の型 (`""`) になっている。実際の値は文字列。
-  const clientId: string = env.GOOGLE_CLIENT_ID;
-  const clientSecret: string = env.GOOGLE_CLIENT_SECRET;
+/** 任意の secret。.prod.vars や .dev.vars に無ければ、生成された Env には載らず undefined になる。 */
+type OptionalGoogleEnv = Partial<Record<"GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET", string>>;
+
+export const googleCredentials = (env: Env & OptionalGoogleEnv): GoogleCredentials | null => {
+  const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = env;
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 };
 

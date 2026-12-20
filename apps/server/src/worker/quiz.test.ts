@@ -16,8 +16,8 @@ afterEach(() => settle(50));
 const WS_POLICY_VIOLATION = 1008;
 const QUIZ_ID = "quiz-0123456789";
 
-const open = (quizId = QUIZ_ID, durationMs = QUIZ_DURATION_MS): string =>
-  JSON.stringify({ type: "quiz-open", quizId, durationMs });
+const open = (quizId = QUIZ_ID, durationMs = QUIZ_DURATION_MS, choiceCount?: number): string =>
+  JSON.stringify({ type: "quiz-open", quizId, durationMs, choiceCount });
 const close = (
   results: readonly { userId: string; rank: number; streak: number }[],
   correct: QuizChoice = "B",
@@ -135,6 +135,95 @@ describe("参加者が受け取る出題", () => {
     await settle();
     expect(guest.received).toEqual([]);
     expect(host.events.map((event) => event.type)).toEqual(["snapshot", "reaction"]);
+    host.ws.close();
+    guest.ws.close();
+  });
+});
+
+describe("選択肢の数", () => {
+  it("open の choiceCount が、参加者のイベントにそのまま載る", async () => {
+    const { room, host } = await setup();
+    const guest = await connectParticipantWs(await joinRoom(room.roomId));
+    host.ws.send(open(QUIZ_ID, QUIZ_DURATION_MS, 2));
+    await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+    expect(eventsOf(guest.received)[0]).toMatchObject({ type: "quiz-open", choiceCount: 2 });
+    host.ws.close();
+    guest.ws.close();
+  });
+
+  it("choiceCount の無い open (v0.0.5 以前のアプリ) は 4 択として扱い、D も受け付ける", async () => {
+    const { room, host } = await setup();
+    const guest = await connectParticipantWs(await joinRoom(room.roomId));
+    host.ws.send(open());
+    await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+    expect(eventsOf(guest.received)[0]).toMatchObject({ type: "quiz-open", choiceCount: 4 });
+
+    guest.ws.send(answer("D"));
+    await host.waitForCount(2);
+    expect(host.events[1]).toMatchObject({ type: "quiz-answer", choice: "D" });
+    host.ws.close();
+    guest.ws.close();
+  });
+
+  it("2 択のとき、範囲の外の文字 (C) の答えは黙って捨て、接続も閉じない。範囲の中の文字は通る", async () => {
+    const { room, host } = await setup();
+    const guest = await connectParticipantWs(await joinRoom(room.roomId));
+    host.ws.send(open(QUIZ_ID, QUIZ_DURATION_MS, 2));
+    await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+
+    guest.ws.send(answer("C"));
+    await settle();
+    expect(host.events).toHaveLength(1);
+    expect(guest.closeCode()).toBeUndefined();
+
+    // 捨てた答えは「答え済み」にならない。
+    guest.ws.send(answer("B"));
+    await host.waitForCount(2);
+    expect(host.events[1]).toMatchObject({ type: "quiz-answer", choice: "B" });
+    host.ws.close();
+    guest.ws.close();
+  });
+
+  it("選択肢の数を持たない保存済みの出題 (数を書く前の版が残したもの) は、4 択として読む", async () => {
+    const { room, host } = await setup();
+    const stub = env.ROOM.getByName(room.roomId);
+    await runInDurableObject(stub, (_room, state) => {
+      const now = Date.now();
+      state.storage.kv.put("quiz", {
+        id: QUIZ_ID,
+        openedAt: now,
+        closesAt: now + QUIZ_DURATION_MS,
+      });
+    });
+    await evictDurableObject(stub);
+
+    const guest = await connectParticipantWs(await joinRoom(room.roomId));
+    await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+    expect(eventsOf(guest.received)[0]).toMatchObject({ type: "quiz-open", choiceCount: 4 });
+    host.ws.close();
+    guest.ws.close();
+  });
+
+  it.each([1, 5, 2.5, "3"])("choiceCount が %s の open は、ホストの接続を閉じる", async (count) => {
+    const { host } = await setup();
+    host.ws.send(open(QUIZ_ID, QUIZ_DURATION_MS, count as number));
+    await vi.waitFor(() => expect(host.isClosed()).toBe(true));
+  });
+
+  it("2 択の close で正解が範囲の外 (C) なら無視する。出題は開いたままで、あとの正しい close で閉じる", async () => {
+    const { room, host } = await setup();
+    const guest = await connectParticipantWs(await joinRoom(room.roomId));
+    host.ws.send(open(QUIZ_ID, QUIZ_DURATION_MS, 2));
+    await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+
+    host.ws.send(close([], "C"));
+    await settle();
+    expect(guest.received).toHaveLength(1);
+    expect(host.isClosed()).toBe(false);
+
+    host.ws.send(close([], "B"));
+    await vi.waitFor(() => expect(guest.received).toHaveLength(2));
+    expect(eventsOf(guest.received)[1]).toMatchObject({ type: "quiz-result", correct: "B" });
     host.ws.close();
     guest.ws.close();
   });

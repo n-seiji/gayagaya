@@ -3,8 +3,6 @@ import type { RoomSession, RoomState } from "../shared/types";
 
 export const initialRoomState: RoomState = { kind: "no-room" };
 
-const UNAUTHORIZED_MESSAGE = "This room's host key doesn't match.";
-
 export type RoomEvent = Readonly<
   | { type: "config-invalid"; message: string }
   | { type: "restore"; room: RoomSession; now: number }
@@ -14,7 +12,7 @@ export type RoomEvent = Readonly<
   | { type: "socket-connecting" }
   | { type: "socket-open" }
   | { type: "socket-closed" }
-  | { type: "unauthorized" }
+  | { type: "unauthorized"; message: string }
   | { type: "gone" }
   | { type: "storage-failed"; message: string }
   | { type: "tick"; now: number }
@@ -60,7 +58,7 @@ export const reduceRoom = (state: RoomState, event: RoomEvent): RoomState => {
       return isLive(state) ? { kind: "disconnected", room: state.room } : state;
     case "unauthorized":
       return isLive(state)
-        ? { kind: "error", reason: "unauthorized", message: UNAUTHORIZED_MESSAGE, room: state.room }
+        ? { kind: "error", reason: "unauthorized", message: event.message, room: state.room }
         : state;
     case "gone": {
       const room = roomOf(state);

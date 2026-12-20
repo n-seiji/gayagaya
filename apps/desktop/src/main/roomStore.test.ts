@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mainDictionaries } from "./texts";
 
 // safeStorage は OS の鍵束を使うので、可逆な目印を付けるだけの代役に差し替える。
 vi.mock("electron", () => ({
@@ -34,7 +35,7 @@ afterEach(async () => {
 describe("createRoomStore", () => {
   it("ホストの鍵と秘密鍵は暗号化して書き、読み戻せる。公開鍵は平文でよい", async () => {
     const { stored: keys } = await createRoomKeys();
-    const store = createRoomStore(file);
+    const store = createRoomStore(file, mainDictionaries.en);
     await store.save({ room: { ...room, access: "google" }, hostKey: "host-secret", keys });
 
     const onDisk = await fs.readFile(file, "utf8");
@@ -54,7 +55,7 @@ describe("createRoomStore", () => {
       file,
       JSON.stringify({ ...room, hostKey: Buffer.from("enc:k").toString("base64") }),
     );
-    const store = createRoomStore(file);
+    const store = createRoomStore(file, mainDictionaries.en);
 
     expect(await store.load()).toBeNull();
     await expect(fs.stat(file)).rejects.toMatchObject({ code: "ENOENT" });
@@ -62,6 +63,8 @@ describe("createRoomStore", () => {
 
   it("JSON でないファイルは、壊れているとして断る", async () => {
     await fs.writeFile(file, "{oops");
-    await expect(createRoomStore(file).load()).rejects.toThrow("The saved room data is damaged.");
+    await expect(createRoomStore(file, mainDictionaries.en).load()).rejects.toThrow(
+      "The saved room data is damaged.",
+    );
   });
 });

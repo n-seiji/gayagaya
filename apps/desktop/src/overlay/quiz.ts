@@ -1,14 +1,12 @@
-import { QUIZ_CHOICES, type QuizChoice } from "@gayagaya/shared";
+import { quizChoicesFor, type QuizChoice } from "@gayagaya/shared";
 import type { QuizRankingEntry, QuizView } from "../shared/types";
 import type { SoundEngine } from "./sound/engine";
-import { barRatio, countdownLabel, moreWinnersLabel } from "./quizFormat";
+import { barRatio, countdownLabel } from "./quizFormat";
+import { t } from "./texts";
 
 /** 残り時間の表示を更新する間隔 (ミリ秒)。 */
 const COUNTDOWN_TICK_MS = 200;
-const REVEALED_CAPTION = "Correct answer";
-const NO_WINNERS_TEXT = "Nobody got it right.";
-const NO_RANKING_TEXT = "No correct answers yet.";
-const RANKING_TITLE = { top: "Top 5", final: "Final results" } as const;
+const RANKING_TITLE = { top: t.quizTop, final: t.quizFinal } as const;
 
 const node = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -34,7 +32,10 @@ const choiceCell = (letter: QuizChoice, text: string): HTMLElement => {
 
 const choiceGrid = (choices: readonly string[]): HTMLElement => {
   const grid = node("div", "quiz-choices");
-  QUIZ_CHOICES.forEach((letter, index) => grid.append(choiceCell(letter, choices[index] ?? "")));
+  // 選択肢の数 (2〜4) だけ、A から順に並べる。
+  quizChoicesFor(choices.length).forEach((letter, index) =>
+    grid.append(choiceCell(letter, choices[index] ?? "")),
+  );
   return grid;
 };
 
@@ -57,17 +58,17 @@ const revealedCard = (view: RevealedView): HTMLElement => {
   }
   const winners = node("div", "quiz-winners");
   if (view.winners.length === 0) {
-    winners.append(node("p", "quiz-winners-empty", NO_WINNERS_TEXT));
+    winners.append(node("p", "quiz-winners-empty", t.quizNobodyRight));
   } else {
     const list = node("ol", "quiz-winners-list");
     for (const name of view.winners) list.append(node("li", "quiz-winner", name));
     winners.append(list);
     if (view.moreWinners > 0) {
-      winners.append(node("p", "quiz-winners-more", moreWinnersLabel(view.moreWinners)));
+      winners.append(node("p", "quiz-winners-more", t.quizMoreWinners(view.moreWinners)));
     }
   }
   card.append(
-    node("p", "quiz-caption", `${REVEALED_CAPTION}: ${view.correct}`),
+    node("p", "quiz-caption", t.quizCorrectAnswer(view.correct)),
     node("h1", "quiz-question", view.question),
     grid,
     winners,
@@ -80,7 +81,7 @@ const rankingRow = (entry: QuizRankingEntry): HTMLElement => {
   row.append(
     node("span", "quiz-rank-number", String(entry.rank)),
     node("span", "quiz-rank-name", entry.name),
-    node("span", "quiz-rank-score", `${entry.correctCount} correct`),
+    node("span", "quiz-rank-score", t.quizCorrectCount(entry.correctCount)),
   );
   return row;
 };
@@ -89,7 +90,7 @@ const rankingCard = (view: RankingView): HTMLElement => {
   const card = node("div", "quiz-card");
   card.append(node("h1", "quiz-question", RANKING_TITLE[view.scope]));
   if (view.entries.length === 0) {
-    card.append(node("p", "quiz-winners-empty", NO_RANKING_TEXT));
+    card.append(node("p", "quiz-winners-empty", t.quizNoRanking));
     return card;
   }
   const list = node("ol", "quiz-rank-list");
@@ -131,7 +132,7 @@ export const createQuizLayer = (
       if (view.phase === "open") {
         const { card, countdown } = openCard(view);
         const update = (): void => {
-          countdown.textContent = countdownLabel(view.closesAt, Date.now());
+          countdown.textContent = countdownLabel(view.closesAt, Date.now(), t.quizTimesUp);
         };
         update();
         ticker = setInterval(update, COUNTDOWN_TICK_MS);

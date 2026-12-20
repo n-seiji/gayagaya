@@ -54,7 +54,9 @@ describe("POST /api/rooms の IP 制限", () => {
     await fillQuota(ip);
     const limited = await requestRoom(ip);
     expect(limited.status).toBe(429);
-    expect(((await limited.json()) as { error: string }).error).toBe(ROOM_CREATION_LIMIT_MESSAGE);
+    const body = (await limited.json()) as { error: string; code?: string };
+    expect(body.error).toBe(ROOM_CREATION_LIMIT_MESSAGE);
+    expect(body.code).toBe("room-creation-limited");
     expect((await requestRoom(randomIp())).status).toBe(201);
   });
 

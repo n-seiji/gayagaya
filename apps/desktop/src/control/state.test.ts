@@ -33,6 +33,19 @@ describe("applyControlEvent", () => {
     expect(applyControlEvent(shown, { type: "quiz-notice", message: null }).quizNotice).toBeNull();
   });
 
+  it("quiz-list は用意した問題と出した問題だけを置き換える", () => {
+    const quizzes = [
+      { id: "q1", question: "?", choices: ["1", "2", "3", "4"], correct: "A" },
+    ] as const;
+    const next = applyControlEvent(
+      { ...initialControlState, comments: [comment(1)] },
+      { type: "quiz-list", quizzes, askedIds: ["q1"] },
+    );
+    expect(next.quizzes).toEqual(quizzes);
+    expect(next.askedIds).toEqual(["q1"]);
+    expect(next.comments).toHaveLength(1);
+  });
+
   it("quiz はクイズの状態だけを置き換える", () => {
     const next = applyControlEvent(
       { ...initialControlState, comments: [comment(1)] },

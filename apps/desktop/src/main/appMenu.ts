@@ -8,13 +8,18 @@ export const RELEASES_URL = "https://github.com/n-seiji/gayagaya/releases/latest
  */
 export const buildAppMenuTemplate = ({
   appName,
+  checkForUpdatesLabel,
   openUrl,
-}: Readonly<{ appName: string; openUrl: (url: string) => void }>): MenuItemConstructorOptions[] => [
+}: Readonly<{
+  appName: string;
+  checkForUpdatesLabel: string;
+  openUrl: (url: string) => void;
+}>): MenuItemConstructorOptions[] => [
   {
     label: appName,
     submenu: [
       { role: "about" },
-      { label: "Check for Updates…", click: () => openUrl(RELEASES_URL) },
+      { label: checkForUpdatesLabel, click: () => openUrl(RELEASES_URL) },
       { type: "separator" },
       { role: "services" },
       { type: "separator" },

@@ -102,7 +102,7 @@ describe("ルームの状態機械", () => {
     const state = run(
       initialRoomState,
       { type: "restore", room, now: NOW },
-      { type: "unauthorized" },
+      { type: "unauthorized", message: "This room's host key doesn't match." },
     );
     expect(state).toEqual({
       kind: "error",
@@ -145,7 +145,7 @@ describe("ルームの状態機械", () => {
     const state = run(
       initialRoomState,
       { type: "restore", room, now: NOW },
-      { type: "unauthorized" },
+      { type: "unauthorized", message: "This room's host key doesn't match." },
     );
     expect(run(state, { type: "create-requested" })).toEqual({ kind: "creating" });
     expect(canCreateRoom(state)).toBe(true);
@@ -155,7 +155,11 @@ describe("ルームの状態機械", () => {
     for (const start of [
       run(initialRoomState, { type: "restore", room, now: NOW }),
       run(initialRoomState, { type: "restore", room, now: NOW }, { type: "gone" }),
-      run(initialRoomState, { type: "restore", room, now: NOW }, { type: "unauthorized" }),
+      run(
+        initialRoomState,
+        { type: "restore", room, now: NOW },
+        { type: "unauthorized", message: "This room's host key doesn't match." },
+      ),
     ]) {
       expect(run(start, { type: "end" })).toEqual({ kind: "no-room" });
     }

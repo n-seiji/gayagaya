@@ -86,7 +86,7 @@ export const tokenResponseWith =
       token_type: "Bearer",
     });
 
-/** テストの Env の Google の資格情報だけを差し替える。生成された型は空文字の型 (`""`) なので、型を広げる。 */
+/** テストの Env の Google の資格情報だけを差し替える。生成された Env には載らない任意の secret なので、型を広げる。 */
 export const envWith = (
   overrides: Partial<Record<"GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET", string>>,
 ): Env => ({ ...env, ...overrides }) as Env;

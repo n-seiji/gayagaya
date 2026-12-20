@@ -1,4 +1,8 @@
-import { MAX_REQUEST_BODY_BYTES, ROOM_NOT_FOUND_MESSAGE } from "@gayagaya/shared";
+import {
+  MAX_REQUEST_BODY_BYTES,
+  ROOM_NOT_FOUND_MESSAGE,
+  type ApiErrorCode,
+} from "@gayagaya/shared";
 import * as v from "valibot";
 
 const encoder = new TextEncoder();
@@ -9,10 +13,12 @@ export const jsonResponse = (data: unknown, status = 200): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
-export const errorResponse = (status: number, message: string): Response =>
-  jsonResponse({ error: message }, status);
+/** `message` は英語の文 (ログと古いアプリ向け)。画面の文は、`code` を見て受け取った側が選ぶ。 */
+export const errorResponse = (status: number, message: string, code?: ApiErrorCode): Response =>
+  jsonResponse(code === undefined ? { error: message } : { error: message, code }, status);
 
-export const roomNotFound = (): Response => errorResponse(404, ROOM_NOT_FOUND_MESSAGE);
+export const roomNotFound = (): Response =>
+  errorResponse(404, ROOM_NOT_FOUND_MESSAGE, "room-not-found");
 
 /** Durable Object の上限エラー (メッセージに `exceeded` を含むもの) かどうか。 */
 export const isLimitError = (error: unknown): boolean => {
@@ -57,7 +63,7 @@ export const parseJsonBody = async <T extends v.GenericSchema>(
 > => {
   const tooLarge = (): Readonly<{ ok: false; response: Response }> => ({
     ok: false,
-    response: errorResponse(400, "The request is too large."),
+    response: errorResponse(400, "The request is too large.", "invalid-request"),
   });
   const contentLength = request.headers.get("Content-Length");
   if (contentLength && Number(contentLength) > MAX_REQUEST_BODY_BYTES) return tooLarge();
@@ -68,13 +74,17 @@ export const parseJsonBody = async <T extends v.GenericSchema>(
   try {
     body = rawText === "" && emptyBodyAs !== undefined ? emptyBodyAs : JSON.parse(rawText);
   } catch {
-    return { ok: false, response: errorResponse(400, INVALID_BODY_MESSAGE) };
+    return { ok: false, response: errorResponse(400, INVALID_BODY_MESSAGE, "invalid-request") };
   }
   const result = v.safeParse(schema, body);
   if (!result.success) {
     return {
       ok: false,
-      response: errorResponse(400, result.issues[0]?.message ?? INVALID_BODY_MESSAGE),
+      response: errorResponse(
+        400,
+        result.issues[0]?.message ?? INVALID_BODY_MESSAGE,
+        "invalid-request",
+      ),
     };
   }
   return { ok: true, value: result.output };

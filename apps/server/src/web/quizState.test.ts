@@ -19,6 +19,7 @@ const open = (
   type: "quiz-open",
   quizId: QUIZ_ID,
   remainingMs,
+  choiceCount: 4,
   answered,
 });
 const result = (you: { rank: number; streak: number } | null): ParticipantEvent => ({
@@ -36,8 +37,17 @@ describe("参加者のクイズの画面の状態", () => {
     expect(run(initialQuizUi, { type: "event", event: open(15_000) })).toEqual({
       kind: "choosing",
       quizId: QUIZ_ID,
+      choiceCount: 4,
       deadlineAt: NOW + 15_000,
       until: NOW + 15_000 + QUIZ_RESULT_WAIT_MS,
+    });
+  });
+
+  it("選ぶ状態は、出題の選択肢の数を持つ (2 択ならボタンは 2 つ)", () => {
+    const twoChoices = { ...open(), choiceCount: 2 };
+    expect(run(initialQuizUi, { type: "event", event: twoChoices })).toMatchObject({
+      kind: "choosing",
+      choiceCount: 2,
     });
   });
 

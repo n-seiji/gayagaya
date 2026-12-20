@@ -10,6 +10,7 @@ import { safeStorage } from "electron";
 import * as v from "valibot";
 import type { RoomSession } from "../shared/types";
 import type { StoredKeys } from "./roomKeys";
+import type { MainTexts } from "./texts";
 import { UserFacingError } from "./userFacingError";
 
 /**
@@ -41,12 +42,12 @@ export type RoomStore = Readonly<{
   clear: () => Promise<void>;
 }>;
 
-export const createRoomStore = (file: string): RoomStore => ({
+export const createRoomStore = (file: string, texts: MainTexts): RoomStore => ({
   canPersist: () => safeStorage.isAsyncEncryptionAvailable(),
 
   save: async ({ room, hostKey, keys }) => {
     if (!(await safeStorage.isAsyncEncryptionAvailable())) {
-      throw new UserFacingError("Can't save the room key: OS encryption isn't available here.");
+      throw new UserFacingError(texts.encryptionUnavailable);
     }
     const encrypt = async (secret: string): Promise<string> =>
       (await safeStorage.encryptStringAsync(secret)).toString("base64");
@@ -72,10 +73,10 @@ export const createRoomStore = (file: string): RoomStore => ({
     try {
       json = JSON.parse(text);
     } catch {
-      throw new UserFacingError("The saved room data is damaged.");
+      throw new UserFacingError(texts.savedRoomDamaged);
     }
     const stored = v.safeParse(storedRoomSchema, json);
-    if (!stored.success) throw new UserFacingError("The saved room data is damaged.");
+    if (!stored.success) throw new UserFacingError(texts.savedRoomDamaged);
     const { hostKey, publicKey, privateKey, ...room } = stored.output;
     if (publicKey === undefined || privateKey === undefined) {
       console.warn("Discarded a saved room that was made before comments were encrypted.");
@@ -92,7 +93,7 @@ export const createRoomStore = (file: string): RoomStore => ({
       };
     } catch (error) {
       console.error(error);
-      throw new UserFacingError("Couldn't read the saved room key.");
+      throw new UserFacingError(texts.savedKeyUnreadable);
     }
   },
 

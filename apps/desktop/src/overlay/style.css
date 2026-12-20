@@ -411,6 +411,11 @@ body {
   gap: 1.6vh 1.6vw;
 }
 
+/* 3 択のとき、1 つ余る最後の枠は 2 列ぶんの幅にして、空きマスを残さない。 */
+.quiz-choice:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .quiz-choice {
   position: relative;
   display: flex;
