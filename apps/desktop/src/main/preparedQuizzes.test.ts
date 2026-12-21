@@ -14,6 +14,7 @@ const input = (question: string) => ({
 let saved: readonly PreparedQuiz[];
 let loadResult: () => Promise<readonly PreparedQuiz[]>;
 let saveFails: boolean;
+let saveCount: number;
 let saveGate: Promise<void> | undefined;
 let saveStarted: (() => void) | undefined;
 let events: ControlEvent[];
@@ -23,6 +24,7 @@ let quizzes: PreparedQuizzes;
 const store: QuizListStore = {
   load: () => loadResult(),
   save: async (list) => {
+    saveCount += 1;
     saveStarted?.();
     await saveGate;
     if (saveFails) throw new Error("disk full");
@@ -41,6 +43,7 @@ beforeEach(() => {
   saved = [];
   loadResult = async () => [];
   saveFails = false;
+  saveCount = 0;
   saveGate = undefined;
   saveStarted = undefined;
   events = [];
@@ -122,6 +125,68 @@ describe("PreparedQuizzes", () => {
     await Promise.all(["a", "b", "c"].map((q) => quizzes.save(input(q))));
     expect(questions()).toEqual(["a", "b", "c"]);
     expect(saved).toHaveLength(3);
+  });
+
+  describe("まとめて取り込む", () => {
+    const pasted = (...texts: readonly string[]) =>
+      JSON.stringify({ quizzes: texts.map((text) => input(text)) });
+
+    it("今の一覧の末尾に、貼った順で足し、ID を振って 1 回だけ保存する", async () => {
+      await quizzes.save(input("既存"));
+      saveCount = 0;
+      expect(await quizzes.importQuizzes(pasted("a", "b", "c"))).toEqual({ ok: true });
+      expect(saveCount).toBe(1);
+      expect(saved.map((q) => [q.id, q.question])).toEqual([
+        ["id-1", "既存"],
+        ["id-2", "a"],
+        ["id-3", "b"],
+        ["id-4", "c"],
+      ]);
+      expect(questions()).toEqual(["既存", "a", "b", "c"]);
+    });
+
+    it("1 問でも不正な場合、何も足さず、番号つきの理由を返す", async () => {
+      await quizzes.save(input("既存"));
+      const text = JSON.stringify({ quizzes: [input("a"), { ...input("b"), correct: "Z" }] });
+      expect(await quizzes.importQuizzes(text)).toEqual({
+        ok: false,
+        message: "Question 2: Pick the correct choice.",
+      });
+      expect(questions()).toEqual(["既存"]);
+      expect(saved).toHaveLength(1);
+    });
+
+    it("文字列でない値が来た場合、何も足さず断る", async () => {
+      expect((await quizzes.importQuizzes(null)).ok).toBe(false);
+      expect((await quizzes.importQuizzes({ quizzes: [input("a")] })).ok).toBe(false);
+      expect(saved).toEqual([]);
+    });
+
+    it("保存に失敗した場合、一覧は変えずにエラーにする", async () => {
+      await quizzes.save(input("既存"));
+      saveFails = true;
+      await expect(quizzes.importQuizzes(pasted("a"))).rejects.toThrow("disk full");
+      expect(questions()).toEqual(["既存"]);
+    });
+
+    it("保存済みの一覧を読めていない場合、その理由で断る", async () => {
+      loadResult = async () => {
+        throw new UserFacingError("壊れている");
+      };
+      await quizzes.load();
+      expect(await quizzes.importQuizzes(pasted("a"))).toEqual({
+        ok: false,
+        message: "壊れている",
+      });
+      expect(saved).toEqual([]);
+    });
+
+    it("出した問題の記録は、取り込んでも消えない", async () => {
+      await quizzes.save(input("既存"));
+      quizzes.markAsked("id-1");
+      await quizzes.importQuizzes(pasted("a"));
+      expect(lastList().askedIds).toEqual(["id-1"]);
+    });
   });
 
   describe("出した問題", () => {

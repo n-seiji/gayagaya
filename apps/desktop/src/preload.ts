@@ -19,6 +19,7 @@ const api: GayagayaApi = {
   copyJoinUrl: () => ipcRenderer.invoke("gayagaya:copyJoinUrl"),
   exportComments: () => ipcRenderer.invoke("gayagaya:exportComments"),
   saveQuiz: (input) => ipcRenderer.invoke("gayagaya:saveQuiz", input),
+  importQuizzes: (text) => ipcRenderer.invoke("gayagaya:importQuizzes", text),
   deleteQuiz: (id) => ipcRenderer.invoke("gayagaya:deleteQuiz", id),
   moveQuiz: (id, toIndex) => ipcRenderer.invoke("gayagaya:moveQuiz", id, toIndex),
   startPreparedQuiz: (id) => ipcRenderer.invoke("gayagaya:startPreparedQuiz", id),

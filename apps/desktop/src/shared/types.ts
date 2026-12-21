@@ -147,6 +147,8 @@ export type GayagayaApi = Readonly<{
   exportComments: () => Promise<ExportResult>;
   /** 問題を足す・上書きする。問題文・選択肢・正解は、保存先のこの Mac のファイルと main にだけ置き、締め切りまでこの Mac の外へ出さない。 */
   saveQuiz: (input: SaveQuizInput) => Promise<QuizStartResult>;
+  /** AI が作った問題の JSON を貼った文字列から、一覧の末尾に足す。1 問でも不正なら何も足さず、理由を返す。 */
+  importQuizzes: (text: string) => Promise<QuizStartResult>;
   deleteQuiz: (id: string) => Promise<void>;
   /** `toIndex` は、動かしたあとの並びでの位置。 */
   moveQuiz: (id: string, toIndex: number) => Promise<void>;

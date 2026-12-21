@@ -9,6 +9,7 @@ import {
 } from "@gayagaya/shared";
 import { removeChoice } from "./choiceEdit";
 import { parseQuizInput } from "../shared/quizInput";
+import { quizPrompt } from "../shared/quizPrompt";
 import { dropIndex, trackOpenId, turnEndKind, turnQuiz } from "../shared/quizList";
 import type {
   PreparedQuiz,
@@ -19,16 +20,20 @@ import type {
 } from "../shared/types";
 import { button, el } from "./dom";
 import { countdownSeconds, quizControls } from "./quizControls";
-import { t } from "./texts";
+import { locale, t } from "./texts";
 
 /** 行の取っ手から始めたドラッグだけを受けるための印。ほかのドラッグ (ファイルや文字列) は受けない。 */
 const DRAG_TYPE = "application/x-gayagaya-quiz";
+
+/** 「コピーしました」を出しておく時間 (ミリ秒)。 */
+const COPIED_FEEDBACK_MS = 2000;
 
 /** 残り時間の表示を更新する間隔 (ミリ秒)。秒の切り替わりを見逃さない細かさ。 */
 const COUNTDOWN_TICK_MS = 250;
 
 export type QuizApi = Readonly<{
   save: (input: SaveQuizInput) => Promise<QuizStartResult>;
+  importQuizzes: (text: string) => Promise<QuizStartResult>;
   remove: (id: string) => Promise<void>;
   move: (id: string, toIndex: number) => Promise<void>;
   start: (id: string) => Promise<QuizStartResult>;
@@ -89,6 +94,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     hasTippers: false,
   };
   let editing: { id: string | null } | null = null;
+  let bulkOpen = false;
   let starting = false;
   let dragId: string | undefined;
   /** キーボードで動かした行の ID。作り直した一覧で、この行の取っ手にフォーカスを戻す。 */
@@ -358,7 +364,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
       () => openEditor(quiz.id),
       "quiz-icon quiz-edit",
     );
-    edit.disabled = editing !== null;
+    edit.disabled = editing !== null || bulkOpen;
 
     if (!expanded) {
       const mark = el("span", "quiz-num", String(number));
@@ -415,6 +421,83 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   };
 
   const add = button(t.addQuestion, () => openEditor(null), "quiz-add");
+  const addInBulk = button(t.addInBulk, () => openBulk(), "quiz-add");
+  const addRow = el("div", "quiz-add-row");
+  addRow.append(add, addInBulk);
+
+  // まとめて追加の欄。編集欄と同じく 1 つの要素を使い回し、一覧が作り直されても貼った文字が消えないようにする。
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  const copyPrompt = button(
+    t.copyPrompt,
+    () => {
+      bulkError.textContent = "";
+      void navigator.clipboard
+        .writeText(quizPrompt(locale))
+        .then(() => {
+          copyPrompt.textContent = t.promptCopied;
+          clearTimeout(copiedTimer);
+          copiedTimer = setTimeout(() => {
+            copyPrompt.textContent = t.copyPrompt;
+          }, COPIED_FEEDBACK_MS);
+        })
+        .catch((error: unknown) => {
+          console.error(error);
+          bulkError.textContent = t.promptCopyFailed;
+        });
+    },
+    "quiz-copy-prompt",
+  );
+  const pasted = el("textarea", "quiz-paste");
+  pasted.rows = 8;
+  pasted.spellcheck = false;
+  pasted.placeholder = t.pasteQuizzes;
+  pasted.setAttribute("aria-label", t.pasteQuizzes);
+  const bulkError = el("p", "quiz-error");
+  const importButton = button(
+    t.importQuizzes,
+    () => {
+      bulkError.textContent = "";
+      // 取り込みの結果が返る前に閉じたり開き直したりすると、成功で閉じる処理が、後から貼った文字を消してしまう。
+      importButton.disabled = true;
+      cancelBulk.disabled = true;
+      void api
+        .importQuizzes(pasted.value)
+        .then((result) => {
+          if (result.ok) closeBulk();
+          else bulkError.textContent = result.message;
+        })
+        .catch(onFailure)
+        .finally(() => {
+          importButton.disabled = false;
+          cancelBulk.disabled = false;
+        });
+    },
+    "quiz-save",
+  );
+  const cancelBulk = button(t.cancel, () => closeBulk());
+  const bulkActions = el("div", "quiz-editor-actions");
+  bulkActions.append(cancelBulk, importButton);
+  const bulkEditor = el("div", "quiz-editor");
+  bulkEditor.hidden = true;
+  bulkEditor.setAttribute("role", "group");
+  bulkEditor.setAttribute("aria-label", t.bulkEditor);
+  bulkEditor.append(copyPrompt, pasted, bulkError, bulkActions);
+
+  function openBulk(): void {
+    bulkOpen = true;
+    bulkEditor.hidden = false;
+    bulkError.textContent = "";
+    renderBody();
+    pasted.focus();
+  }
+
+  function closeBulk(): void {
+    bulkOpen = false;
+    bulkEditor.hidden = true;
+    pasted.value = "";
+    bulkError.textContent = "";
+    renderBody();
+  }
   const reorderHint = el("p", "note quiz-reorder-hint", t.reorderHint);
   const showFinal = button(t.showFinal, () => void api.showFinalResults().catch(onFailure));
   const showTippers = button(t.showTippers, () => void api.showSuperchatRanking().catch(onFailure));
@@ -427,7 +510,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     startError,
     list,
     summary,
-    add,
+    bulkEditor,
+    addRow,
     reorderHint,
     notice,
     hint,
@@ -483,7 +567,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
             ? t.allAsked
             : t.endOfList
           : "";
-    add.disabled = editing !== null;
+    add.disabled = editing !== null || bulkOpen;
+    addInBulk.disabled = editing !== null || bulkOpen;
     reorderHint.hidden = quizzes.length < 2;
 
     if (keep) {

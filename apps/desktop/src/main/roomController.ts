@@ -199,6 +199,11 @@ export class RoomController {
     return this.quizzes.save(rawInput);
   }
 
+  /** `rawText` は操作窓から貼られた文字列なので、使う前に検証する。 */
+  importQuizzes(rawText: unknown): Promise<QuizStartResult> {
+    return this.quizzes.importQuizzes(rawText);
+  }
+
   deleteQuiz(id: string): Promise<void> {
     return this.quizzes.remove(id);
   }
