@@ -24,6 +24,7 @@ const api: GayagayaApi = {
   startPreparedQuiz: (id) => ipcRenderer.invoke("gayagaya:startPreparedQuiz", id),
   closeQuizNow: () => ipcRenderer.invoke("gayagaya:closeQuizNow"),
   showFinalResults: () => ipcRenderer.invoke("gayagaya:showFinalResults"),
+  showSuperchatRanking: () => ipcRenderer.invoke("gayagaya:showSuperchatRanking"),
   hideQuiz: () => ipcRenderer.invoke("gayagaya:hideQuiz"),
   getOverlayVisible: () => ipcRenderer.invoke("gayagaya:getOverlayVisible"),
   setOverlayVisible: (visible) => ipcRenderer.invoke("gayagaya:setOverlayVisible", visible),

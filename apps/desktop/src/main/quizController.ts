@@ -1,11 +1,13 @@
 import {
   QUIZ_DURATION_MS,
+  type Comment,
   quizChoicesFor,
   type HostMessage,
   type QuizChoice,
   type ServerEvent,
 } from "@gayagaya/shared";
 import { parseQuizInput } from "../shared/quizInput";
+import { rankTippers } from "../shared/userTotals";
 import type {
   ControlEvent,
   OverlayEvent,
@@ -14,6 +16,7 @@ import type {
   QuizCrowdMember,
   QuizState,
   QuizView,
+  RankingEntry,
 } from "../shared/types";
 import {
   emptyScoreboard,
@@ -34,14 +37,12 @@ import type { MainTexts } from "./texts";
 export const QUIZ_CLOSE_GRACE_MS = 2_000;
 /** 正解・選択肢ごとの人数・正解者の名前を見せる時間。人数の多い会場でも、名前を目で追える長さ。 */
 export const QUIZ_REVEAL_MS = 10_000;
-/** 発表のあとに、通算の上位を見せる時間。 */
-export const QUIZ_RANKING_MS = 10_000;
-/** 最終結果を見せる時間。ホストが「表示を消す」で先に消せる。 */
+/** 最終結果と金額ランキングを見せる時間。ホストが「表示を消す」で先に消せる。 */
 export const QUIZ_FINAL_RESULTS_MS = 30_000;
-/** 発表のあとに出す順位の人数。 */
-const TOP_RANKING_COUNT = 5;
 /** 最終結果の人数。 */
 const FINAL_RANKING_COUNT = 10;
+/** 金額ランキングの人数。 */
+const SUPERCHAT_RANKING_COUNT = 5;
 /** 発表で名前を並べる正解者の数。超えた分は人数だけ出す。 */
 const MAX_WINNER_NAMES = 10;
 
@@ -73,7 +74,7 @@ const notAnsweredOf = (participants: number, answered: number): number =>
 type QuizAnswerEvent = Extract<ServerEvent, { type: "quiz-answer" }>;
 
 /**
- * クイズの進行 (idle → open → revealed → ranking → idle) と成績を、main のメモリだけで持つ。
+ * クイズの進行 (idle → open → revealed → idle。ホストが頼んだときだけ ranking) と成績を、main のメモリだけで持つ。
  * 問題文・選択肢・正解はここから出ない: サーバーへ送るのは出題 ID、制限時間、締め切りの正解の文字と正解者の順位だけ。
  * 成績はルームごとで、ルームを離れる (`reset`) かアプリを終えると消える。ファイルには書かない (書き出す JSON も変えない)。
  */
@@ -180,7 +181,21 @@ export class QuizController {
   /** 出題中でなければ、通算の上位を最終結果として出す。 */
   showFinalResults(): void {
     if (this.open) return;
-    this.showRanking("final");
+    const entries = rankScoreboard(this.board)
+      .slice(0, FINAL_RANKING_COUNT)
+      .map(({ rank, name, correctCount }) => ({ rank, name, score: correctCount }));
+    this.showRanking("final", entries);
+  }
+
+  /**
+   * 出題中でなければ、スパチャ合計の上位を出す。誰も送っていなければ、空の枠を出さず何もしない。
+   * コメントはここでは持たないので、呼ぶ側が (削除を除いた) 記録を渡す。
+   */
+  showSuperchatRanking(comments: readonly Comment[]): void {
+    if (this.open) return;
+    const entries = rankTippers(comments, SUPERCHAT_RANKING_COUNT);
+    if (entries.length === 0) return;
+    this.showRanking("superchat", entries);
   }
 
   /** クイズの表示を消す。出題中は消さない (先に「今すぐ閉じる」で閉じる)。 */
@@ -233,7 +248,7 @@ export class QuizController {
       this.setNotice(this.deps.texts.quizResultsNotSent);
     }
 
-    this.timer = setTimeout(() => this.showRanking("top"), QUIZ_REVEAL_MS);
+    this.timer = setTimeout(() => this.hide(), QUIZ_REVEAL_MS);
     this.show(
       { kind: "revealed" },
       {
@@ -249,19 +264,12 @@ export class QuizController {
     );
   }
 
-  /** 発表のあとの上位 (正解者がまだ誰もいなければ出さずに閉じる) と、最終結果。 */
-  private showRanking(scope: "top" | "final"): void {
+  private showRanking(
+    scope: Extract<QuizView, { phase: "ranking" }>["scope"],
+    entries: readonly RankingEntry[],
+  ): void {
     this.clearTimer();
-    const limit = scope === "top" ? TOP_RANKING_COUNT : FINAL_RANKING_COUNT;
-    const entries = rankScoreboard(this.board)
-      .slice(0, limit)
-      .map(({ rank, name, correctCount }) => ({ rank, name, correctCount }));
-    if (scope === "top" && entries.length === 0) {
-      this.show({ kind: "idle" }, null);
-      return;
-    }
-    const displayMs = scope === "top" ? QUIZ_RANKING_MS : QUIZ_FINAL_RESULTS_MS;
-    this.timer = setTimeout(() => this.hide(), displayMs);
+    this.timer = setTimeout(() => this.hide(), QUIZ_FINAL_RESULTS_MS);
     this.show({ kind: "ranking" }, { phase: "ranking", scope, entries });
   }
 

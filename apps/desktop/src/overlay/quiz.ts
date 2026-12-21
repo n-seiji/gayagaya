@@ -1,13 +1,20 @@
-import { quizChoicesFor, type QuizChoice } from "@gayagaya/shared";
-import type { QuizRankingEntry, QuizView } from "../shared/types";
+import { formatAmount, quizChoicesFor, type QuizChoice } from "@gayagaya/shared";
+import type { RankingEntry, QuizView } from "../shared/types";
 import type { SoundEngine } from "./sound/engine";
 import { createCrowdView, type Lobby } from "./quizCrowdView";
 import { countdownLabel } from "./quizFormat";
+import { rankStyle, type Crown } from "./rankStyle";
 import { t } from "./texts";
 
 /** 残り時間の表示を更新する間隔 (ミリ秒)。 */
 const COUNTDOWN_TICK_MS = 200;
-const RANKING_TITLE = { top: t.quizTop, final: t.quizFinal } as const;
+/** これを超える行数のときは、行を詰めて小さくする。 */
+const DENSE_RANKING_ROWS = 5;
+const RANKING_TITLE = { final: t.quizFinal, superchat: t.tippersTitle } as const;
+const RANKING_SCORE = {
+  final: t.quizCorrectCount,
+  superchat: formatAmount,
+} as const;
 
 const node = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -103,12 +110,33 @@ const revealedCard = (view: RevealedView): HTMLElement => {
   return card;
 };
 
-const rankingRow = (entry: QuizRankingEntry): HTMLElement => {
+const SVG_NS = "http://www.w3.org/2000/svg";
+const CROWN_PATH = "M3 18h18v2H3zM3 7l4.5 4L12 4l4.5 7L21 7l-2 10H5z";
+
+/** 絵文字は環境で見た目が変わるので、王冠は SVG で描き、色だけで金銀銅を分ける。 */
+const crownIcon = (crown: Crown): SVGElement => {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("quiz-rank-crown", `quiz-rank-crown--${crown}`);
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", CROWN_PATH);
+  svg.append(path);
+  return svg;
+};
+
+const rankingRow = (entry: RankingEntry, scope: RankingView["scope"]): HTMLElement => {
+  const { crown, scale } = rankStyle(entry.rank);
   const row = node("li", "quiz-rank-row");
+  row.style.setProperty("--rank-scale", String(scale));
+  if (entry.rank === 1) row.classList.add("quiz-rank-row--first");
+  const crownSlot = node("span", "quiz-rank-crown-slot");
+  if (crown) crownSlot.append(crownIcon(crown));
   row.append(
+    crownSlot,
     node("span", "quiz-rank-number", String(entry.rank)),
     node("span", "quiz-rank-name", entry.name),
-    node("span", "quiz-rank-score", t.quizCorrectCount(entry.correctCount)),
+    node("span", "quiz-rank-score", RANKING_SCORE[scope](entry.score)),
   );
   return row;
 };
@@ -121,7 +149,9 @@ const rankingCard = (view: RankingView): HTMLElement => {
     return card;
   }
   const list = node("ol", "quiz-rank-list");
-  for (const entry of view.entries) list.append(rankingRow(entry));
+  // 10 人は 5 人と同じ大きさでは 92vh に収まらないので、人数が多いときは基準の文字を小さくする。
+  if (view.entries.length > DENSE_RANKING_ROWS) list.classList.add("quiz-rank-list--dense");
+  for (const entry of view.entries) list.append(rankingRow(entry, view.scope));
   card.append(list);
   return card;
 };

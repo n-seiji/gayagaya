@@ -104,6 +104,7 @@ ipcMain.handle("gayagaya:startPreparedQuiz", (_event, id: unknown) =>
 );
 ipcMain.handle("gayagaya:closeQuizNow", () => controller.closeQuizNow());
 ipcMain.handle("gayagaya:showFinalResults", () => controller.showFinalResults());
+ipcMain.handle("gayagaya:showSuperchatRanking", () => controller.showSuperchatRanking());
 ipcMain.handle("gayagaya:hideQuiz", () => controller.hideQuiz());
 ipcMain.handle("gayagaya:exportComments", exportComments);
 // 窓の読み込み完了を待つ push は renderer の購読開始より早いことがあるので、

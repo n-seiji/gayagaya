@@ -34,6 +34,7 @@ export type QuizApi = Readonly<{
   start: (id: string) => Promise<QuizStartResult>;
   closeNow: () => Promise<void>;
   showFinalResults: () => Promise<void>;
+  showSuperchatRanking: () => Promise<void>;
   hide: () => Promise<void>;
 }>;
 
@@ -43,6 +44,8 @@ export type QuizPanelView = Readonly<{
   notice: string | null;
   quizzes: readonly PreparedQuiz[];
   askedIds: readonly string[];
+  /** スパチャした人 (合計が 0 でない人) がいるか。金額ランキングを出せるかの条件。 */
+  hasTippers: boolean;
 }>;
 
 export type QuizPanel = Readonly<{
@@ -83,6 +86,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     notice: null,
     quizzes: [],
     askedIds: [],
+    hasTippers: false,
   };
   let editing: { id: string | null } | null = null;
   let starting = false;
@@ -413,9 +417,10 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   const add = button(t.addQuestion, () => openEditor(null), "quiz-add");
   const reorderHint = el("p", "note quiz-reorder-hint", t.reorderHint);
   const showFinal = button(t.showFinal, () => void api.showFinalResults().catch(onFailure));
+  const showTippers = button(t.showTippers, () => void api.showSuperchatRanking().catch(onFailure));
   const hide = button(t.hide, () => void api.hide().catch(onFailure));
   const actions = el("div", "actions quiz-actions");
-  actions.append(showFinal, hide);
+  actions.append(showFinal, showTippers, hide);
 
   panel.append(
     el("h2", undefined, t.quizTitle),
@@ -503,10 +508,11 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   };
 
   function applyControls(): void {
-    const controls = quizControls(current.room, current.quiz);
+    const controls = quizControls(current.room, current.quiz, current.hasTippers);
     for (const node of startButtons) node.disabled = !controls.canStart || starting;
     closeNow.disabled = !controls.canClose;
     showFinal.disabled = !controls.canShowFinal;
+    showTippers.disabled = !controls.canShowTippers;
     hide.disabled = !controls.canHide;
     hint.textContent = controls.hint === null ? "" : t.disconnectedHint;
     hint.hidden = controls.hint === null;

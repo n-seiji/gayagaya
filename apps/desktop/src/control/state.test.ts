@@ -1,7 +1,7 @@
 import type { Comment } from "@gayagaya/shared";
 import { describe, expect, it } from "vitest";
 import type { RoomState } from "../shared/types";
-import { applyControlEvent, initialControlState, userTotals, type ControlState } from "./state";
+import { applyControlEvent, initialControlState, type ControlState } from "./state";
 
 const comment = (seq: number, overrides: Partial<Comment> = {}): Comment => ({
   id: `c-${seq}`,
@@ -84,33 +84,5 @@ describe("applyControlEvent", () => {
     const state: ControlState = { ...initialControlState, comments: [comment(1)] };
     applyControlEvent(state, { type: "comment", comment: comment(2) });
     expect(state.comments).toHaveLength(1);
-  });
-});
-
-describe("userTotals", () => {
-  it("ニックネームごとに、スパチャの金額を合計して多い順に並べる", () => {
-    const totals = userTotals([
-      comment(1, { user: { id: "a", name: "Aさん" }, superchatAmount: 500 }),
-      comment(2, { user: { id: "b", name: "Bさん" }, superchatAmount: 10000 }),
-      comment(3, { user: { id: "a", name: "Aさん" }, superchatAmount: 1000 }),
-      comment(4, { user: { id: "c", name: "Cさん" } }),
-    ]);
-    expect(totals).toEqual([
-      { id: "b", name: "Bさん", total: 10000 },
-      { id: "a", name: "Aさん", total: 1500 },
-      { id: "c", name: "Cさん", total: 0 },
-    ]);
-  });
-
-  it("同じユーザー ID なら、一番新しいコメントのニックネームを使う", () => {
-    const totals = userTotals([
-      comment(1, { user: { id: "a", name: "旧名" } }),
-      comment(2, { user: { id: "a", name: "新名" } }),
-    ]);
-    expect(totals).toEqual([{ id: "a", name: "新名", total: 0 }]);
-  });
-
-  it("コメントが無ければ空", () => {
-    expect(userTotals([])).toEqual([]);
   });
 });

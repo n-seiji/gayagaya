@@ -47,22 +47,3 @@ export const applyControlEvent = (state: ControlState, event: ControlEvent): Con
     }
   }
 };
-
-export type UserTotal = Readonly<{ id: string; name: string; total: number }>;
-
-/** ユーザーごとのスパチャ合計。多い順で、同額なら ID 順。名前は一番新しいコメントのものを使う。 */
-export const userTotals = (comments: readonly Comment[]): readonly UserTotal[] => {
-  const byUser = new Map<string, { name: string; seq: number; total: number }>();
-  for (const comment of comments) {
-    const known = byUser.get(comment.user.id);
-    const newer = !known || comment.seq > known.seq;
-    byUser.set(comment.user.id, {
-      name: newer ? comment.user.name : (known?.name ?? comment.user.name),
-      seq: newer ? comment.seq : (known?.seq ?? comment.seq),
-      total: (known?.total ?? 0) + (comment.superchatAmount ?? 0),
-    });
-  }
-  return [...byUser]
-    .map(([id, { name, total }]) => ({ id, name, total }))
-    .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
-};

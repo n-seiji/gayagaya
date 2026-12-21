@@ -1,5 +1,6 @@
 import { createRoomOptions, initialCreateForm, type CreateForm } from "./createForm";
-import { applyControlEvent, initialControlState, userTotals, type ControlState } from "./state";
+import { applyControlEvent, initialControlState, type ControlState } from "./state";
+import { userTotals } from "../shared/userTotals";
 import { el } from "./dom";
 import { createLists } from "./lists";
 import { createQuizPanel } from "./quizPanel";
@@ -105,6 +106,7 @@ const quizPanel = createQuizPanel(
     start: (id) => window.gayagaya.startPreparedQuiz(id),
     closeNow: () => window.gayagaya.closeQuizNow(),
     showFinalResults: () => window.gayagaya.showFinalResults(),
+    showSuperchatRanking: () => window.gayagaya.showSuperchatRanking(),
     hide: () => window.gayagaya.hideQuiz(),
   },
   showError(t.quizUpdateFailed),
@@ -133,14 +135,16 @@ const render = (): void => {
       renderRoomPanel(state.room, actions, googleSignIn ? createForm : null),
     );
   }
+  const totals = userTotals(state.comments);
   quizPanel.update({
     room: state.room,
     quiz: state.quiz,
     notice: state.quizNotice,
     quizzes: state.quizzes,
     askedIds: state.askedIds,
+    hasTippers: totals.some(({ total }) => total > 0),
   });
-  lists.render(state.comments, userTotals(state.comments));
+  lists.render(state.comments, totals);
 };
 
 /** まだ聞けていないときだけ、サーバーに聞く。聞けたら、選択肢を出すためにルーム欄を作り直す。 */
