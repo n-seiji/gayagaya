@@ -12,7 +12,13 @@ import { dictionaries } from "./texts";
 const ROOM_ID = "room-0123456789abcdef";
 
 const payload = (body: string) =>
-  ({ body, direction: "rtl", flowSpeed: "normal", superchatAmount: undefined }) as const;
+  ({
+    body,
+    direction: "rtl",
+    flowSpeed: "normal",
+    textSize: "medium",
+    superchatAmount: undefined,
+  }) as const;
 
 /** fetch を差し替えて、サーバーに届くリクエストの本文を控える。 */
 const stubFetch = (status = 201, code?: string) => {

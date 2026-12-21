@@ -1,16 +1,24 @@
 import {
   DEFAULT_DIRECTION,
   DEFAULT_FLOW_SPEED,
+  DEFAULT_TEXT_SIZE,
   isDirection,
   isFlowSpeed,
+  isTextSize,
   type Direction,
   type FlowSpeed,
+  type TextSize,
 } from "@gayagaya/shared";
 
-export type FlowSettings = Readonly<{ direction: Direction; flowSpeed: FlowSpeed }>;
+export type FlowSettings = Readonly<{
+  direction: Direction;
+  flowSpeed: FlowSpeed;
+  textSize: TextSize;
+}>;
 
 const DIRECTION_STORAGE_KEY = "gayagaya:direction";
 const FLOW_SPEED_STORAGE_KEY = "gayagaya:flowSpeed";
+const TEXT_SIZE_STORAGE_KEY = "gayagaya:textSize";
 
 const readItem = (key: string): string | null => {
   try {
@@ -21,13 +29,15 @@ const readItem = (key: string): string | null => {
   }
 };
 
-/** ブラウザに保存した向きと速度を読む。壊れた値や読めない環境では既定に落とす。 */
+/** ブラウザに保存した向き・速度・大きさを読む。壊れた値や読めない環境では既定に落とす。 */
 export const loadFlowSettings = (): FlowSettings => {
   const direction = readItem(DIRECTION_STORAGE_KEY) ?? "";
   const flowSpeed = readItem(FLOW_SPEED_STORAGE_KEY);
+  const textSize = readItem(TEXT_SIZE_STORAGE_KEY);
   return {
     direction: isDirection(direction) ? direction : DEFAULT_DIRECTION,
     flowSpeed: isFlowSpeed(flowSpeed) ? flowSpeed : DEFAULT_FLOW_SPEED,
+    textSize: isTextSize(textSize) ? textSize : DEFAULT_TEXT_SIZE,
   };
 };
 
@@ -36,6 +46,7 @@ export const saveFlowSettings = (settings: FlowSettings): void => {
   try {
     localStorage.setItem(DIRECTION_STORAGE_KEY, settings.direction);
     localStorage.setItem(FLOW_SPEED_STORAGE_KEY, settings.flowSpeed);
+    localStorage.setItem(TEXT_SIZE_STORAGE_KEY, settings.textSize);
   } catch {
     // 保存が失敗しても投稿は続けられる。
   }

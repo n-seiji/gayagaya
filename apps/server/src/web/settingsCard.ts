@@ -1,4 +1,11 @@
-import { DIRECTIONS, FLOW_SPEEDS, type Direction, type FlowSpeed } from "@gayagaya/shared";
+import {
+  DIRECTIONS,
+  FLOW_SPEEDS,
+  TEXT_SIZES,
+  type Direction,
+  type FlowSpeed,
+  type TextSize,
+} from "@gayagaya/shared";
 import { chipGroup } from "./chips";
 import { arrowIcon } from "./directions";
 import { appendAll, element } from "./dom";
@@ -8,18 +15,19 @@ import { t } from "./texts";
 const DIRECTION_COLUMNS = 4;
 // 英語の "Ultrafast" が 360px の画面で 4 列の 1 つに収まらないので、2 列で 2 段に並べる。
 const SPEED_COLUMNS = 2;
+const SIZE_COLUMNS = 3;
 
 const speedIds = (): readonly FlowSpeed[] => Object.keys(FLOW_SPEEDS) as FlowSpeed[];
 
-/** 閉じていても今の向きと速度が分かるよう、見出しの右に出す。 */
+/** 閉じていても今の向き・速度・大きさが分かるよう、見出しの右に出す。 */
 const renderSummaryValues = (target: HTMLElement, flow: FlowSettings): void => {
   target.replaceChildren(
     arrowIcon(flow.direction),
-    document.createTextNode(` · ${t.speedLabels[flow.flowSpeed]}`),
+    document.createTextNode(` · ${t.speedLabels[flow.flowSpeed]} · ${t.sizeLabels[flow.textSize]}`),
   );
 };
 
-/** 向きと速度を選ぶ折り畳みのカード (設計書 4.4、7)。選んだ値は保存して次回も引き継ぐ。 */
+/** 向き・速度・大きさを選ぶ折り畳みのカード (設計書 4.4、4.9、7)。選んだ値は保存して次回も引き継ぐ。 */
 export const createSettingsCard = (
   initial: FlowSettings,
   onChange: (flow: FlowSettings) => void,
@@ -57,6 +65,13 @@ export const createSettingsCard = (
     columns: SPEED_COLUMNS,
     onChange: (flowSpeed) => update({ ...current, flowSpeed }),
   });
+  const sizeGroup = chipGroup<TextSize>({
+    label: t.sizeGroupLabel,
+    options: TEXT_SIZES.map((id) => ({ value: id, label: t.sizeLabels[id] })),
+    initial: initial.textSize,
+    columns: SIZE_COLUMNS,
+    onChange: (textSize) => update({ ...current, textSize }),
+  });
 
   const body = element("div", "settings-body");
   appendAll(
@@ -64,6 +79,7 @@ export const createSettingsCard = (
     element("p", "card-note", t.settingsNote),
     directionGroup.element,
     speedGroup.element,
+    sizeGroup.element,
   );
   appendAll(card, summary, body);
   return card;

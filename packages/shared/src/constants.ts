@@ -125,6 +125,22 @@ export const flowDurationMs = (speed: FlowSpeed): number => FLOW_SPEEDS[speed].d
 /** 投稿入力と localStorage の境界で、速度が選択肢のどれかを確かめる。 */
 export const isFlowSpeed = (value: unknown): value is FlowSpeed =>
   typeof value === "string" && Object.hasOwn(FLOW_SPEEDS, value);
+
+/**
+ * 投稿ページで選べるコメントの文字の大きさ (設計書 4.9)。投稿者がコメントごとに選ぶ。
+ * 大きさそのもの (文字数で決まる大きさに掛ける倍率) は、画面に流すホストのアプリが決める。
+ */
+export const TEXT_SIZES = ["small", "medium", "large"] as const;
+
+/** 投稿ページで選ぶコメントの文字の大きさ。 */
+export type TextSize = (typeof TEXT_SIZES)[number];
+
+/** 初回起動時と不正な値を読み込んだとき、大きさを送らない古い投稿ページと古いサーバーのコメントの大きさ。今までの見た目と同じ。 */
+export const DEFAULT_TEXT_SIZE: TextSize = "medium";
+
+/** 投稿入力と localStorage の境界で、大きさが選択肢のどれかを確かめる。 */
+export const isTextSize = (value: unknown): value is TextSize =>
+  typeof value === "string" && (TEXT_SIZES as readonly string[]).includes(value);
 /** 高額スパチャとして画面上部に表示する最低金額 (設計書 8.6)。 */
 export const HIGH_SUPERCHAT_MIN_AMOUNT = 5000;
 /** 画面上部の高額スパチャ表示を出す時間 (ミリ秒、設計書 8.6)。 */

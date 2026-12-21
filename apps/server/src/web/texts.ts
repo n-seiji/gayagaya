@@ -7,6 +7,7 @@ import {
   type GoogleSignInError,
   type Locale,
   type ReactionId,
+  type TextSize,
 } from "@gayagaya/shared";
 
 // 参加者のページに出る文言。画面ごとの文字列はここに集める。
@@ -69,7 +70,8 @@ const en = {
   settingsTitle: "Flow settings",
   directionGroupLabel: "Direction",
   speedGroupLabel: "Speed",
-  settingsNote: "Your direction and speed are remembered for next time.",
+  sizeGroupLabel: "Size",
+  settingsNote: "Your direction, speed, and size are remembered for next time.",
   /** 読み上げ用の向きの名前。画面には出さない。 */
   directionAria: {
     rtl: "Flows right to left",
@@ -87,6 +89,11 @@ const en = {
     fast: "Fast",
     ultrafast: "Ultrafast",
   } satisfies Record<FlowSpeed, string>,
+  sizeLabels: {
+    small: "Small",
+    medium: "Medium",
+    large: "Large",
+  } satisfies Record<TextSize, string>,
 
   reactionFullHint: "Slow down, wait a moment",
   /** 読み上げ用のリアクションの名前。 */
@@ -176,7 +183,8 @@ const ja: Texts = {
   settingsTitle: "流れ方の設定",
   directionGroupLabel: "向き",
   speedGroupLabel: "速さ",
-  settingsNote: "選んだ向きと速さは、次回も使われます。",
+  sizeGroupLabel: "大きさ",
+  settingsNote: "選んだ向き・速さ・大きさは、次回も使われます。",
   directionAria: {
     rtl: "右から左へ流れる",
     ltr: "左から右へ流れる",
@@ -192,6 +200,11 @@ const ja: Texts = {
     normal: "ふつう",
     fast: "速い",
     ultrafast: "超高速",
+  },
+  sizeLabels: {
+    small: "小さい",
+    medium: "標準",
+    large: "大きい",
   },
 
   reactionFullHint: "押しすぎです。少し待ってください",

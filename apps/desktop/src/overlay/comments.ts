@@ -173,7 +173,7 @@ export const createCommentLayer = (
   };
 
   const flow = (comment: Comment): void => {
-    const appearance = commentAppearance(comment.body, comment.superchatAmount);
+    const appearance = commentAppearance(comment.body, comment.superchatAmount, comment.textSize);
     const superchat = SUPERCHATS.find((s) => s.amount === comment.superchatAmount);
     const barrage = advanceBarrage(barrageState, barrageKey(comment.body), Date.now());
     barrageState = barrage.state;

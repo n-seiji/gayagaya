@@ -11,6 +11,7 @@ import {
   type MeResponse,
   type RoomInfo,
   type SuperchatAmount,
+  type TextSize,
   codePointLength,
   isApiErrorCode,
   MAX_COMMENT_BODY_CHARS,
@@ -32,6 +33,7 @@ export type CommentPayload = Readonly<{
   body: string;
   direction: Direction;
   flowSpeed: FlowSpeed;
+  textSize: TextSize;
   superchatAmount: SuperchatAmount | undefined;
 }>;
 

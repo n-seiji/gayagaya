@@ -11,6 +11,7 @@ const comment = (id: string, superchatAmount: Comment["superchatAmount"]): Comme
   direction: "rtl",
   superchatAmount,
   flowSpeed: "normal",
+  textSize: "medium",
   seq: 1,
   createdAt: 0,
   user: { id: "u", name: "u" },

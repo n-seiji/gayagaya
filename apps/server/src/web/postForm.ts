@@ -176,6 +176,7 @@ export const createPostForm = (
       body: sent.text,
       direction: flow.direction,
       flowSpeed: flow.flowSpeed,
+      textSize: flow.textSize,
       superchatAmount: amount,
     });
     busy = false;

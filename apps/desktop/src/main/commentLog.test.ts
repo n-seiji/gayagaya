@@ -11,6 +11,7 @@ const comment = (seq: number, overrides: Partial<Comment> = {}): Comment => ({
   direction: "rtl",
   superchatAmount: null,
   flowSpeed: "normal",
+  textSize: "medium",
   seq,
   createdAt: seq * 1000,
   user: { id: "u-1", name: "Aさん" },

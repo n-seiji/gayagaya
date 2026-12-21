@@ -28,13 +28,13 @@ export type LaneState = readonly (LaneOccupant | null)[];
 const LANE_GAP_PX = 24;
 /** 空きが無いとき、コメントを画面の外で待たせる時間の上限 (ミリ秒)。これ以上待たせると読む前に話題が過ぎる。 */
 export const MAX_ENTRY_WAIT_MS = 1500;
-// 横は最小のコメント (24px、行の高さ 1.4) の高さに合わせる。大きいコメントは複数の行をまたぐ。
+// 横は、大きさ「中」の最小のコメント (24px、行の高さ 1.4) の高さに合わせる。大きいコメントは複数の行をまたぐ。
 const HORIZONTAL_LANE_PITCH_PX = 34;
 const VERTICAL_LANE_PITCH_PX = 48;
 /** 道を曲げるときのずれの上限 (px)。縦の列は揺れても画面に収まるよう、左右の端からこの分だけ内側に並べる。 */
 export const MAX_WOBBLE_PX = 24;
 // 斜めは 45 度で進むので、開始位置を 120px ずらすと隣の道は同じ x で縦に 120px 離れる。文字の箱は横長なので、この縦の距離が箱の高さ以上なら並走しても重ならない。
-// 最も高いのは弾幕の拡大で 44 × 1.5 = 66px の文字 (行の高さ 1.4 で約 92px) なので 120px で足りる。
+// 最も高いのは、大きさ「大」(1.25 倍) で弾幕の拡大を受けた 44 × 1.25 × 1.5 ≒ 83px の文字 (行の高さ 1.4 で約 116px) なので 120px で足りる。
 const DIAGONAL_SLOT_PITCH_PX = 120;
 
 const finiteOr = (value: number, fallback: number): number =>

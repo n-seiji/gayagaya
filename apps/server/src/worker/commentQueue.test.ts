@@ -8,6 +8,7 @@ const input = (body: string): CreateCommentInput => ({
   body: body as SealedBody,
   direction: "rtl",
   flowSpeed: "normal",
+  textSize: "medium",
   clientId: crypto.randomUUID(),
 });
 
@@ -55,5 +56,64 @@ describe("CommentQueue", () => {
       return { same: before?.id === stored.id, after: queue.findByClientId(request.clientId) };
     });
     expect(result).toEqual({ same: true, after: null });
+  });
+
+  it("大きさを預かって、そのまま返す", async () => {
+    const result = await withQueue(10, (queue) => {
+      const stored = queue.enqueue(user, { ...input("1"), textSize: "large" }, 0);
+      return { stored: stored.textSize, listed: queue.list().map((comment) => comment.textSize) };
+    });
+    expect(result).toEqual({ stored: "large", listed: ["large"] });
+  });
+
+  it("大きさの列を足す前に作ったテーブルにも、列を足して預かれる (前のコメントは medium として読む)", async () => {
+    const result = await runInDurableObject(
+      env.ROOM.getByName(`queue-test-${crypto.randomUUID()}`),
+      (_instance, state) => {
+        const sql = state.storage.sql;
+        // 列を足す前の init() が作っていたテーブル。
+        sql.exec(`
+          CREATE TABLE comments (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL,
+            client_id TEXT NOT NULL UNIQUE,
+            user_id TEXT NOT NULL,
+            user_name TEXT NOT NULL,
+            body TEXT NOT NULL,
+            direction TEXT NOT NULL,
+            superchat_amount INTEGER,
+            flow_speed TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+          )
+        `);
+        sql.exec(
+          "INSERT INTO comments (id, client_id, user_id, user_name, body, direction, superchat_amount, flow_speed, created_at) " +
+            "VALUES ('old', 'c-old', 'u1', 'たろう', '0', 'rtl', NULL, 'normal', 0)",
+        );
+        const queue = new CommentQueue(sql, 10);
+        queue.enqueue(user, { ...input("1"), textSize: "small" }, 0);
+        return queue
+          .list()
+          .map((comment) => [comment.id === "old" ? "old" : "new", comment.textSize]);
+      },
+    );
+    expect(result).toEqual([
+      ["old", "medium"],
+      ["new", "small"],
+    ]);
+  });
+
+  it("テーブルの無い (存在しない) ルームでは、確かめてもテーブルを作らない", async () => {
+    const tables = await runInDurableObject(
+      env.ROOM.getByName(`queue-test-${crypto.randomUUID()}`),
+      (_instance, state) => {
+        const queue = new CommentQueue(state.storage.sql, 10);
+        expect(() => queue.list()).toThrow();
+        return state.storage.sql
+          .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'comments'")
+          .toArray().length;
+      },
+    );
+    expect(tables).toBe(0);
   });
 });

@@ -23,6 +23,7 @@ const validComment = {
   direction: "rtl",
   superchatAmount: 500,
   flowSpeed: "slow",
+  textSize: "large",
   seq: 1,
   createdAt: 1000,
   user: { id: "u-1", name: "Aさん" },
@@ -63,6 +64,14 @@ describe("parseServerEvent", () => {
     ]) {
       expect(parseServerEvent(JSON.stringify(event))).toEqual(event);
     }
+  });
+
+  it("大きさの無いコメント (大きさを知らない古いサーバー) は medium として読む", () => {
+    const { textSize: _textSize, ...oldComment } = validComment;
+    expect(parseServerEvent(JSON.stringify({ type: "comment", comment: oldComment }))).toEqual({
+      type: "comment",
+      comment: { ...oldComment, textSize: "medium" },
+    });
   });
 
   it("participants を読める。人数が整数でない・負のものは null", () => {

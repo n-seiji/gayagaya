@@ -1,4 +1,4 @@
-import { codePointLength, type SuperchatAmount } from "@gayagaya/shared";
+import { codePointLength, type SuperchatAmount, type TextSize } from "@gayagaya/shared";
 
 export type CommentSize = Readonly<{ fontSizePx: number }>;
 
@@ -9,6 +9,16 @@ const SIZE_TIERS: readonly Readonly<{ maxChars: number; size: CommentSize }>[] =
   { maxChars: 50, size: { fontSizePx: 28 } },
 ];
 const LONGEST_COMMENT_SIZE: CommentSize = { fontSizePx: 24 };
+
+/**
+ * 投稿者が選んだ大きさ (設計書 4.9) を、文字数で決まる大きさに掛ける倍率。中は今までと同じ。
+ * 大の上限は、弾幕で拡大した最も大きい文字の箱が斜めのレーンの間隔に収まることで決まる (`lanes.ts`)。
+ */
+export const TEXT_SIZE_SCALES: Readonly<Record<TextSize, number>> = {
+  small: 0.75,
+  medium: 1,
+  large: 1.25,
+};
 
 export type CommentMoodId = "kusa" | "clap" | "shout" | "plain";
 
@@ -33,6 +43,7 @@ const MOOD_RULES: readonly MoodRule[] = [
 export const commentAppearance = (
   body: string,
   superchatAmount: SuperchatAmount | null,
+  textSize: TextSize,
 ): Readonly<{ size: CommentSize; mood: CommentMood }> => {
   const text = body.normalize("NFKC").trim();
   const length = codePointLength(text);
@@ -40,5 +51,9 @@ export const commentAppearance = (
   const rule = MOOD_RULES.find(
     ({ test, recolors }) => test.test(text) && !(recolors && superchatAmount !== null),
   );
-  return { size: tier?.size ?? LONGEST_COMMENT_SIZE, mood: rule?.mood ?? PLAIN_MOOD };
+  const base = tier?.size ?? LONGEST_COMMENT_SIZE;
+  return {
+    size: { fontSizePx: base.fontSizePx * TEXT_SIZE_SCALES[textSize] },
+    mood: rule?.mood ?? PLAIN_MOOD,
+  };
 };

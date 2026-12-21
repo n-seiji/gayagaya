@@ -1,9 +1,11 @@
 import * as v from "valibot";
 import {
   DEFAULT_FLOW_SPEED,
+  DEFAULT_TEXT_SIZE,
   MAX_COMMENT_BODY_CHARS,
   MAX_REACTIONS_PER_REQUEST,
   NICKNAME_MAX_CHARS,
+  TEXT_SIZES,
   isFlowSpeed,
   type FlowSpeed,
 } from "./constants";
@@ -69,13 +71,16 @@ export const superchatAmountSchema = v.picklist(SUPERCHAT_AMOUNTS, "Pick a valid
 
 export const flowSpeedSchema = v.custom<FlowSpeed>(isFlowSpeed, "Pick a valid speed.");
 
-/** コメント投稿リクエスト `{ body, direction, superchatAmount?, flowSpeed?, clientId }`。`body` は封をした文字列。
- *  向きの省略時は既定の `rtl`、速度の省略時は `normal`、金額の省略時は通常コメントの `null`。 */
+export const textSizeSchema = v.picklist(TEXT_SIZES, "Pick a valid size.");
+
+/** コメント投稿リクエスト `{ body, direction, superchatAmount?, flowSpeed?, textSize?, clientId }`。`body` は封をした文字列。
+ *  向きの省略時は既定の `rtl`、速度の省略時は `normal`、大きさの省略時は `medium`、金額の省略時は通常コメントの `null`。 */
 export const createCommentRequestSchema = v.object({
   body: sealedBodySchema,
   direction: v.optional(directionSchema, DEFAULT_DIRECTION),
   superchatAmount: v.optional(superchatAmountSchema),
   flowSpeed: v.optional(flowSpeedSchema, DEFAULT_FLOW_SPEED),
+  textSize: v.optional(textSizeSchema, DEFAULT_TEXT_SIZE),
   clientId: v.pipe(v.string(), v.uuid("Invalid comment ID.")),
 });
 
@@ -109,6 +114,8 @@ const commentFields = {
   // スパチャの金額。null なら通常のコメント。
   superchatAmount: v.nullable(superchatAmountSchema),
   flowSpeed: flowSpeedSchema,
+  // 文字の大きさ。大きさを持たない古いサーバーのコメントと、アプリの古い記録は medium として読む。
+  textSize: v.optional(textSizeSchema, DEFAULT_TEXT_SIZE),
   seq: v.number(),
   createdAt: v.number(),
   user: sessionUserSchema,

@@ -43,6 +43,7 @@ const commentInput = () =>
     body: "hi" as SealedBody,
     direction: "rtl",
     flowSpeed: "normal",
+    textSize: "medium",
     clientId: crypto.randomUUID(),
   }) as const;
 

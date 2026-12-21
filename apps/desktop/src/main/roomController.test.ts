@@ -32,6 +32,7 @@ const comment = (seq: number): Comment => ({
   direction: "rtl",
   superchatAmount: null,
   flowSpeed: "normal",
+  textSize: "medium",
   seq,
   createdAt: seq,
   user: { id: "u-1", name: "Aさん" },

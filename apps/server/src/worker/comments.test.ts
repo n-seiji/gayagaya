@@ -98,6 +98,20 @@ describe("POST /api/rooms/<roomId>/comments", () => {
     expect(plain.flowSpeed).toBe("normal");
   });
 
+  it("大きさが保存され、省略した大きさ (古い投稿ページ) は medium になる", async () => {
+    const room = await createRoom();
+    const large = await postedComment(await joinRoom(room.roomId), { textSize: "large" });
+    expect(large.textSize).toBe("large");
+    const plain = await postedComment(await joinRoom(room.roomId));
+    expect(plain.textSize).toBe("medium");
+  });
+
+  it("一覧にない大きさは 400 で、預からない", async () => {
+    const room = await createRoom();
+    const res = await postComment(await joinRoom(room.roomId), { textSize: "huge" });
+    expect(res.status).toBe(400);
+  });
+
   it("同じユーザーの 1 秒以内の 2 件目は 429", async () => {
     const room = await createRoom();
     const session = await joinRoom(room.roomId);
