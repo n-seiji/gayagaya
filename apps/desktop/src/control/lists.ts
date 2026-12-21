@@ -7,7 +7,7 @@ import {
 } from "@gayagaya/shared";
 import { DIRECTION_GLYPHS } from "./directions";
 import { button, el, formatTime } from "./dom";
-import type { UserTotal } from "./state";
+import type { UserTotal } from "../shared/userTotals";
 import { t } from "./texts";
 
 /** 一覧に出す色。発表者の画面に流れる色 (color) ではなく、暗い面になじむ色 (uiColor) を使う。 */

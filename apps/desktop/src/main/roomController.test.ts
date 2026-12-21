@@ -515,6 +515,34 @@ describe("RoomController", () => {
     expect(socket.acks.at(-1)?.seq).toBe(2);
   });
 
+  it("金額ランキングは、削除したコメントを除いた記録から合計を出す", async () => {
+    const tip = async (
+      seq: number,
+      userId: string,
+      amount: 500 | 1000,
+    ): Promise<SealedComment> => ({
+      ...(await sealed(seq)),
+      superchatAmount: amount,
+      user: { id: userId, name: `${userId}さん` },
+    });
+    const { socket, controller } = await start();
+    await deliver(socket, { type: "comment", comment: await tip(1, "a", 1000) });
+    await deliver(socket, { type: "comment", comment: await tip(2, "b", 500) });
+    await controller.deleteComment("c-1");
+
+    controller.showSuperchatRanking();
+
+    const view = overlay.filter((e) => e.type === "quiz").at(-1);
+    expect(view).toEqual({
+      type: "quiz",
+      view: {
+        phase: "ranking",
+        scope: "superchat",
+        entries: [{ rank: 1, name: "bさん", score: 500 }],
+      },
+    });
+  });
+
   describe("封をしたコメント", () => {
     const logged = (): string[] => readFileSyncSafe(FakeSocket.logFile).split("\n").filter(Boolean);
 

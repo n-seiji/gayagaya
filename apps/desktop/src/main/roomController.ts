@@ -224,6 +224,10 @@ export class RoomController {
     this.quiz.showFinalResults();
   }
 
+  showSuperchatRanking(): void {
+    this.quiz.showSuperchatRanking(this.log?.comments() ?? []);
+  }
+
   hideQuiz(): void {
     this.quiz.hide();
   }

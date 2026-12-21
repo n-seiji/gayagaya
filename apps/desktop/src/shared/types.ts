@@ -68,7 +68,8 @@ export type QuizState = Readonly<
   | { kind: "ranking" }
 >;
 
-export type QuizRankingEntry = Readonly<{ rank: number; name: string; correctCount: number }>;
+/** 順位表の 1 行。`score` は、クイズなら正解数、金額ランキングなら合計金額。 */
+export type RankingEntry = Readonly<{ rank: number; name: string; score: number }>;
 
 /**
  * 答えた 1 人ぶんの観客。`key` は出題の中で人ごとに決まる番号 (答えた順で、選び直しても変わらない) で、名前も ID も持たない。
@@ -101,7 +102,7 @@ export type QuizView = Readonly<
       /** 表示しきれなかった正解者の数。 */
       moreWinners: number;
     }
-  | { phase: "ranking"; scope: "top" | "final"; entries: readonly QuizRankingEntry[] }
+  | { phase: "ranking"; scope: "final" | "superchat"; entries: readonly RankingEntry[] }
 >;
 
 /** main から操作窓へ送るイベント。 */
@@ -153,6 +154,8 @@ export type GayagayaApi = Readonly<{
   startPreparedQuiz: (id: string) => Promise<QuizStartResult>;
   closeQuizNow: () => Promise<void>;
   showFinalResults: () => Promise<void>;
+  /** 操作窓の一覧と同じ、スパチャ合計の上位をオーバーレイに出す。 */
+  showSuperchatRanking: () => Promise<void>;
   hideQuiz: () => Promise<void>;
   getOverlayVisible: () => Promise<boolean>;
   setOverlayVisible: (visible: boolean) => Promise<boolean>;

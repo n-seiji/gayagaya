@@ -12,8 +12,8 @@ const en = {
   quizCorrectAnswer: (letter: string): string => `Correct answer: ${letter}`,
   quizNobodyRight: "Nobody got it right.",
   quizNoRanking: "No correct answers yet.",
-  quizTop: "Top 5",
   quizFinal: "Final results",
+  tippersTitle: "Top tippers",
   quizMoreWinners: (count: number): string => `+${count} more`,
   quizCorrectCount: (count: number): string => `${count} correct`,
 };
@@ -30,8 +30,8 @@ const ja: OverlayTexts = {
   quizCorrectAnswer: (letter) => `正解: ${letter}`,
   quizNobodyRight: "正解者はいませんでした。",
   quizNoRanking: "正解者はまだいません。",
-  quizTop: "上位 5 名",
   quizFinal: "最終結果",
+  tippersTitle: "金額ランキング",
   quizMoreWinners: (count) => `ほか ${count} 名`,
   quizCorrectCount: (count) => `${count} 問正解`,
 };

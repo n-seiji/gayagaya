@@ -1,10 +1,14 @@
-import { QUIZ_DURATION_MS, type HostMessage, type QuizChoice } from "@gayagaya/shared";
+import {
+  QUIZ_DURATION_MS,
+  type Comment,
+  type HostMessage,
+  type QuizChoice,
+} from "@gayagaya/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlEvent, OverlayEvent, QuizStartInput, QuizView } from "../shared/types";
 import {
   QUIZ_CLOSE_GRACE_MS,
   QUIZ_FINAL_RESULTS_MS,
-  QUIZ_RANKING_MS,
   QUIZ_REVEAL_MS,
   QuizController,
 } from "./quizController";
@@ -357,24 +361,12 @@ describe("締め切りと発表", () => {
     expect(view?.phase === "revealed" && view.winners[0]).toBe("name-u0");
   });
 
-  it("発表の後に上位 5 人の順位を出し、その後で表示を消す", () => {
+  it("発表が終わったら、上位の順位を挟まずに表示を消す", () => {
     const answers = Array.from({ length: 7 }, (_, i) => answer(`u${i}`, "B", 100 * (i + 1)));
     playRound(START, answers);
     quiz.closeNow();
 
     vi.advanceTimersByTime(QUIZ_REVEAL_MS);
-    expect(lastState()).toEqual({ kind: "ranking" });
-    const view = lastView();
-    expect(view?.phase === "ranking" && view.scope).toBe("top");
-    expect(view?.phase === "ranking" && view.entries.map((e) => e.name)).toEqual([
-      "name-u0",
-      "name-u1",
-      "name-u2",
-      "name-u3",
-      "name-u4",
-    ]);
-
-    vi.advanceTimersByTime(QUIZ_RANKING_MS);
     expect(lastState()).toEqual({ kind: "idle" });
     expect(lastView()).toBeNull();
   });
@@ -422,6 +414,11 @@ describe("最終結果と表示を消す操作", () => {
     quiz.showFinalResults();
     const view = lastView();
     expect(view?.phase === "ranking" && view.scope).toBe("final");
+    expect(view?.phase === "ranking" && view.entries[0]).toEqual({
+      rank: 1,
+      name: "name-u0",
+      score: 1,
+    });
     expect(view?.phase === "ranking" && view.entries).toHaveLength(10);
     vi.advanceTimersByTime(QUIZ_FINAL_RESULTS_MS);
     expect(lastView()).toBeNull();
@@ -440,7 +437,7 @@ describe("最終結果と表示を消す操作", () => {
     expect(lastState()).toEqual({ kind: "idle" });
     expect(lastView()).toBeNull();
     const eventsBefore = overlay.length;
-    vi.advanceTimersByTime(QUIZ_REVEAL_MS + QUIZ_RANKING_MS);
+    vi.advanceTimersByTime(QUIZ_REVEAL_MS);
     expect(overlay).toHaveLength(eventsBefore);
   });
 
@@ -464,6 +461,62 @@ describe("最終結果と表示を消す操作", () => {
     quiz.showFinalResults();
     const view = lastView();
     expect(view?.phase === "ranking" && view.entries).toEqual([]);
+  });
+});
+
+describe("金額ランキング", () => {
+  const tip = (seq: number, id: string, amount: Comment["superchatAmount"]): Comment => ({
+    id: `c-${seq}`,
+    body: "x",
+    direction: "rtl",
+    superchatAmount: amount,
+    flowSpeed: "normal",
+    textSize: "medium",
+    seq,
+    createdAt: seq,
+    user: { id, name: `name-${id}` },
+  });
+
+  it("合計金額の多い上位 5 人を、同額は同順位で出し、決めた時間で消える", () => {
+    quiz.showSuperchatRanking([
+      tip(1, "a", 1000),
+      tip(2, "b", 1000),
+      tip(3, "c", 500),
+      tip(4, "d", 500),
+      tip(5, "e", 100),
+      tip(6, "f", 100),
+    ]);
+    expect(lastState()).toEqual({ kind: "ranking" });
+    const view = lastView();
+    expect(view?.phase === "ranking" && view.scope).toBe("superchat");
+    expect(view?.phase === "ranking" && view.entries).toEqual([
+      { rank: 1, name: "name-a", score: 1000 },
+      { rank: 1, name: "name-b", score: 1000 },
+      { rank: 3, name: "name-c", score: 500 },
+      { rank: 3, name: "name-d", score: 500 },
+      { rank: 5, name: "name-e", score: 100 },
+    ]);
+    vi.advanceTimersByTime(QUIZ_FINAL_RESULTS_MS);
+    expect(lastView()).toBeNull();
+    expect(lastState()).toEqual({ kind: "idle" });
+  });
+
+  it("スパチャした人が誰もいなければ、何も出さない", () => {
+    quiz.showSuperchatRanking([tip(1, "a", null)]);
+    expect(overlay).toEqual([]);
+    expect(control).toEqual([]);
+  });
+
+  it("出題中は出さない", () => {
+    quiz.start(START);
+    quiz.showSuperchatRanking([tip(1, "a", 500)]);
+    expect(lastView()?.phase).toBe("open");
+  });
+
+  it("「表示を消す」で消せる", () => {
+    quiz.showSuperchatRanking([tip(1, "a", 500)]);
+    quiz.hide();
+    expect(lastView()).toBeNull();
   });
 });
 
@@ -492,7 +545,7 @@ describe("結果を参加者へ送れなかったとき", () => {
     quiz.start(START);
     sendOk = false;
     quiz.closeNow();
-    vi.advanceTimersByTime(QUIZ_REVEAL_MS + QUIZ_RANKING_MS);
+    vi.advanceTimersByTime(QUIZ_REVEAL_MS);
     expect(lastNotice()).not.toBeNull();
 
     sendOk = true;
