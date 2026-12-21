@@ -1,3 +1,4 @@
+import { parseQuizImport } from "../shared/quizImport";
 import { parseQuizInput } from "../shared/quizInput";
 import { moveQuiz, removeQuiz, upsertQuiz } from "../shared/quizList";
 import type { ControlEvent, PreparedQuiz, QuizStartResult } from "../shared/types";
@@ -61,6 +62,23 @@ export class PreparedQuizzes {
       }
       const quiz: PreparedQuiz = { id: rawId ?? this.deps.newId(), ...parsed.input };
       await this.commit(upsertQuiz(this.list, quiz));
+      return { ok: true };
+    });
+  }
+
+  /**
+   * `raw` は操作窓から貼られた文字列。全部通るときだけ、今の一覧の末尾に貼った順で足し、保存は 1 回で済ませる。
+   * 1 問でも落ちたら、何も足さない。
+   */
+  importQuizzes(raw: unknown): Promise<QuizStartResult> {
+    return this.enqueue(async () => {
+      if (this.failure !== null) return { ok: false, message: this.failure };
+      if (typeof raw !== "string")
+        return { ok: false, message: this.deps.texts.quizImport.unreadable };
+      const parsed = parseQuizImport(raw, this.deps.texts.quizImport, this.deps.texts.quizInput);
+      if (!parsed.ok) return parsed;
+      const added = parsed.inputs.map((input) => ({ id: this.deps.newId(), ...input }));
+      await this.commit([...this.list, ...added]);
       return { ok: true };
     });
   }

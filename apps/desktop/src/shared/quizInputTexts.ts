@@ -1,5 +1,6 @@
 import { QUIZ_CHOICE_MAX_CHARS, QUIZ_QUESTION_MAX_CHARS, type Locale } from "@gayagaya/shared";
 import type { QuizInputMessages } from "./quizInput";
+import type { QuizImportMessages } from "./quizImport";
 
 /** 出題の入力が落ちたときに操作窓へ出す文。main (保存の検証) と操作窓 (入力中の検証) の両方が使う。 */
 export const quizInputMessages: Readonly<Record<Locale, QuizInputMessages>> = {
@@ -20,5 +21,23 @@ export const quizInputMessages: Readonly<Record<Locale, QuizInputMessages>> = {
     "choices-incomplete": "選択肢は 2〜4 個にして、空の欄を残さないでください。",
     "choice-too-long": `選択肢は 1 つあたり ${QUIZ_CHOICE_MAX_CHARS} 文字以内にしてください。`,
     "correct-missing": "正解の選択肢を選んでください。",
+  },
+};
+
+/** まとめて取り込みが落ちたときに操作窓へ出す文。問題ごとの理由は `quizInputMessages` の文を使う。 */
+export const quizImportMessages: Readonly<Record<Locale, QuizImportMessages>> = {
+  en: {
+    unreadable:
+      "Couldn't read this as JSON. Paste the AI's output as is, without any text around it.",
+    notList: 'The JSON needs a "quizzes" list, like {"quizzes":[…]}.',
+    empty: "There are no questions to add.",
+    problem: (number, reason) => `Question ${number}: ${reason}`,
+  },
+  ja: {
+    unreadable:
+      "JSON として読めませんでした。AI の出力を、前後の文を足さずにそのまま貼ってください。",
+    notList: '{"quizzes":[…]} の形で、"quizzes" に問題の配列を入れてください。',
+    empty: "追加する問題がありません。",
+    problem: (number, reason) => `${number} 問目: ${reason}`,
   },
 };

@@ -6,7 +6,7 @@ import {
   type ApiErrorCode,
   type Locale,
 } from "@gayagaya/shared";
-import { quizInputMessages } from "../shared/quizInputTexts";
+import { quizImportMessages, quizInputMessages } from "../shared/quizInputTexts";
 
 // main プロセスが操作窓に返す文言 (エラー、通知、メニュー)。使う言語は起動時に 1 度だけ決め (main.ts)、辞書をそれぞれの持ち主に渡す。
 // ここは electron を読み込まない (テストと、`app` の準備前でも読めるように)。
@@ -44,6 +44,7 @@ const en = {
   quizListLoadFailed: "Couldn't read the saved quiz list.",
   quizListDamaged: "The saved quiz list is damaged. Fix or remove the file to continue.",
   quizInput: quizInputMessages.en,
+  quizImport: quizImportMessages.en,
 };
 
 export type MainTexts = typeof en;
@@ -81,6 +82,7 @@ const ja: MainTexts = {
   quizListLoadFailed: "保存したクイズの一覧を読めませんでした。",
   quizListDamaged: "保存したクイズの一覧が壊れています。ファイルを直すか消してから進めてください。",
   quizInput: quizInputMessages.ja,
+  quizImport: quizImportMessages.ja,
 };
 
 export const mainDictionaries: Readonly<Record<Locale, MainTexts>> = { en, ja };

@@ -101,6 +101,7 @@ switches.append(
 const quizPanel = createQuizPanel(
   {
     save: (input) => window.gayagaya.saveQuiz(input),
+    importQuizzes: (text) => window.gayagaya.importQuizzes(text),
     remove: (id) => window.gayagaya.deleteQuiz(id),
     move: (id, toIndex) => window.gayagaya.moveQuiz(id, toIndex),
     start: (id) => window.gayagaya.startPreparedQuiz(id),
