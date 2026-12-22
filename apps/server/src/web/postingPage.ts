@@ -1,7 +1,6 @@
 import type { SessionUser } from "@gayagaya/shared";
 import { leave } from "./api";
 import { appendAll, element } from "./dom";
-import { pickFirstLine } from "./firstPost";
 import { createParticipantSocket } from "./participantSocket";
 import { createPostForm } from "./postForm";
 import { createQuizPanel } from "./quizPanel";
@@ -30,7 +29,7 @@ export const renderPosting = (
   publicKey: Uint8Array<ArrayBuffer>,
 ): void => {
   const flow = loadFlowSettings();
-  const form = createPostForm(roomId, publicKey, flow, pickFirstLine(Math.random, user.name));
+  const form = createPostForm(roomId, publicKey, flow, t.firstLine(user.name));
   const quiz = createQuizPanel({
     sendAnswer: (quizId, choice) => socket.sendQuizAnswer(quizId, choice),
   });
