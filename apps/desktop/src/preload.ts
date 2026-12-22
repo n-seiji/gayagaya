@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { ControlEvent, GayagayaApi, OverlayEvent } from "./shared/types";
+import type { ControlEvent, DisplayList, GayagayaApi, OverlayEvent } from "./shared/types";
 
 const subscribe =
   <E>(channel: string) =>
@@ -32,6 +32,9 @@ const api: GayagayaApi = {
   setOverlayVisible: (visible) => ipcRenderer.invoke("gayagaya:setOverlayVisible", visible),
   getSoundEnabled: () => ipcRenderer.invoke("gayagaya:getSoundEnabled"),
   setSoundEnabled: (enabled) => ipcRenderer.invoke("gayagaya:setSoundEnabled", enabled),
+  getDisplays: () => ipcRenderer.invoke("gayagaya:getDisplays"),
+  setOverlayDisplay: (id) => ipcRenderer.invoke("gayagaya:setOverlayDisplay", id),
+  onDisplaysChanged: subscribe<DisplayList>("gayagaya:displays"),
   onControlEvent: subscribe<ControlEvent>("gayagaya:control"),
   onOverlayEvent: subscribe<OverlayEvent>("gayagaya:overlay"),
 };

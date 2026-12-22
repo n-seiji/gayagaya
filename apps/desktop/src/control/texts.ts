@@ -20,6 +20,10 @@ const en = {
     "End this room?\nThe copy on the server disappears when the room expires. Comments saved on this Mac stay.",
   showOverlay: "Show overlay",
   sound: "Sound",
+  overlayDisplay: "Overlay display",
+  displaySwitchFailed: "Couldn't switch the display",
+  displayNumber: (number: number): string => `Display ${number}`,
+  primaryDisplayMark: "(primary)",
 
   qrLabel: "QR code for the join link",
   deleteComment: "Delete",
@@ -107,6 +111,10 @@ const ja: ControlTexts = {
     "このルームを終えますか？\nサーバーにあるコピーは、ルームの期限で消えます。この Mac に保存したコメントは残ります。",
   showOverlay: "オーバーレイを表示",
   sound: "効果音",
+  overlayDisplay: "オーバーレイを出すディスプレイ",
+  displaySwitchFailed: "ディスプレイを切り替えられませんでした",
+  displayNumber: (number: number): string => `ディスプレイ ${number}`,
+  primaryDisplayMark: "(メイン)",
 
   qrLabel: "参加用リンクの QR コード",
   deleteComment: "削除",

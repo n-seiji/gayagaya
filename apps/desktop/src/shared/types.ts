@@ -131,12 +131,25 @@ export type OverlayEvent = Readonly<
   | { type: "quiz"; view: QuizView | null }
   // 効果音を鳴らしてよいか。「Sound」の設定と、窓が見えているかを main が合わせて送る。
   | { type: "sound"; enabled: boolean }
+  // 窓が載るディスプレイの上端 (全画面を通した y)。見える高さを、窓の `screenY` との差で測るのに使う。
+  | { type: "display"; top: number }
 >;
 
 /** 書き出しの結果。保存先を選ばなかったときは `cancelled`。 */
 export type ExportResult = Readonly<{ status: "saved"; path: string } | { status: "cancelled" }>;
 
 export type Unsubscribe = () => void;
+
+/** つながっているディスプレイ。`name` は OS が付けた名前で、無ければ空。 */
+export type DisplayInfo = Readonly<{
+  id: number;
+  name: string;
+  bounds: Readonly<{ x: number; y: number; width: number; height: number }>;
+  primary: boolean;
+}>;
+
+/** `selectedId` は、いまオーバーレイが覆っているディスプレイ (保存した方が外れていればプライマリ)。 */
+export type DisplayList = Readonly<{ displays: readonly DisplayInfo[]; selectedId: number }>;
 
 /** preload が renderer に公開する API (状態と通信は main が持つ)。 */
 export type GayagayaApi = Readonly<{
@@ -170,6 +183,11 @@ export type GayagayaApi = Readonly<{
   /** 効果音を鳴らす設定。鳴らすのはこの Mac のオーバーレイ窓だけ。 */
   getSoundEnabled: () => Promise<boolean>;
   setSoundEnabled: (enabled: boolean) => Promise<boolean>;
+  getDisplays: () => Promise<DisplayList>;
+  /** オーバーレイが覆うディスプレイを選び、保存する。 */
+  setOverlayDisplay: (id: number) => Promise<DisplayList>;
+  /** ディスプレイの抜き差しや解像度の変更で一覧が変わったとき。 */
+  onDisplaysChanged: (listener: (list: DisplayList) => void) => Unsubscribe;
   onControlEvent: (listener: (event: ControlEvent) => void) => Unsubscribe;
   onOverlayEvent: (listener: (event: OverlayEvent) => void) => Unsubscribe;
 }>;

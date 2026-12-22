@@ -1,7 +1,8 @@
 import path from "node:path";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell } from "electron";
 import { buildAppMenuTemplate } from "./main/appMenu";
 import { buildExportPayload, exportFileName, writeExport } from "./main/exportRoom";
+import { createOverlayDisplayStore, resolveOverlayDisplay } from "./main/overlayDisplay";
 import { RoomController } from "./main/roomController";
 import { createQuizListStore } from "./main/quizListStore";
 import { createRoomStore } from "./main/roomStore";
@@ -9,7 +10,7 @@ import { mainTextsFor } from "./main/texts";
 import { resolveServerUrl } from "./main/serverUrl";
 import { createControlWindow, createOverlayWindow } from "./main/windows";
 import { overlaySoundEnabled } from "./shared/overlaySound";
-import type { ExportResult, OverlayEvent } from "./shared/types";
+import type { DisplayInfo, DisplayList, ExportResult, OverlayEvent } from "./shared/types";
 
 let controlWindow: BrowserWindow | undefined;
 let overlayWindow: BrowserWindow | undefined;
@@ -67,6 +68,45 @@ const setSoundEnabled = (enabled: unknown): boolean => {
   return soundEnabled;
 };
 
+let overlayDisplayStore: ReturnType<typeof createOverlayDisplayStore>;
+// 選んだ id。つながっていなくても持ち続け、戻ってきたらそちらへ戻る。
+let chosenDisplayId: number | undefined;
+
+const connectedDisplays = (): readonly DisplayInfo[] => {
+  const primaryId = screen.getPrimaryDisplay().id;
+  return screen.getAllDisplays().map(({ id, label, bounds }) => ({
+    id,
+    name: label,
+    bounds,
+    primary: id === primaryId,
+  }));
+};
+
+const displayEvent = (display: DisplayInfo): OverlayEvent => ({
+  type: "display",
+  top: display.bounds.y,
+});
+
+/** オーバーレイ窓を、選んだ (外れていればプライマリの) ディスプレイに合わせ、操作窓へ一覧を送る。 */
+const syncDisplays = (): DisplayList => {
+  const displays = connectedDisplays();
+  const target = resolveOverlayDisplay(displays, chosenDisplayId);
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.setBounds(target.bounds);
+    sendTo(overlayWindow, "gayagaya:overlay", displayEvent(target));
+  }
+  const list = { displays, selectedId: target.id };
+  sendTo(controlWindow, "gayagaya:displays", list);
+  return list;
+};
+
+const chooseOverlayDisplay = async (id: unknown): Promise<DisplayList> => {
+  if (!Number.isInteger(id)) throw new Error("A display must be chosen by its id.");
+  await overlayDisplayStore.save(id as number);
+  chosenDisplayId = id as number;
+  return syncDisplays();
+};
+
 /** 保存先を選ばせて、ルームのコメントを JSON で書き出す。 */
 const exportComments = async (): Promise<ExportResult> => {
   const source = controller.exportSource();
@@ -121,6 +161,11 @@ ipcMain.handle("gayagaya:ready", (event) => {
   } else if (win === overlayWindow) {
     // 音の状態を先に送る。あとに続く出題中の画面などで、状態が届く前に鳴らさないため。
     sendTo(win, "gayagaya:overlay", overlaySoundEvent());
+    sendTo(
+      win,
+      "gayagaya:overlay",
+      displayEvent(resolveOverlayDisplay(connectedDisplays(), chosenDisplayId)),
+    );
     for (const initial of controller.initialOverlayEvents())
       sendTo(win, "gayagaya:overlay", initial);
   }
@@ -129,11 +174,18 @@ ipcMain.handle("gayagaya:getOverlayVisible", () => overlayVisible);
 ipcMain.handle("gayagaya:setOverlayVisible", (_event, visible: unknown) =>
   setOverlayVisible(Boolean(visible)),
 );
+ipcMain.handle("gayagaya:getDisplays", () => {
+  const displays = connectedDisplays();
+  return { displays, selectedId: resolveOverlayDisplay(displays, chosenDisplayId).id };
+});
+ipcMain.handle("gayagaya:setOverlayDisplay", (_event, id: unknown) => chooseOverlayDisplay(id));
 ipcMain.handle("gayagaya:getSoundEnabled", () => soundEnabled);
 ipcMain.handle("gayagaya:setSoundEnabled", (_event, enabled: unknown) => setSoundEnabled(enabled));
 
 const openOverlayWindow = (): void => {
-  overlayWindow = createOverlayWindow();
+  overlayWindow = createOverlayWindow(
+    resolveOverlayDisplay(connectedDisplays(), chosenDisplayId).bounds,
+  );
   if (overlayVisible) overlayWindow.showInactive();
 };
 
@@ -141,8 +193,15 @@ const openControlWindow = (): void => {
   controlWindow = createControlWindow();
 };
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   controller = createController();
+  overlayDisplayStore = createOverlayDisplayStore(
+    path.join(app.getPath("userData"), "overlay.json"),
+  );
+  chosenDisplayId = await overlayDisplayStore.load();
+  screen.on("display-added", syncDisplays);
+  screen.on("display-removed", syncDisplays);
+  screen.on("display-metrics-changed", syncDisplays);
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
       buildAppMenuTemplate({
