@@ -59,7 +59,7 @@ beforeEach(() => {
 
 describe("PreparedQuizzes", () => {
   it("読み込んだ一覧を、操作窓に送る形で返す", async () => {
-    const existing: PreparedQuiz = { id: "x", ...input("既存") };
+    const existing: PreparedQuiz = { id: "x", ...input("既存"), seconds: 30 };
     loadResult = async () => [existing];
     await quizzes.load();
     expect(quizzes.controlEvent()).toEqual({
@@ -71,8 +71,16 @@ describe("PreparedQuizzes", () => {
 
   it("問題を足すと、ID を付けて保存し、一覧を送る", async () => {
     expect(await quizzes.save(input("一問目"))).toEqual({ ok: true });
-    expect(saved).toEqual([{ id: "id-1", ...input("一問目") }]);
+    expect(saved).toEqual([{ id: "id-1", ...input("一問目"), seconds: 30 }]);
     expect(questions()).toEqual(["一問目"]);
+  });
+
+  it("秒数を付けて保存すると、その秒数を持つ。付けなければ 30 秒", async () => {
+    await quizzes.save({ ...input("a"), seconds: 45 });
+    await quizzes.save(input("b"));
+    expect(saved.map((q) => q.seconds)).toEqual([45, 30]);
+    expect((await quizzes.save({ ...input("c"), seconds: 3 })).ok).toBe(false);
+    expect(saved).toHaveLength(2);
   });
 
   it("ID を付けて送ると、その問題を上書きする。無い ID は断る", async () => {
@@ -127,6 +135,41 @@ describe("PreparedQuizzes", () => {
     expect(saved).toHaveLength(3);
   });
 
+  describe("全問の秒数をまとめて変える", () => {
+    it("全部の問題の秒数を変え、並びと出した記録を保ち、保存は 1 回で済ませる", async () => {
+      for (const q of ["a", "b", "c"]) await quizzes.save(input(q));
+      quizzes.markAsked("id-2");
+      saveCount = 0;
+      expect(await quizzes.setAllSeconds(45)).toEqual({ ok: true });
+      expect(saveCount).toBe(1);
+      expect(saved.map((q) => [q.question, q.seconds])).toEqual([
+        ["a", 45],
+        ["b", 45],
+        ["c", 45],
+      ]);
+      expect(lastList().askedIds).toEqual(["id-2"]);
+    });
+
+    it("範囲の外や整数でない値は、何も変えずに理由を返す", async () => {
+      await quizzes.save(input("a"));
+      saveCount = 0;
+      for (const bad of [4, 61, 7.5, "30", null]) {
+        expect(await quizzes.setAllSeconds(bad)).toEqual({
+          ok: false,
+          message: "Enter a whole number of 5 to 60 seconds.",
+        });
+      }
+      expect(saveCount).toBe(0);
+    });
+
+    it("保存に失敗したら、一覧は変えずにエラーにする", async () => {
+      await quizzes.save(input("a"));
+      saveFails = true;
+      await expect(quizzes.setAllSeconds(45)).rejects.toThrow("disk full");
+      expect(lastList().quizzes[0]?.seconds).toBe(30);
+    });
+  });
+
   describe("まとめて取り込む", () => {
     const pasted = (...texts: readonly string[]) =>
       JSON.stringify({ quizzes: texts.map((text) => input(text)) });
@@ -136,6 +179,7 @@ describe("PreparedQuizzes", () => {
       saveCount = 0;
       expect(await quizzes.importQuizzes(pasted("a", "b", "c"))).toEqual({ ok: true });
       expect(saveCount).toBe(1);
+      expect(saved.map((q) => q.seconds)).toEqual([30, 30, 30, 30]);
       expect(saved.map((q) => [q.id, q.question])).toEqual([
         ["id-1", "既存"],
         ["id-2", "a"],

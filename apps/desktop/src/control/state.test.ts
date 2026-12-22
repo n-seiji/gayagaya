@@ -36,7 +36,7 @@ describe("applyControlEvent", () => {
 
   it("quiz-list は用意した問題と出した問題だけを置き換える", () => {
     const quizzes = [
-      { id: "q1", question: "?", choices: ["1", "2", "3", "4"], correct: "A" },
+      { id: "q1", question: "?", choices: ["1", "2", "3", "4"], correct: "A", seconds: 30 },
     ] as const;
     const next = applyControlEvent(
       { ...initialControlState, comments: [comment(1)] },
@@ -50,9 +50,9 @@ describe("applyControlEvent", () => {
   it("quiz はクイズの状態だけを置き換える", () => {
     const next = applyControlEvent(
       { ...initialControlState, comments: [comment(1)] },
-      { type: "quiz", state: { kind: "open", closesAt: 5, answerCount: 2 } },
+      { type: "quiz", state: { kind: "open", closesAt: 5, durationMs: 30_000, answerCount: 2 } },
     );
-    expect(next.quiz).toEqual({ kind: "open", closesAt: 5, answerCount: 2 });
+    expect(next.quiz).toEqual({ kind: "open", closesAt: 5, durationMs: 30_000, answerCount: 2 });
     expect(next.comments).toHaveLength(1);
   });
 

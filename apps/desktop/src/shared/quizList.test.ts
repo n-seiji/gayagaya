@@ -15,6 +15,7 @@ const quiz = (id: string, question = `問題 ${id}`): PreparedQuiz => ({
   question,
   choices: ["1", "2", "3", "4"],
   correct: "A",
+  seconds: 30,
 });
 const ids = (list: readonly PreparedQuiz[]): string[] => list.map((q) => q.id);
 const abc = [quiz("a"), quiz("b"), quiz("c")];

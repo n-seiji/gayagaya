@@ -38,6 +38,8 @@ export type QuizStartInput = Readonly<{
   /** A から順に 2〜4 つ。この数が出題の選択肢の数になる。 */
   choices: readonly string[];
   correct: QuizChoice;
+  /** 出題から締め切りまでの秒数 (整数、5〜60)。 */
+  seconds: number;
 }>;
 
 /** 発表者が前もって用意した問題。この Mac の中だけに置き、サーバーへは出題のたびに ID と制限時間しか送らない。 */
@@ -48,6 +50,8 @@ export type PreparedQuiz = Readonly<{
   /** A から順に 2〜4 つ。この数が出題の選択肢の数になる。 */
   choices: readonly string[];
   correct: QuizChoice;
+  /** 出題から締め切りまでの秒数 (整数、5〜60)。 */
+  seconds: number;
 }>;
 
 /** 問題を保存するときに操作窓から送る値。`id` があれば上書き、無ければ新しく足す。main が検証し直す。 */
@@ -62,8 +66,8 @@ export type QuizStartResult = Readonly<{ ok: true } | { ok: false; message: stri
  */
 export type QuizState = Readonly<
   | { kind: "idle" }
-  // `closesAt` は、この Mac の時計での締め切り (ミリ秒)。
-  | { kind: "open"; closesAt: number; answerCount: number }
+  // `closesAt` は、この Mac の時計での締め切り (ミリ秒)。`durationMs` は出題の制限時間の全体 (時間の帯の満タンの長さ)。
+  | { kind: "open"; closesAt: number; durationMs: number; answerCount: number }
   | { kind: "revealed" }
   | { kind: "ranking" }
 >;
@@ -149,6 +153,8 @@ export type GayagayaApi = Readonly<{
   saveQuiz: (input: SaveQuizInput) => Promise<QuizStartResult>;
   /** AI が作った問題の JSON を貼った文字列から、一覧の末尾に足す。1 問でも不正なら何も足さず、理由を返す。 */
   importQuizzes: (text: string) => Promise<QuizStartResult>;
+  /** 全問の秒数を同じ値にする。保存は 1 回。 */
+  setAllQuizSeconds: (seconds: number) => Promise<QuizStartResult>;
   deleteQuiz: (id: string) => Promise<void>;
   /** `toIndex` は、動かしたあとの並びでの位置。 */
   moveQuiz: (id: string, toIndex: number) => Promise<void>;

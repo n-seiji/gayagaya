@@ -19,6 +19,7 @@ const open = (
   type: "quiz-open",
   quizId: QUIZ_ID,
   remainingMs,
+  durationMs: 30_000,
   choiceCount: 4,
   answered,
 });
@@ -39,8 +40,14 @@ describe("参加者のクイズの画面の状態", () => {
       quizId: QUIZ_ID,
       choiceCount: 4,
       deadlineAt: NOW + 15_000,
+      durationMs: 30_000,
       until: NOW + 15_000 + QUIZ_RESULT_WAIT_MS,
     });
+  });
+
+  it("答え済みの状態も、出題の制限時間を持つ (再接続で残りが減っても、時間の帯の基準は変わらない)", () => {
+    const answered = run(initialQuizUi, { type: "event", event: open(5000, "C") });
+    expect(answered).toMatchObject({ kind: "answered", durationMs: 30_000 });
   });
 
   it("選ぶ状態は、出題の選択肢の数を持つ (2 択ならボタンは 2 つ)", () => {

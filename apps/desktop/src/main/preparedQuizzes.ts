@@ -1,5 +1,5 @@
 import { parseQuizImport } from "../shared/quizImport";
-import { parseQuizInput } from "../shared/quizInput";
+import { parseQuizInput, parseQuizSeconds } from "../shared/quizInput";
 import { moveQuiz, removeQuiz, upsertQuiz } from "../shared/quizList";
 import type { ControlEvent, PreparedQuiz, QuizStartResult } from "../shared/types";
 import type { QuizListStore } from "./quizListStore";
@@ -79,6 +79,17 @@ export class PreparedQuizzes {
       if (!parsed.ok) return parsed;
       const added = parsed.inputs.map((input) => ({ id: this.deps.newId(), ...input }));
       await this.commit([...this.list, ...added]);
+      return { ok: true };
+    });
+  }
+
+  /** 全問の秒数を同じ値にして、保存は 1 回で済ませる。`raw` は操作窓から来た値。 */
+  setAllSeconds(raw: unknown): Promise<QuizStartResult> {
+    return this.enqueue(async () => {
+      if (this.failure !== null) return { ok: false, message: this.failure };
+      const parsed = parseQuizSeconds(raw, this.deps.texts.quizInput);
+      if (!parsed.ok) return parsed;
+      await this.commit(this.list.map((quiz) => ({ ...quiz, seconds: parsed.seconds })));
       return { ok: true };
     });
   }

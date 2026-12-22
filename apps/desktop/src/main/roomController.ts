@@ -204,6 +204,10 @@ export class RoomController {
     return this.quizzes.importQuizzes(rawText);
   }
 
+  setAllQuizSeconds(rawSeconds: unknown): Promise<QuizStartResult> {
+    return this.quizzes.setAllSeconds(rawSeconds);
+  }
+
   deleteQuiz(id: string): Promise<void> {
     return this.quizzes.remove(id);
   }

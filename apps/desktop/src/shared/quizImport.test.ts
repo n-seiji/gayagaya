@@ -15,6 +15,7 @@ const quiz = (question: string) => ({
   choices: ["富士山", "北岳", "奥穂高岳"],
   correct: "A",
 });
+const imported = (question: string) => ({ ...quiz(question), seconds: 30 });
 const json = (...questions: readonly unknown[]) => JSON.stringify({ quizzes: questions });
 const parse = (text: string) => parseQuizImport(text, messages, inputMessages);
 
@@ -22,18 +23,23 @@ describe("parseQuizImport", () => {
   it("全部の問題が正しい場合、貼った順のまま問題の入力になる", () => {
     expect(parse(json(quiz("一問目"), quiz("二問目")))).toEqual({
       ok: true,
-      inputs: [quiz("一問目"), quiz("二問目")],
+      inputs: [imported("一問目"), imported("二問目")],
     });
+  });
+
+  it("取り込んだ問題の制限時間は 30 秒になる", () => {
+    const result = parse(json(quiz("一問目")));
+    expect(result.ok && result.inputs.map((input) => input.seconds)).toEqual([30]);
   });
 
   it("問題文の前後の空白は、既存の入力と同じく取り除かれる", () => {
     const result = parse(json(quiz("  一問目  ")));
-    expect(result).toEqual({ ok: true, inputs: [quiz("一問目")] });
+    expect(result).toEqual({ ok: true, inputs: [imported("一問目")] });
   });
 
   it("id が付いていても、取り込む値には残らない", () => {
     const result = parse(json({ ...quiz("一問目"), id: "x" }));
-    expect(result).toEqual({ ok: true, inputs: [quiz("一問目")] });
+    expect(result).toEqual({ ok: true, inputs: [imported("一問目")] });
   });
 
   it.each([
@@ -44,7 +50,7 @@ describe("parseQuizImport", () => {
       (body: string) => `\n  \`\`\`JSON\r\n${body}\r\n\`\`\`  \n`,
     ],
   ])("%sで全体が囲まれている場合、外して読む", (_name, wrap) => {
-    expect(parse(wrap(json(quiz("一問目"))))).toEqual({ ok: true, inputs: [quiz("一問目")] });
+    expect(parse(wrap(json(quiz("一問目"))))).toEqual({ ok: true, inputs: [imported("一問目")] });
   });
 
   it("コードフェンスの前に文章がある場合、JSON として読めない扱いになる", () => {

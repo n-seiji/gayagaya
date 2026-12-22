@@ -21,9 +21,23 @@ export const QUIZ_INPUT_PROBLEMS = [
   "choices-incomplete",
   "choice-too-long",
   "correct-missing",
+  "seconds-out-of-range",
 ] as const;
 export type QuizInputProblem = (typeof QUIZ_INPUT_PROBLEMS)[number];
 export type QuizInputMessages = Readonly<Record<QuizInputProblem | "invalid", string>>;
+
+/** 出題の制限時間 (秒)。サーバーが受け付ける範囲 (1〜60 秒) の中で、ホストが選べる範囲と、決めていないときの値。 */
+export const QUIZ_SECONDS_MIN = 5;
+export const QUIZ_SECONDS_MAX = 60;
+export const QUIZ_SECONDS_DEFAULT = 30;
+
+const secondsSchema = v.pipe(
+  v.number("seconds-out-of-range"),
+  v.check(
+    (value) => Number.isInteger(value) && value >= QUIZ_SECONDS_MIN && value <= QUIZ_SECONDS_MAX,
+    "seconds-out-of-range",
+  ),
+);
 
 const CONTROL_CHARS = /\p{Cc}/u;
 
@@ -46,6 +60,8 @@ export const quizFieldEntries = {
     v.maxLength(QUIZ_MAX_CHOICES, "choices-incomplete"),
   ),
   correct: v.picklist(QUIZ_CHOICES, "correct-missing"),
+  // 無いのは、制限時間を決める前に保存した問題と、まとめて取り込んだ問題。
+  seconds: v.optional(secondsSchema, QUIZ_SECONDS_DEFAULT),
 };
 
 /** 正解が、選択肢の数の範囲の文字か (2 択なら A か B)。選択肢の側が落ちているときは、この検証は動かず、そちらの理由が返る。 */
@@ -70,4 +86,15 @@ export const parseQuizInput = (
   if (result.success) return { ok: true, input: result.output };
   const problem = QUIZ_INPUT_PROBLEMS.find((code) => code === result.issues[0]?.message);
   return { ok: false, message: messages[problem ?? "invalid"] };
+};
+
+/** まとめて変える秒数を検証する。範囲は問題 1 つの秒数と同じ。 */
+export const parseQuizSeconds = (
+  raw: unknown,
+  messages: QuizInputMessages,
+): Readonly<{ ok: true; seconds: number } | { ok: false; message: string }> => {
+  const result = v.safeParse(secondsSchema, raw);
+  return result.success
+    ? { ok: true, seconds: result.output }
+    : { ok: false, message: messages["seconds-out-of-range"] };
 };

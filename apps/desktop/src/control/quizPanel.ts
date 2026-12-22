@@ -1,14 +1,18 @@
 import {
   QUIZ_CHOICES,
   QUIZ_CHOICE_MAX_CHARS,
-  QUIZ_DURATION_MS,
   QUIZ_MAX_CHOICES,
   QUIZ_MIN_CHOICES,
   QUIZ_QUESTION_MAX_CHARS,
   quizChoicesFor,
 } from "@gayagaya/shared";
 import { removeChoice } from "./choiceEdit";
-import { parseQuizInput } from "../shared/quizInput";
+import {
+  QUIZ_SECONDS_DEFAULT,
+  QUIZ_SECONDS_MAX,
+  QUIZ_SECONDS_MIN,
+  parseQuizInput,
+} from "../shared/quizInput";
 import { quizPrompt } from "../shared/quizPrompt";
 import { dropIndex, trackOpenId, turnEndKind, turnQuiz } from "../shared/quizList";
 import type {
@@ -34,6 +38,7 @@ const COUNTDOWN_TICK_MS = 250;
 export type QuizApi = Readonly<{
   save: (input: SaveQuizInput) => Promise<QuizStartResult>;
   importQuizzes: (text: string) => Promise<QuizStartResult>;
+  setAllSeconds: (seconds: number) => Promise<QuizStartResult>;
   remove: (id: string) => Promise<void>;
   move: (id: string, toIndex: number) => Promise<void>;
   start: (id: string) => Promise<QuizStartResult>;
@@ -63,6 +68,17 @@ const textInput = (placeholder: string, maxChars: number, label: string): HTMLIn
   input.type = "text";
   input.placeholder = placeholder;
   input.maxLength = maxChars;
+  input.setAttribute("aria-label", label);
+  return input;
+};
+
+const secondsInput = (label: string): HTMLInputElement => {
+  const input = el("input", "quiz-seconds-input");
+  input.type = "number";
+  input.min = String(QUIZ_SECONDS_MIN);
+  input.max = String(QUIZ_SECONDS_MAX);
+  input.step = "1";
+  input.value = String(QUIZ_SECONDS_DEFAULT);
   input.setAttribute("aria-label", label);
   return input;
 };
@@ -156,6 +172,9 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     });
     setChoiceCount(next.choices.length);
   }
+  const secondsField = secondsInput(t.secondsField);
+  const secondsRow = el("label", "quiz-seconds");
+  secondsRow.append(el("span", undefined, t.secondsField), secondsField);
   const editorError = el("p", "quiz-error");
   const save = button(
     t.save,
@@ -165,6 +184,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
           question: question.value,
           choices: choiceRows.slice(0, choiceCount).map(({ input }) => input.value),
           correct: choiceRows.find(({ radio }) => radio.checked)?.radio.value,
+          seconds: secondsField.valueAsNumber,
         },
         t.quizInput,
       );
@@ -203,7 +223,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   const editor = el("div", "quiz-editor");
   editor.setAttribute("role", "group");
   editor.setAttribute("aria-label", t.editQuestion);
-  editor.append(question, choices, addChoice, editorError, editorActions);
+  editor.append(question, choices, addChoice, secondsRow, editorError, editorActions);
 
   const openEditor = (id: string | null): void => {
     const quiz = id === null ? undefined : current.quizzes.find((item) => item.id === id);
@@ -214,6 +234,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
       input.value = quiz?.choices[index] ?? "";
       radio.checked = quiz?.correct === radio.value;
     });
+    secondsField.value = String(quiz?.seconds ?? QUIZ_SECONDS_DEFAULT);
     editorError.textContent = "";
     remove.hidden = quiz === undefined;
     renderBody();
@@ -259,7 +280,6 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   timeBar.setAttribute("role", "progressbar");
   timeBar.setAttribute("aria-label", t.timeLeftLabel);
   timeBar.setAttribute("aria-valuemin", "0");
-  timeBar.setAttribute("aria-valuemax", String(QUIZ_DURATION_MS / 1000));
   timeBar.append(timeFill);
   const timeLeft = el("span", "quiz-time-left");
   const answered = el("span", "quiz-answered-count");
@@ -425,6 +445,24 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   const addRow = el("div", "quiz-add-row");
   addRow.append(add, addInBulk);
 
+  const allSeconds = secondsInput(t.secondsForAll);
+  const applySeconds = button(t.applySeconds, () => {
+    allSecondsError.textContent = "";
+    applySeconds.disabled = true;
+    void api
+      .setAllSeconds(allSeconds.valueAsNumber)
+      .then((result) => {
+        if (!result.ok) allSecondsError.textContent = result.message;
+      })
+      .catch(onFailure)
+      .finally(() => {
+        applySeconds.disabled = current.quizzes.length === 0 || editing !== null || bulkOpen;
+      });
+  });
+  const allSecondsError = el("p", "quiz-error");
+  const allSecondsRow = el("div", "quiz-seconds");
+  allSecondsRow.append(el("span", undefined, t.secondsForAll), allSeconds, applySeconds);
+
   // まとめて追加の欄。編集欄と同じく 1 つの要素を使い回し、一覧が作り直されても貼った文字が消えないようにする。
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const copyPrompt = button(
@@ -512,6 +550,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     summary,
     bulkEditor,
     addRow,
+    allSecondsRow,
+    allSecondsError,
     reorderHint,
     notice,
     hint,
@@ -569,6 +609,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
           : "";
     add.disabled = editing !== null || bulkOpen;
     addInBulk.disabled = editing !== null || bulkOpen;
+    applySeconds.disabled = quizzes.length === 0 || editing !== null || bulkOpen;
     reorderHint.hidden = quizzes.length < 2;
 
     if (keep) {
@@ -586,7 +627,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     if (quiz.kind !== "open") return;
     const remaining = Math.max(0, quiz.closesAt - Date.now());
     const seconds = countdownSeconds(quiz.closesAt, Date.now());
-    timeFill.style.width = `${Math.min(1, remaining / QUIZ_DURATION_MS) * 100}%`;
+    timeFill.style.width = `${Math.min(1, remaining / quiz.durationMs) * 100}%`;
+    timeBar.setAttribute("aria-valuemax", String(quiz.durationMs / 1000));
     timeBar.setAttribute("aria-valuenow", String(seconds));
     timeLeft.textContent = t.timeLeft(seconds);
     answered.textContent = String(quiz.answerCount);

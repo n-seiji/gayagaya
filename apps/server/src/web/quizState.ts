@@ -16,12 +16,20 @@ type Result = Extract<ParticipantEvent, { type: "quiz-result" }>;
  */
 export type QuizUi = Readonly<
   | { kind: "none" }
-  | { kind: "choosing"; quizId: string; choiceCount: number; deadlineAt: number; until: number }
+  | {
+      kind: "choosing";
+      quizId: string;
+      choiceCount: number;
+      deadlineAt: number;
+      durationMs: number;
+      until: number;
+    }
   | {
       kind: "answered";
       quizId: string;
       choiceCount: number;
       deadlineAt: number;
+      durationMs: number;
       until: number;
       choice: QuizChoice;
     }
@@ -37,9 +45,10 @@ export type QuizUiAction = Readonly<
 
 export const initialQuizUi: QuizUi = { kind: "none" };
 
-const waiting = (quizId: string, deadlineAt: number) => ({
+const waiting = (quizId: string, deadlineAt: number, durationMs: number) => ({
   quizId,
   deadlineAt,
+  durationMs,
   until: deadlineAt + QUIZ_RESULT_WAIT_MS,
 });
 
@@ -57,7 +66,7 @@ export const reduceQuizUi = (state: QuizUi, action: QuizUiAction, now: number): 
           until: now + QUIZ_RESULT_DISPLAY_MS,
         };
       }
-      const base = waiting(event.quizId, now + event.remainingMs);
+      const base = waiting(event.quizId, now + event.remainingMs, event.durationMs);
       // 同じ出題の open が重ねて届いても (再接続)、答え済みなら選び直しに戻さず、締め切りだけ合わせ直す。サーバーが最新の選択肢を持っていれば、そちらを優先する。
       const known =
         state.kind === "answered" && state.quizId === event.quizId ? state.choice : null;
