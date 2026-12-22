@@ -38,7 +38,7 @@ import { randomBase64Url, sha256Hex } from "./tokens";
 const ROOM_ID_BYTES = 16;
 const HOST_KEY_BYTES = 32;
 
-const USER_RATE_LIMITED_MESSAGE = "Too fast. Wait a second.";
+const USER_RATE_LIMITED_MESSAGE = "You can post once every 3 seconds. Wait a moment.";
 const IP_POST_LIMITED_MESSAGE = "Too many posts from this network. Wait a few seconds.";
 const IP_JOIN_LIMITED_MESSAGE = "Too many people joined from this network. Wait a minute.";
 

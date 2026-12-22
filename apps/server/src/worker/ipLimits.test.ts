@@ -23,7 +23,7 @@ import {
 
 const IP_LIMITED_MESSAGE = "Too many posts from this network. Wait a few seconds.";
 const JOIN_LIMITED_MESSAGE = "Too many people joined from this network. Wait a minute.";
-const USER_LIMITED_MESSAGE = "Too fast. Wait a second.";
+const USER_LIMITED_MESSAGE = "You can post once every 3 seconds. Wait a moment.";
 
 /** Worker が渡す鍵。上限ぶん (数百〜千件) を HTTP で送ると遅いので、鍵で Room を直接呼んで使い切る。 */
 const keyFor = async (ip: string): Promise<string> => {
@@ -89,7 +89,7 @@ describe("コメントの IP ごとの上限", () => {
     expect((await postComment(rejoined)).status).toBe(429);
   });
 
-  it("1 人の 1 秒の上限は、IP の予算に余裕があっても効く", async () => {
+  it("1 人の 3 秒の上限は、IP の予算に余裕があっても効く", async () => {
     const guest = await joinRoom((await createRoom()).roomId);
     expect((await postComment(guest)).status).toBe(201);
     const second = await postComment(guest);

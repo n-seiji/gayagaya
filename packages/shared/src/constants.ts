@@ -5,7 +5,7 @@ export const MAX_COMMENT_BODY_CHARS = 140;
 /** リクエスト本文の最大バイト数。 */
 export const MAX_REQUEST_BODY_BYTES = 4096;
 /** 同じユーザーが投稿できる間隔 (ミリ秒)。 */
-export const COMMENT_POST_INTERVAL_MS = 1000;
+export const COMMENT_POST_INTERVAL_MS = 3000;
 /** 投稿ページが、押されたリアクションをまとめて送る間隔 (ミリ秒)。 */
 export const REACTION_SEND_INTERVAL_MS = 1000;
 /**

@@ -3,7 +3,7 @@ const PRUNE_THRESHOLD = 500;
 
 /**
  * キーごとに「前回から一定時間あける」制限。メモリだけで持ち、ストレージには書かない
- * (Durable Object が休止して忘れても、1 秒ぶんの制限が緩むだけで困らない)。
+ * (Durable Object が休止して忘れても、数秒ぶんの制限が緩むだけで困らない)。
  */
 export class IntervalLimiter {
   private readonly lastAt = new Map<string, number>();
