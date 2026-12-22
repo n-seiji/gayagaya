@@ -10,7 +10,7 @@ const room: RoomSession = {
 };
 const connected: RoomState = { kind: "connected", room };
 const idle: QuizState = { kind: "idle" };
-const open: QuizState = { kind: "open", closesAt: 20_000, answerCount: 3 };
+const open: QuizState = { kind: "open", closesAt: 20_000, durationMs: 30_000, answerCount: 3 };
 
 describe("クイズの操作の出し分け", () => {
   it("ルームがつながっていて、出題中でなければ、出題と最終結果を使える。消すものは無い", () => {

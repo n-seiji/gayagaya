@@ -12,6 +12,7 @@ export const quizInputMessages: Readonly<Record<Locale, QuizInputMessages>> = {
     "choices-incomplete": "Enter 2 to 4 choices, with none left blank.",
     "choice-too-long": `Keep each choice to ${QUIZ_CHOICE_MAX_CHARS} characters or fewer.`,
     "correct-missing": "Pick the correct choice.",
+    "seconds-out-of-range": "Enter a whole number of 5 to 60 seconds.",
   },
   ja: {
     invalid: "クイズが正しくありません。",
@@ -21,6 +22,7 @@ export const quizInputMessages: Readonly<Record<Locale, QuizInputMessages>> = {
     "choices-incomplete": "選択肢は 2〜4 個にして、空の欄を残さないでください。",
     "choice-too-long": `選択肢は 1 つあたり ${QUIZ_CHOICE_MAX_CHARS} 文字以内にしてください。`,
     "correct-missing": "正解の選択肢を選んでください。",
+    "seconds-out-of-range": "秒数は 5〜60 の整数にしてください。",
   },
 };
 

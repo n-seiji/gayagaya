@@ -10,14 +10,12 @@ export const QUIZ_MAX_CHOICES = QUIZ_CHOICES.length;
 export const quizChoicesFor = (count: number): readonly QuizChoice[] =>
   QUIZ_CHOICES.slice(0, count);
 
-/** 出題から締め切りまでの時間 (ミリ秒)。固定で、ホストは選べない。 */
-export const QUIZ_DURATION_MS = 10_000;
-/** サーバーが open で受け付ける制限時間の範囲。固定の 10 秒を決める所ではなく、極端な値 (0 や数日) を弾くためだけにある。 */
+/** サーバーが open で受け付ける制限時間の範囲。ホストアプリが問題ごとに決める秒数 (5〜60 秒) を決める所ではなく、極端な値 (0 や数日) を弾くためだけにある。 */
 export const MIN_QUIZ_DURATION_MS = 1_000;
 export const MAX_QUIZ_DURATION_MS = 60_000;
 /**
  * サーバーが、前に受け付けた open から次の open を受け付けるまでの最小の間隔 (ミリ秒)。これより早い open は黙って無視する。
- * アプリ自身は、1 秒以内に 2 つの出題を開かない (出題中は次を始められず、10 秒の制限時間がある)。
+ * アプリ自身は、1 秒以内に 2 つの出題を開かない (出題中は次を始められず、制限時間は最短でも 5 秒ある)。
  * 上限が止めるのは、ホストの鍵を持つスクリプトが open を連打して、1 回ごとの書き込み (1 日 10 万行の無料枠) と
  * 全参加者への配信を使い切ること。接続を閉じないのは、閉じると配布済みのアプリが再接続を繰り返すため。
  */
@@ -30,7 +28,7 @@ export const MAX_QUIZ_RESULTS = 1000;
 /**
  * 1 人が 1 つの出題で送れる答えの数 (最初の答えと選び直しの合計)。超えた分は捨てて、連投と同じに数える。
  * 選び直しは 1 回ごとにホストへ流れるので、スクリプトが A と B を交互に送り続けて、ホストの画面と回線を埋めるのを止める。
- * 10 秒で人が選び直せる回数よりずっと大きく、正しいページは困らない。
+ * 制限時間の中で人が選び直せる回数よりずっと大きく、正しいページは困らない。
  */
 export const QUIZ_MAX_ANSWERS_PER_QUIZ = 30;
 /** 出題の問題文と選択肢の最大文字数 (コードポイント単位)。投影して読める長さに収めるための上限。 */
@@ -102,6 +100,8 @@ export const participantEventSchema = v.variant("type", [
     quizId: quizIdSchema,
     // 締め切りまでの残り。サーバーの時計で測った値で、受け取った端末の時計に足して使う (端末の時計のずれの影響を受けない)。
     remainingMs: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    // 出題の制限時間の全体。途中から入った人の残り時間の帯が、満タンの長さを知るための値。
+    durationMs: v.pipe(v.number(), v.integer(), v.minValue(1)),
     // 選択肢の数。この数だけボタンを出す。count を知らない古いサーバーのイベントは 4 択として読む。
     choiceCount: v.optional(quizChoiceCountSchema, QUIZ_MAX_CHOICES),
     // 途中から (再読み込みや再接続で) 入った人が、すでに答えていれば、その選択肢。

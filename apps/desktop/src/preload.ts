@@ -20,6 +20,7 @@ const api: GayagayaApi = {
   exportComments: () => ipcRenderer.invoke("gayagaya:exportComments"),
   saveQuiz: (input) => ipcRenderer.invoke("gayagaya:saveQuiz", input),
   importQuizzes: (text) => ipcRenderer.invoke("gayagaya:importQuizzes", text),
+  setAllQuizSeconds: (seconds) => ipcRenderer.invoke("gayagaya:setAllQuizSeconds", seconds),
   deleteQuiz: (id) => ipcRenderer.invoke("gayagaya:deleteQuiz", id),
   moveQuiz: (id, toIndex) => ipcRenderer.invoke("gayagaya:moveQuiz", id, toIndex),
   startPreparedQuiz: (id) => ipcRenderer.invoke("gayagaya:startPreparedQuiz", id),
