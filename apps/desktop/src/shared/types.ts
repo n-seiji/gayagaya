@@ -116,6 +116,8 @@ export type ControlEvent = Readonly<
   | { type: "quiz-notice"; message: string | null }
   // 用意した問題の一覧 (並び順どおり)。`askedIds` は出した順で、ルームを離れるまで覚えている。
   | { type: "quiz-list"; quizzes: readonly PreparedQuiz[]; askedIds: readonly string[] }
+  // クイズを進める全体のショートカットを登録できたか。他のアプリが使っているキーだと登録できない。
+  | { type: "quiz-shortcut"; registered: boolean }
 >;
 
 /** main からオーバーレイ窓へ送るイベント。`comment` は今届いた新しいものだけ。 */

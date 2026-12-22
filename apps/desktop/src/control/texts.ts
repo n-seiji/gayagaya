@@ -83,6 +83,10 @@ const en = {
   answeredAround: ["", " answered"] as readonly [string, string],
   asked: "asked",
   disconnectedHint: "Quizzes can start once the room is connected.",
+  shortcutHint: (keys: string): string =>
+    `${keys} advances the quiz (ask the next question, or show the answer) from any app.`,
+  shortcutFailed: (keys: string): string =>
+    `Couldn't register ${keys}: another app is using it. Use the menu bar icon instead.`,
   quizInput: quizInputMessages.en,
 };
 
@@ -166,6 +170,10 @@ const ja: ControlTexts = {
   answeredAround: ["", " 人が回答"],
   asked: "出題済み",
   disconnectedHint: "ルームにつながると、クイズを始められます。",
+  shortcutHint: (keys) =>
+    `${keys} でクイズを進められます (次の問題を出す・正解を出す)。どのアプリの上でも使えます。`,
+  shortcutFailed: (keys) =>
+    `${keys} を登録できませんでした。ほかのアプリが使っています。メニューバーのアイコンから進められます。`,
   quizInput: quizInputMessages.ja,
 };
 

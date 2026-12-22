@@ -47,6 +47,16 @@ describe("applyControlEvent", () => {
     expect(next.comments).toHaveLength(1);
   });
 
+  it("quiz-shortcut は、登録できたかだけを置き換える", () => {
+    expect(initialControlState.shortcutRegistered).toBeNull();
+    const next = applyControlEvent(
+      { ...initialControlState, comments: [comment(1)] },
+      { type: "quiz-shortcut", registered: false },
+    );
+    expect(next.shortcutRegistered).toBe(false);
+    expect(next.comments).toHaveLength(1);
+  });
+
   it("quiz はクイズの状態だけを置き換える", () => {
     const next = applyControlEvent(
       { ...initialControlState, comments: [comment(1)] },

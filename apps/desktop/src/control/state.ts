@@ -15,6 +15,8 @@ export type ControlState = Readonly<{
   /** 用意した問題 (並び順どおり) と、そのうち出した問題の ID (出した順)。 */
   quizzes: readonly PreparedQuiz[];
   askedIds: readonly string[];
+  /** クイズを進める全体のショートカットを登録できたか。main から届くまでは null。 */
+  shortcutRegistered: boolean | null;
 }>;
 
 export const initialControlState: ControlState = {
@@ -24,6 +26,7 @@ export const initialControlState: ControlState = {
   quizNotice: null,
   quizzes: [],
   askedIds: [],
+  shortcutRegistered: null,
 };
 
 const byNewest = (a: Comment, b: Comment): number => b.seq - a.seq;
@@ -41,6 +44,8 @@ export const applyControlEvent = (state: ControlState, event: ControlEvent): Con
       return { ...state, quizNotice: event.message };
     case "quiz-list":
       return { ...state, quizzes: event.quizzes, askedIds: event.askedIds };
+    case "quiz-shortcut":
+      return { ...state, shortcutRegistered: event.registered };
     case "comment": {
       const rest = state.comments.filter((c) => c.id !== event.comment.id);
       return { ...state, comments: [...rest, event.comment].sort(byNewest) };

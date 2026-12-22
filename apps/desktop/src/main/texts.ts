@@ -15,6 +15,23 @@ import { quizImportMessages, quizInputMessages } from "../shared/quizInputTexts"
 const en = {
   checkForUpdates: "Check for Updates…",
 
+  trayTooltip: "Quiz controls",
+  trayDisconnected: "Not connected to a room",
+  trayNoQuestions: "No questions",
+  trayAllAsked: "All questions asked",
+  trayEndOfList: "End of the list",
+  trayQuestion: (number: number, total: number): string => `Question ${number}/${total}`,
+  trayNext: (question: string): string => `Next up: ${question}`,
+  trayOpen: "accepting answers",
+  trayRevealed: "showing the answer",
+  trayRanking: "Showing a ranking",
+  trayStart: (excerpt: string): string => `Ask next question: ${excerpt}`,
+  trayClose: "Show the answer",
+  trayAdvanceIdle: "Advance the quiz",
+  trayShowFinal: "Show final results",
+  trayShowTippers: "Show top tippers",
+  trayOpenControl: "Open Control Window",
+
   createFailed: "Couldn't create the room. Check that the server is reachable, then try again.",
   loadFailed: "Couldn't load the saved room. Create a new one.",
   writeFailed: "Couldn't save comments on this Mac. Check your free disk space and reopen the app.",
@@ -51,6 +68,23 @@ export type MainTexts = typeof en;
 
 const ja: MainTexts = {
   checkForUpdates: "アップデートを確認…",
+
+  trayTooltip: "クイズの操作",
+  trayDisconnected: "ルームにつながっていません",
+  trayNoQuestions: "問題がありません",
+  trayAllAsked: "全問を出しました",
+  trayEndOfList: "リストの最後です",
+  trayQuestion: (number, total) => `問題 ${number}/${total}`,
+  trayNext: (question) => `次は ${question}`,
+  trayOpen: "回答受付中",
+  trayRevealed: "正解発表中",
+  trayRanking: "ランキング表示中",
+  trayStart: (excerpt) => `次の問題を出す: ${excerpt}`,
+  trayClose: "正解を出す",
+  trayAdvanceIdle: "クイズを進める",
+  trayShowFinal: "最終結果を出す",
+  trayShowTippers: "金額ランキングを出す",
+  trayOpenControl: "操作窓を開く",
 
   createFailed:
     "ルームを作れませんでした。サーバーに接続できるか確かめて、もう一度お試しください。",
