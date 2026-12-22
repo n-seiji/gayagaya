@@ -21,7 +21,7 @@ const en = {
   /** サーバーが返す `code` ごとの文。サーバーは閲覧者の言語を知らないので、文はここで選ぶ。 */
   apiErrors: {
     "room-not-found": `This room doesn't exist. Rooms disappear ${ROOM_CREATION_WINDOW_HOURS} hours after they're created.`,
-    "user-rate-limited": "Too fast. Wait a second.",
+    "user-rate-limited": "You can post once every 3 seconds. Wait a moment.",
     "post-ip-limited": "Too many posts from this network. Wait a few seconds.",
     "join-ip-limited": "Too many people joined from this network. Wait a minute.",
     "sign-in-required":
@@ -135,7 +135,7 @@ const ja: Texts = {
     "コメントは送る前に端末の中で暗号化しますが、このページでは暗号化できません。安全な (HTTPS の) 接続で開き直してください。",
   apiErrors: {
     "room-not-found": `このルームはありません。ルームは作成から ${ROOM_CREATION_WINDOW_HOURS} 時間で消えます。`,
-    "user-rate-limited": "速すぎます。1 秒待ってください。",
+    "user-rate-limited": "投稿は 3 秒に 1 回までです。少し待ってください。",
     "post-ip-limited": "このネットワークからの投稿が多すぎます。数秒待ってください。",
     "join-ip-limited": "このネットワークから参加した人が多すぎます。1 分ほど待ってください。",
     "sign-in-required":

@@ -29,7 +29,7 @@ The server only relays messages. Comments are kept on the host's Mac, and the se
   It keeps comments secret but doesn't prove who wrote them: anyone who has the public key, the server included, can make a sealed comment.
   For the same reason the public key is held by the server and isn't put in the link or QR code.
   The page needs HTTPS (or `localhost`) because browsers only offer encryption there.
-- **Limits.** One comment per second per person. Per network (IP address): up to 3 rooms per 24 hours,
+- **Limits.** One comment every 3 seconds per person. Per network (IP address): up to 3 rooms per 24 hours,
   and caps on comments, reactions and joins per room, sized for a venue of 100 to 200 people behind one Wi-Fi.
   Local development on `localhost` is not limited by network.
 - **Tip amounts.** A comment can carry an amount (100 to 10,000) shown in color. Amounts are shown with 💰 and are not money; nothing is charged.
