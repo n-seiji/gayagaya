@@ -460,6 +460,9 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
       });
   });
   const allSecondsError = el("p", "quiz-error");
+  allSeconds.addEventListener("input", () => {
+    allSecondsError.textContent = "";
+  });
   const allSecondsRow = el("div", "quiz-seconds");
   allSecondsRow.append(el("span", undefined, t.secondsForAll), allSeconds, applySeconds);
 
