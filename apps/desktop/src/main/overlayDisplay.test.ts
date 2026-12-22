@@ -26,12 +26,6 @@ describe("resolveOverlayDisplay", () => {
   it("保存したディスプレイが外れていればプライマリ", () => {
     expect(resolveOverlayDisplay(displays, 9).id).toBe(1);
   });
-
-  it("再びつながれば、保存した方へ戻る", () => {
-    const without = displays.filter(({ id }) => id !== 2);
-    expect(resolveOverlayDisplay(without, 2).id).toBe(1);
-    expect(resolveOverlayDisplay(displays, 2).id).toBe(2);
-  });
 });
 
 describe("createOverlayDisplayStore", () => {

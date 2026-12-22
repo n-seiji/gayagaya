@@ -82,20 +82,28 @@ const connectedDisplays = (): readonly DisplayInfo[] => {
   }));
 };
 
+const displayEvent = (display: DisplayInfo): OverlayEvent => ({
+  type: "display",
+  top: display.bounds.y,
+});
+
 /** オーバーレイ窓を、選んだ (外れていればプライマリの) ディスプレイに合わせ、操作窓へ一覧を送る。 */
 const syncDisplays = (): DisplayList => {
   const displays = connectedDisplays();
   const target = resolveOverlayDisplay(displays, chosenDisplayId);
-  if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.setBounds(target.bounds);
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.setBounds(target.bounds);
+    sendTo(overlayWindow, "gayagaya:overlay", displayEvent(target));
+  }
   const list = { displays, selectedId: target.id };
   sendTo(controlWindow, "gayagaya:displays", list);
   return list;
 };
 
 const chooseOverlayDisplay = async (id: unknown): Promise<DisplayList> => {
-  if (typeof id !== "number") throw new Error("A display must be chosen by its id.");
-  chosenDisplayId = id;
-  await overlayDisplayStore.save(id);
+  if (!Number.isInteger(id)) throw new Error("A display must be chosen by its id.");
+  await overlayDisplayStore.save(id as number);
+  chosenDisplayId = id as number;
   return syncDisplays();
 };
 
@@ -150,6 +158,11 @@ ipcMain.handle("gayagaya:ready", (event) => {
   } else if (win === overlayWindow) {
     // 音の状態を先に送る。あとに続く出題中の画面などで、状態が届く前に鳴らさないため。
     sendTo(win, "gayagaya:overlay", overlaySoundEvent());
+    sendTo(
+      win,
+      "gayagaya:overlay",
+      displayEvent(resolveOverlayDisplay(connectedDisplays(), chosenDisplayId)),
+    );
     for (const initial of controller.initialOverlayEvents())
       sendTo(win, "gayagaya:overlay", initial);
   }

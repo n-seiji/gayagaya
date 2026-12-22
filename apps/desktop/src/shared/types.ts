@@ -127,6 +127,8 @@ export type OverlayEvent = Readonly<
   | { type: "quiz"; view: QuizView | null }
   // 効果音を鳴らしてよいか。「Sound」の設定と、窓が見えているかを main が合わせて送る。
   | { type: "sound"; enabled: boolean }
+  // 窓が載るディスプレイの上端 (全画面を通した y)。見える高さを、窓の `screenY` との差で測るのに使う。
+  | { type: "display"; top: number }
 >;
 
 /** 書き出しの結果。保存先を選ばなかったときは `cancelled`。 */
@@ -134,7 +136,6 @@ export type ExportResult = Readonly<{ status: "saved"; path: string } | { status
 
 export type Unsubscribe = () => void;
 
-/** preload が renderer に公開する API (状態と通信は main が持つ)。 */
 /** つながっているディスプレイ。`name` は OS が付けた名前で、無ければ空。 */
 export type DisplayInfo = Readonly<{
   id: number;
@@ -146,6 +147,7 @@ export type DisplayInfo = Readonly<{
 /** `selectedId` は、いまオーバーレイが覆っているディスプレイ (保存した方が外れていればプライマリ)。 */
 export type DisplayList = Readonly<{ displays: readonly DisplayInfo[]; selectedId: number }>;
 
+/** preload が renderer に公開する API (状態と通信は main が持つ)。 */
 export type GayagayaApi = Readonly<{
   /** 購読を始めたあとに呼ぶ。main が今の状態を、購読したイベントとして送り返す。 */
   ready: () => Promise<void>;

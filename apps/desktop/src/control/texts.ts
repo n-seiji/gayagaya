@@ -22,7 +22,7 @@ const en = {
   sound: "Sound",
   overlayDisplay: "Overlay display",
   displaySwitchFailed: "Couldn't switch the display",
-  displayFallback: (number: number, size: string): string => `Display ${number} (${size})`,
+  displayNumber: (number: number): string => `Display ${number}`,
   primaryDisplayMark: "(primary)",
 
   qrLabel: "QR code for the join link",
@@ -110,7 +110,7 @@ const ja: ControlTexts = {
   sound: "効果音",
   overlayDisplay: "オーバーレイを出すディスプレイ",
   displaySwitchFailed: "ディスプレイを切り替えられませんでした",
-  displayFallback: (number: number, size: string): string => `ディスプレイ ${number} (${size})`,
+  displayNumber: (number: number): string => `ディスプレイ ${number}`,
   primaryDisplayMark: "(メイン)",
 
   qrLabel: "参加用リンクの QR コード",
