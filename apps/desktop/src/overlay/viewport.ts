@@ -1,4 +1,6 @@
 export type ViewportInput = Readonly<{
+  /** 窓が載るディスプレイの上端。`screenY` と同じ、全画面を通した座標。 */
+  displayTop: number;
   screenY: number;
   innerHeight: number;
   screenHeight: number;
@@ -14,7 +16,7 @@ const MIN_VISIBLE_HEIGHT_PX = 200;
  * macOS に画面の外へ追い出され、全画面の上に流せなくなる。
  */
 export const visibleHeightPx = (input: ViewportInput): number => {
-  const visible = input.screenHeight - input.screenY;
+  const visible = input.screenHeight - (input.screenY - input.displayTop);
   if (!Number.isFinite(visible) || visible < MIN_VISIBLE_HEIGHT_PX) return input.innerHeight;
   return Math.min(input.innerHeight, visible);
 };

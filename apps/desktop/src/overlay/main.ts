@@ -29,8 +29,10 @@ document.documentElement.lang = locale;
 const stage = document.getElementById("stage") as HTMLDivElement;
 
 // 描画の領域を、窓のうち画面に見えている高さに合わせる (下端の見切れを防ぐ)。
+let displayTop = 0;
 const fitStageToScreen = (): void => {
   const height = visibleHeightPx({
+    displayTop,
     screenY: window.screenY,
     innerHeight: window.innerHeight,
     screenHeight: window.screen.height,
@@ -106,6 +108,9 @@ window.gayagaya.onOverlayEvent((event) => {
     if (result.milestone !== null) celebrateMilestone(result.milestone);
   } else if (event.type === "sound") {
     sound.setEnabled(event.enabled);
+  } else if (event.type === "display") {
+    displayTop = event.top;
+    fitStageToScreen();
   } else if (event.type === "quiz") {
     quiz.show(event.view);
   } else {

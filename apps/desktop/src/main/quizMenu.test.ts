@@ -16,6 +16,7 @@ const quizzes: readonly PreparedQuiz[] = ["q1", "q2", "q3"].map((id, index) => (
   question: `${index + 1} 番目の問題の文は、メニューに収まるように途中で切られる長さがある`,
   choices: ["a", "b"],
   correct: "A",
+  seconds: 30,
 }));
 
 const handlers = {
@@ -66,7 +67,7 @@ describe("buildQuizMenuTemplate", () => {
 
   it("出題中は、答えの受付中と出し、進める項目は正解を出す", () => {
     const template = items({
-      quiz: { kind: "open", closesAt: 1, answerCount: 0 },
+      quiz: { kind: "open", closesAt: 1, durationMs: 30_000, answerCount: 0 },
       askedIds: ["q2"],
     });
     expect(template[status]?.label).toBe("問題 2/3 回答受付中");

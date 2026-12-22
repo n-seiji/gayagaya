@@ -38,6 +38,8 @@ export type QuizStartInput = Readonly<{
   /** A から順に 2〜4 つ。この数が出題の選択肢の数になる。 */
   choices: readonly string[];
   correct: QuizChoice;
+  /** 出題から締め切りまでの秒数 (整数、5〜60)。 */
+  seconds: number;
 }>;
 
 /** 発表者が前もって用意した問題。この Mac の中だけに置き、サーバーへは出題のたびに ID と制限時間しか送らない。 */
@@ -48,6 +50,8 @@ export type PreparedQuiz = Readonly<{
   /** A から順に 2〜4 つ。この数が出題の選択肢の数になる。 */
   choices: readonly string[];
   correct: QuizChoice;
+  /** 出題から締め切りまでの秒数 (整数、5〜60)。 */
+  seconds: number;
 }>;
 
 /** 問題を保存するときに操作窓から送る値。`id` があれば上書き、無ければ新しく足す。main が検証し直す。 */
@@ -62,8 +66,8 @@ export type QuizStartResult = Readonly<{ ok: true } | { ok: false; message: stri
  */
 export type QuizState = Readonly<
   | { kind: "idle" }
-  // `closesAt` は、この Mac の時計での締め切り (ミリ秒)。
-  | { kind: "open"; closesAt: number; answerCount: number }
+  // `closesAt` は、この Mac の時計での締め切り (ミリ秒)。`durationMs` は出題の制限時間の全体 (時間の帯の満タンの長さ)。
+  | { kind: "open"; closesAt: number; durationMs: number; answerCount: number }
   | { kind: "revealed" }
   | { kind: "ranking" }
 >;
@@ -129,12 +133,25 @@ export type OverlayEvent = Readonly<
   | { type: "quiz"; view: QuizView | null }
   // 効果音を鳴らしてよいか。「Sound」の設定と、窓が見えているかを main が合わせて送る。
   | { type: "sound"; enabled: boolean }
+  // 窓が載るディスプレイの上端 (全画面を通した y)。見える高さを、窓の `screenY` との差で測るのに使う。
+  | { type: "display"; top: number }
 >;
 
 /** 書き出しの結果。保存先を選ばなかったときは `cancelled`。 */
 export type ExportResult = Readonly<{ status: "saved"; path: string } | { status: "cancelled" }>;
 
 export type Unsubscribe = () => void;
+
+/** つながっているディスプレイ。`name` は OS が付けた名前で、無ければ空。 */
+export type DisplayInfo = Readonly<{
+  id: number;
+  name: string;
+  bounds: Readonly<{ x: number; y: number; width: number; height: number }>;
+  primary: boolean;
+}>;
+
+/** `selectedId` は、いまオーバーレイが覆っているディスプレイ (保存した方が外れていればプライマリ)。 */
+export type DisplayList = Readonly<{ displays: readonly DisplayInfo[]; selectedId: number }>;
 
 /** preload が renderer に公開する API (状態と通信は main が持つ)。 */
 export type GayagayaApi = Readonly<{
@@ -151,6 +168,8 @@ export type GayagayaApi = Readonly<{
   saveQuiz: (input: SaveQuizInput) => Promise<QuizStartResult>;
   /** AI が作った問題の JSON を貼った文字列から、一覧の末尾に足す。1 問でも不正なら何も足さず、理由を返す。 */
   importQuizzes: (text: string) => Promise<QuizStartResult>;
+  /** 全問の秒数を同じ値にする。保存は 1 回。 */
+  setAllQuizSeconds: (seconds: number) => Promise<QuizStartResult>;
   deleteQuiz: (id: string) => Promise<void>;
   /** `toIndex` は、動かしたあとの並びでの位置。 */
   moveQuiz: (id: string, toIndex: number) => Promise<void>;
@@ -166,6 +185,11 @@ export type GayagayaApi = Readonly<{
   /** 効果音を鳴らす設定。鳴らすのはこの Mac のオーバーレイ窓だけ。 */
   getSoundEnabled: () => Promise<boolean>;
   setSoundEnabled: (enabled: boolean) => Promise<boolean>;
+  getDisplays: () => Promise<DisplayList>;
+  /** オーバーレイが覆うディスプレイを選び、保存する。 */
+  setOverlayDisplay: (id: number) => Promise<DisplayList>;
+  /** ディスプレイの抜き差しや解像度の変更で一覧が変わったとき。 */
+  onDisplaysChanged: (listener: (list: DisplayList) => void) => Unsubscribe;
   onControlEvent: (listener: (event: ControlEvent) => void) => Unsubscribe;
   onOverlayEvent: (listener: (event: OverlayEvent) => void) => Unsubscribe;
 }>;

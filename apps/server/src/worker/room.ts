@@ -572,6 +572,7 @@ const quizOpenEvent = (
   type: "quiz-open",
   quizId: quiz.id,
   remainingMs: remainingMs(quiz, now),
+  durationMs: quiz.closesAt - quiz.openedAt,
   choiceCount: quiz.choiceCount,
   answered,
 });

@@ -1,6 +1,5 @@
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import {
-  QUIZ_DURATION_MS,
   QUIZ_MAX_ANSWERS_PER_QUIZ,
   QUIZ_OPEN_MIN_INTERVAL_MS,
   participantEventSchema,
@@ -16,6 +15,7 @@ afterEach(() => settle(50));
 
 const WS_POLICY_VIOLATION = 1008;
 const QUIZ_ID = "quiz-0123456789";
+const QUIZ_DURATION_MS = 20_000;
 
 const open = (quizId = QUIZ_ID, durationMs = QUIZ_DURATION_MS, choiceCount?: number): string =>
   JSON.stringify({ type: "quiz-open", quizId, durationMs, choiceCount });
@@ -79,6 +79,7 @@ describe("参加者が受け取る出題", () => {
     expect(event?.type === "quiz-open" && event.remainingMs).toBeGreaterThan(
       QUIZ_DURATION_MS - 2000,
     );
+    expect(event?.type === "quiz-open" && event.durationMs).toBe(QUIZ_DURATION_MS);
     host.ws.close();
     a.ws.close();
     b.ws.close();

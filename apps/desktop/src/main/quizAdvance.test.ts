@@ -14,9 +14,10 @@ const quizzes: readonly PreparedQuiz[] = ["q1", "q2", "q3"].map((id) => ({
   question: `問題 ${id}`,
   choices: ["a", "b"],
   correct: "A",
+  seconds: 30,
 }));
 const idle: QuizState = { kind: "idle" };
-const open: QuizState = { kind: "open", closesAt: 1, answerCount: 0 };
+const open: QuizState = { kind: "open", closesAt: 1, durationMs: 30_000, answerCount: 0 };
 
 describe("quizAdvance", () => {
   it("何も出していなければ、最初の問題を出す", () => {

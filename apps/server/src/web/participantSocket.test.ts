@@ -74,6 +74,7 @@ describe("parseParticipantEvent", () => {
     type: "quiz-open",
     quizId: "quiz-0123456789",
     remainingMs: 5000,
+    durationMs: 30_000,
     choiceCount: 2,
     answered: null,
   };
@@ -92,6 +93,8 @@ describe("parseParticipantEvent", () => {
     ["知らない種類", JSON.stringify({ type: "snapshot", comments: [] })],
     ["選択肢が A〜D でない", JSON.stringify({ ...open, answered: "E" })],
     ["残り時間が負", JSON.stringify({ ...open, remainingMs: -1 })],
+    ["制限時間が無い", JSON.stringify({ ...open, durationMs: undefined })],
+    ["制限時間が 0", JSON.stringify({ ...open, durationMs: 0 })],
     ["選択肢の数が 1", JSON.stringify({ ...open, choiceCount: 1 })],
   ])("%s は捨てる", (_label, raw) => {
     expect(parseParticipantEvent(raw)).toBeNull();

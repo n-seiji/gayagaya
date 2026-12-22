@@ -1,5 +1,4 @@
 import {
-  QUIZ_DURATION_MS,
   type Comment,
   quizChoicesFor,
   type HostMessage,
@@ -61,6 +60,7 @@ type OpenQuiz = Readonly<{
   id: string;
   input: QuizStartInput;
   closesAt: number;
+  durationMs: number;
   answers: ReadonlyMap<string, QuizAnswer>;
 }>;
 
@@ -110,20 +110,21 @@ export class QuizController {
     if (!this.deps.isConnected()) return { ok: false, message: this.deps.texts.quizNotConnected };
 
     const id = this.deps.newId();
+    const durationMs = parsed.input.seconds * 1000;
     const sent = this.deps.send({
       type: "quiz-open",
       quizId: id,
-      durationMs: QUIZ_DURATION_MS,
+      durationMs,
       choiceCount: parsed.input.choices.length,
     });
     if (!sent) return { ok: false, message: this.deps.texts.quizSendFailed };
 
     this.clearTimer();
     this.setNotice(null);
-    const closesAt = this.deps.now() + QUIZ_DURATION_MS;
-    this.open = { id, input: parsed.input, closesAt, answers: new Map() };
-    this.timer = setTimeout(() => this.close(), QUIZ_DURATION_MS + QUIZ_CLOSE_GRACE_MS);
-    this.show({ kind: "open", closesAt, answerCount: 0 }, this.openView(this.open));
+    const closesAt = this.deps.now() + durationMs;
+    this.open = { id, input: parsed.input, closesAt, durationMs, answers: new Map() };
+    this.timer = setTimeout(() => this.close(), durationMs + QUIZ_CLOSE_GRACE_MS);
+    this.show({ kind: "open", closesAt, durationMs, answerCount: 0 }, this.openView(this.open));
     return { ok: true };
   }
 
@@ -162,13 +163,18 @@ export class QuizController {
         choice: event.choice,
         elapsedMs: event.elapsedMs,
       },
-      QUIZ_DURATION_MS,
+      open.durationMs,
     );
     if (answers === open.answers) return;
     this.open = { ...open, answers };
     // 人数が変わらない選び直しでも、観客は動くので、画面は毎回出し直す。
     this.show(
-      { kind: "open", closesAt: open.closesAt, answerCount: answers.size },
+      {
+        kind: "open",
+        closesAt: open.closesAt,
+        durationMs: open.durationMs,
+        answerCount: answers.size,
+      },
       this.openView(this.open),
     );
   }

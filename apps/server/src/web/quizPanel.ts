@@ -1,9 +1,4 @@
-import {
-  QUIZ_DURATION_MS,
-  quizChoicesFor,
-  type ParticipantEvent,
-  type QuizChoice,
-} from "@gayagaya/shared";
+import { quizChoicesFor, type ParticipantEvent, type QuizChoice } from "@gayagaya/shared";
 import { appendAll, element, prefersReducedMotion } from "./dom";
 import { t } from "./texts";
 import {
@@ -168,7 +163,7 @@ export const createQuizPanel = ({ sendAnswer }: Deps): QuizPanel => {
     const timesUp = seconds === 0;
     if (live.countdown) live.countdown.textContent = t.quizSeconds(seconds);
     if (live.fill) {
-      const ratio = Math.min(1, Math.max(0, (ui.deadlineAt - now) / QUIZ_DURATION_MS));
+      const ratio = Math.min(1, Math.max(0, (ui.deadlineAt - now) / ui.durationMs));
       live.fill.style.transform = `scaleX(${ratio})`;
     }
     const chosen = ui.kind === "answered" ? ui.choice : null;

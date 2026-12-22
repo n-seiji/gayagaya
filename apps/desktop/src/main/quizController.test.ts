@@ -1,9 +1,4 @@
-import {
-  QUIZ_DURATION_MS,
-  type Comment,
-  type HostMessage,
-  type QuizChoice,
-} from "@gayagaya/shared";
+import { type Comment, type HostMessage, type QuizChoice } from "@gayagaya/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlEvent, OverlayEvent, QuizStartInput, QuizView } from "../shared/types";
 import {
@@ -18,7 +13,9 @@ const START: QuizStartInput = {
   question: "What is 1+1?",
   choices: ["1", "2", "3", "4"],
   correct: "B",
+  seconds: 30,
 };
+const QUIZ_DURATION_MS = 30_000;
 const QUIZ_ID = "quiz-id-0001";
 
 let sent: HostMessage[];
@@ -88,6 +85,37 @@ const playRound = (start: QuizStartInput, answers: readonly ReturnType<typeof an
   for (const a of answers) quiz.handleAnswer(a);
 };
 
+describe("問題ごとの制限時間", () => {
+  const SHORT = { ...START, seconds: 15 };
+
+  it("その問題の秒数を、サーバーへの制限時間と、画面の締め切りと、操作窓の状態に使う", () => {
+    quiz.start(SHORT);
+    expect(sent).toEqual([
+      { type: "quiz-open", quizId: QUIZ_ID, durationMs: 15_000, choiceCount: 4 },
+    ]);
+    expect(lastView()).toMatchObject({ closesAt: 1_000_000 + 15_000 });
+    expect(lastState()).toMatchObject({ durationMs: 15_000, closesAt: 1_000_000 + 15_000 });
+  });
+
+  it("締め切りの猶予のあとに、その秒数で閉じる", () => {
+    quiz.start(SHORT);
+    vi.advanceTimersByTime(15_000 + QUIZ_CLOSE_GRACE_MS - 1);
+    expect(closeMessage()).toBeUndefined();
+    vi.advanceTimersByTime(1);
+    expect(closeMessage()).toBeDefined();
+  });
+
+  it("採点は、その秒数を過ぎた答えを数えない", () => {
+    quiz.start(SHORT);
+    quiz.handleAnswer(answer("late", "B", 16_000));
+    quiz.handleAnswer(answer("ok", "B", 14_000));
+    quiz.closeNow();
+    expect(closeMessage()).toMatchObject({
+      results: [expect.objectContaining({ userId: "ok", rank: 1 })],
+    });
+  });
+});
+
 describe("出題を始める", () => {
   it("サーバーへ ID と制限時間と選択肢の数だけを送り、オーバーレイには問題文と選択肢と締め切りを出す。正解はどこにも出ない", () => {
     expect(quiz.start(START)).toEqual({ ok: true });
@@ -106,6 +134,7 @@ describe("出題を始める", () => {
     expect(lastState()).toEqual({
       kind: "open",
       closesAt: 1_000_000 + QUIZ_DURATION_MS,
+      durationMs: QUIZ_DURATION_MS,
       answerCount: 0,
     });
     const everything = JSON.stringify([sent, control, overlay]);

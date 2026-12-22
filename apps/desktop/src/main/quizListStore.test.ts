@@ -12,6 +12,7 @@ const quiz = (id: string): PreparedQuiz => ({
   question: `問題 ${id}`,
   choices: ["あ", "い", "う", "え"],
   correct: "C",
+  seconds: 20,
 });
 
 let dir: string;
@@ -45,7 +46,27 @@ describe("createQuizListStore", () => {
     const two = { id: "two", question: "q", choices: ["はい", "いいえ"], correct: "B" };
     const three = { id: "three", question: "q", choices: ["a", "b", "c"], correct: "C" };
     await fs.writeFile(file, JSON.stringify({ quizzes: [old, two, three] }));
-    expect(await createQuizListStore(file, mainDictionaries.en).load()).toEqual([old, two, three]);
+    expect(await createQuizListStore(file, mainDictionaries.en).load()).toEqual(
+      [old, two, three].map((stored) => ({ ...stored, seconds: 30 })),
+    );
+  });
+
+  it("制限時間を決める前に保存した問題は 30 秒として読む", async () => {
+    const old = { id: "old", question: "q", choices: ["a", "b"], correct: "A" };
+    await fs.writeFile(
+      file,
+      JSON.stringify({ quizzes: [old, { ...old, id: "new", seconds: 45 }] }),
+    );
+    const loaded = await createQuizListStore(file, mainDictionaries.en).load();
+    expect(loaded.map((item) => item.seconds)).toEqual([30, 45]);
+  });
+
+  it("範囲の外の秒数が入ったファイルは、壊れていると伝える", async () => {
+    const bad = { id: "bad", question: "q", choices: ["a", "b"], correct: "A", seconds: 3 };
+    await fs.writeFile(file, JSON.stringify({ quizzes: [bad] }));
+    await expect(createQuizListStore(file, mainDictionaries.en).load()).rejects.toBeInstanceOf(
+      UserFacingError,
+    );
   });
 
   it("保存先の dir が無くても作って書く。ファイルは本人だけが読み書きできる", async () => {
