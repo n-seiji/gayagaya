@@ -1,7 +1,9 @@
 import { createRoomOptions, initialCreateForm, type CreateForm } from "./createForm";
 import { applyControlEvent, initialControlState, type ControlState } from "./state";
+import type { DisplayList } from "../shared/types";
 import { userTotals } from "../shared/userTotals";
 import { el } from "./dom";
+import { displayLabel } from "./displayLabel";
 import { createLists } from "./lists";
 import { createQuizPanel } from "./quizPanel";
 import { renderRoomPanel, type RoomActions } from "./roomPanel";
@@ -82,8 +84,38 @@ const createSwitch = (
   return label;
 };
 
+/** main が持つ、オーバーレイを出すディスプレイの選択。一覧は抜き差しのたびに main から届く。 */
+const createDisplayField = (): HTMLLabelElement => {
+  const select = el("select", "display-select");
+  const label = el("label", "display-field", t.overlayDisplay);
+  label.append(select);
+  const show = ({ displays, selectedId }: DisplayList): void => {
+    select.replaceChildren(
+      ...displays.map((display, index) => {
+        const option = el("option", undefined, displayLabel(display, index, t));
+        option.value = String(display.id);
+        return option;
+      }),
+    );
+    select.value = String(selectedId);
+  };
+  select.addEventListener("change", () => {
+    void window.gayagaya
+      .setOverlayDisplay(Number(select.value))
+      .then(show)
+      .catch((error: unknown) => {
+        showError(t.displaySwitchFailed)(error);
+        void window.gayagaya.getDisplays().then(show);
+      });
+  });
+  window.gayagaya.onDisplaysChanged(show);
+  void window.gayagaya.getDisplays().then(show).catch(showError(t.displaySwitchFailed));
+  return label;
+};
+
 const switches = el("div", "switches");
 switches.append(
+  createDisplayField(),
   createSwitch(
     t.showOverlay,
     () => window.gayagaya.getOverlayVisible(),

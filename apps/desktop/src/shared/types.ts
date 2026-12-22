@@ -135,6 +135,17 @@ export type ExportResult = Readonly<{ status: "saved"; path: string } | { status
 export type Unsubscribe = () => void;
 
 /** preload が renderer に公開する API (状態と通信は main が持つ)。 */
+/** つながっているディスプレイ。`name` は OS が付けた名前で、無ければ空。 */
+export type DisplayInfo = Readonly<{
+  id: number;
+  name: string;
+  bounds: Readonly<{ x: number; y: number; width: number; height: number }>;
+  primary: boolean;
+}>;
+
+/** `selectedId` は、いまオーバーレイが覆っているディスプレイ (保存した方が外れていればプライマリ)。 */
+export type DisplayList = Readonly<{ displays: readonly DisplayInfo[]; selectedId: number }>;
+
 export type GayagayaApi = Readonly<{
   /** 購読を始めたあとに呼ぶ。main が今の状態を、購読したイベントとして送り返す。 */
   ready: () => Promise<void>;
@@ -164,6 +175,11 @@ export type GayagayaApi = Readonly<{
   /** 効果音を鳴らす設定。鳴らすのはこの Mac のオーバーレイ窓だけ。 */
   getSoundEnabled: () => Promise<boolean>;
   setSoundEnabled: (enabled: boolean) => Promise<boolean>;
+  getDisplays: () => Promise<DisplayList>;
+  /** オーバーレイが覆うディスプレイを選び、保存する。 */
+  setOverlayDisplay: (id: number) => Promise<DisplayList>;
+  /** ディスプレイの抜き差しや解像度の変更で一覧が変わったとき。 */
+  onDisplaysChanged: (listener: (list: DisplayList) => void) => Unsubscribe;
   onControlEvent: (listener: (event: ControlEvent) => void) => Unsubscribe;
   onOverlayEvent: (listener: (event: OverlayEvent) => void) => Unsubscribe;
 }>;

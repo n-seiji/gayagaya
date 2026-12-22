@@ -1,5 +1,5 @@
 import path from "node:path";
-import { BrowserWindow, screen } from "electron";
+import { BrowserWindow, type Rectangle } from "electron";
 
 const webPreferences = {
   preload: path.join(__dirname, "preload.cjs"),
@@ -32,12 +32,11 @@ export const createControlWindow = (): BrowserWindow => {
 };
 
 /**
- * オーバーレイ窓を作る。プライマリディスプレイ全体を覆う透明な窓で、
+ * オーバーレイ窓を作る。選んだディスプレイ (`bounds`) 全体を覆う透明な窓で、
  * クリックを通し、フォーカスを奪わない (設計書 8.2)。
  * 表示は呼び出し側が `showInactive()` で行う。
  */
-export const createOverlayWindow = (): BrowserWindow => {
-  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+export const createOverlayWindow = ({ x, y, width, height }: Rectangle): BrowserWindow => {
   const win = new BrowserWindow({
     x,
     y,
