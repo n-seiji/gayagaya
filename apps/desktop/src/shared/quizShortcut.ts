@@ -6,3 +6,10 @@
 export const QUIZ_ADVANCE_ACCELERATOR = "Control+Alt+N";
 /** 画面に出す書き方。 */
 export const QUIZ_ADVANCE_KEYS = "⌃⌥N";
+
+/** 全体のショートカットを受け付けない間隔 (ミリ秒)。押しっぱなしや連打で、発表を飛ばして次の問題へ進まないため。 */
+export const SHORTCUT_COOLDOWN_MS = 800;
+
+/** `lastAt` は、前に実際に進めた時刻 (まだ無ければ 0)。 */
+export const shouldAcceptShortcut = (lastAt: number, now: number): boolean =>
+  now - lastAt >= SHORTCUT_COOLDOWN_MS;

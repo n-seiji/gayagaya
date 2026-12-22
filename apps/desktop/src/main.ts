@@ -14,6 +14,7 @@ import {
 import { applyControlEvent, initialControlState } from "./control/state";
 import { buildAppMenuTemplate } from "./main/appMenu";
 import { buildExportPayload, exportFileName, writeExport } from "./main/exportRoom";
+import { hasTippersAfter } from "./main/hasTippers";
 import { quizAdvance } from "./main/quizAdvance";
 import { buildQuizMenuTemplate } from "./main/quizMenu";
 import { RoomController } from "./main/roomController";
@@ -23,12 +24,8 @@ import { mainTextsFor, type MainTexts } from "./main/texts";
 import { resolveServerUrl } from "./main/serverUrl";
 import { createControlWindow, createOverlayWindow } from "./main/windows";
 import { overlaySoundEnabled } from "./shared/overlaySound";
-import { QUIZ_ADVANCE_ACCELERATOR } from "./shared/quizShortcut";
-import { userTotals } from "./shared/userTotals";
+import { QUIZ_ADVANCE_ACCELERATOR, shouldAcceptShortcut } from "./shared/quizShortcut";
 import type { ControlEvent, ExportResult, OverlayEvent } from "./shared/types";
-
-/** 押しっぱなしや押し間違いの連打で、発表を飛ばして次の問題へ進まないための間隔 (ミリ秒)。 */
-const ADVANCE_COOLDOWN_MS = 800;
 
 let controlWindow: BrowserWindow | undefined;
 let overlayWindow: BrowserWindow | undefined;
@@ -40,7 +37,9 @@ let trayTexts: MainTexts | undefined;
 let trayMenuKey = "";
 let lastAdvanceAt = 0;
 // 操作窓と同じイベントを畳んだ写し。メニューバーと全体のショートカットが、操作窓と同じ状態から決めるために持つ。
+// コメントは持たない (届くたびに配列を作り直さないため)。必要なスパチャの有無だけを `hasTippers` に持つ。
 let controlState = initialControlState;
+let hasTippers = false;
 
 const sendTo = (win: BrowserWindow | undefined, channel: string, payload: unknown): void => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -56,9 +55,15 @@ const preferredLanguages = (): readonly string[] => {
 let controller: RoomController;
 
 const emitControl = (event: ControlEvent): void => {
-  controlState = applyControlEvent(controlState, event);
+  const tippersBefore = hasTippers;
+  hasTippers = hasTippersAfter(hasTippers, event);
+  if (event.type !== "comment" && event.type !== "history") {
+    controlState = applyControlEvent(controlState, event);
+    refreshTray();
+  } else if (hasTippers !== tippersBefore) {
+    refreshTray();
+  }
   sendTo(controlWindow, "gayagaya:control", event);
-  refreshTray();
 };
 
 const createController = (): RoomController => {
@@ -74,20 +79,24 @@ const createController = (): RoomController => {
   });
 };
 
-/** 次の 1 手 (出題・正解を出す) を、操作窓のボタンと同じ判断で行う。 */
-const advanceQuiz = (): void => {
-  const now = Date.now();
-  if (now - lastAdvanceAt < ADVANCE_COOLDOWN_MS) return;
+/** 次の 1 手 (出題・正解を出す) を、操作窓のボタンと同じ判断で行う。進めたときだけ true。 */
+const advanceQuiz = (): boolean => {
   const { room, quiz, quizzes, askedIds } = controlState;
   const action = quizAdvance(room, quiz, quizzes, askedIds);
-  if (!action) return;
-  lastAdvanceAt = now;
+  if (!action) return false;
   if (action.kind === "close") {
     controller.closeQuizNow();
-    return;
+    return true;
   }
   const result = controller.startPreparedQuiz(action.quiz.id);
   if (!result.ok) emitControl({ type: "quiz-notice", message: result.message });
+  return result.ok;
+};
+
+// 時刻を覚えるのは進めたときだけ。何も起きなかった押下 (出題の失敗を含む) のあとは、すぐ押し直せる。
+const advanceByShortcut = (): void => {
+  const now = Date.now();
+  if (shouldAcceptShortcut(lastAdvanceAt, now) && advanceQuiz()) lastAdvanceAt = now;
 };
 
 const showControlWindow = (): void => {
@@ -101,20 +110,22 @@ const showControlWindow = (): void => {
 };
 
 /** メニューバーのメニューを今の状態で作り直す。コメントが届くたびに呼ばれるので、中身が同じなら差し替えない。 */
+const trayTextsOnce = (): MainTexts => (trayTexts ??= mainTextsFor(preferredLanguages()));
+
 function refreshTray(): void {
   if (!tray) return;
   const template = buildQuizMenuTemplate({
-    texts: (trayTexts ??= mainTextsFor(preferredLanguages())),
+    texts: trayTextsOnce(),
     room: controlState.room,
     quiz: controlState.quiz,
     quizzes: controlState.quizzes,
     askedIds: controlState.askedIds,
-    hasTippers: userTotals(controlState.comments).some(({ total }) => total > 0),
+    hasTippers,
     shortcut: {
       accelerator: QUIZ_ADVANCE_ACCELERATOR,
       registered: controlState.shortcutRegistered === true,
     },
-    advance: advanceQuiz,
+    advance: () => void advanceQuiz(),
     showFinalResults: () => controller.showFinalResults(),
     showSuperchatRanking: () => controller.showSuperchatRanking(),
     openControlWindow: showControlWindow,
@@ -131,14 +142,14 @@ const createTray = (): Tray => {
   const icon = nativeImage.createFromPath(path.join(assets, "trayTemplate.png"));
   if (icon.isEmpty()) console.error("The menu bar icon is missing:", assets);
   const created = new Tray(icon);
-  created.setToolTip(mainTextsFor(preferredLanguages()).trayTooltip);
+  created.setToolTip(trayTextsOnce().trayTooltip);
   return created;
 };
 
 const registerQuizShortcut = (): void => {
   const registered = (() => {
     try {
-      return globalShortcut.register(QUIZ_ADVANCE_ACCELERATOR, advanceQuiz);
+      return globalShortcut.register(QUIZ_ADVANCE_ACCELERATOR, advanceByShortcut);
     } catch (error) {
       console.error(error);
       return false;
@@ -221,7 +232,7 @@ ipcMain.handle("gayagaya:ready", (event) => {
       sendTo(win, "gayagaya:control", initial);
     sendTo(win, "gayagaya:control", {
       type: "quiz-shortcut",
-      registered: controlState.shortcutRegistered === true,
+      registered: controlState.shortcutRegistered,
     });
   } else if (win === overlayWindow) {
     // 音の状態を先に送る。あとに続く出題中の画面などで、状態が届く前に鳴らさないため。
