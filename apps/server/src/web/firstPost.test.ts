@@ -7,7 +7,8 @@ import {
 } from "@gayagaya/shared";
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
-import { FIRST_POST_TEMPLATES, createNudge, pickFirstLine } from "./firstPost";
+import { createNudge } from "./firstPost";
+import { dictionaries } from "./texts";
 
 const NICKNAMES = [
   "Seiji",
@@ -18,30 +19,20 @@ const NICKNAMES = [
   "😀".repeat(NICKNAME_MAX_CHARS),
 ];
 
-const lineFor = (index: number, nickname: string): string =>
-  pickFirstLine(() => (index + 0.5) / FIRST_POST_TEMPLATES.length, nickname);
-
-describe("pickFirstLine", () => {
-  it("乱数が 0 なら先頭、1 に近ければ末尾の言い回しを選ぶ", () => {
-    expect(pickFirstLine(() => 0, "Seiji")).toBe(FIRST_POST_TEMPLATES[0]?.("Seiji"));
-    expect(pickFirstLine(() => 0.999999, "Seiji")).toBe(FIRST_POST_TEMPLATES.at(-1)?.("Seiji"));
+describe("最初の 1 通の到着の一言", () => {
+  it("画面の言語の一言に、ニックネームを入れる", () => {
+    expect(dictionaries.ja.firstLine("せいじ")).toBe("せいじ参戦！");
+    expect(dictionaries.en.firstLine("Seiji")).toBe("Seiji has entered the chat");
   });
 
-  it("どの言い回しも、ニックネームを含み、互いに違う文になる", () => {
-    const lines = FIRST_POST_TEMPLATES.map((_, index) => lineFor(index, "Seiji"));
-    for (const line of lines) expect(line).toContain("Seiji");
-    expect(new Set(lines).size).toBe(FIRST_POST_TEMPLATES.length);
-  });
-
-  it("どの言い回しも、どのニックネームでも、本文の検証を通り、上限内で、そのまま送れる", () => {
+  it("どの言語でも、どのニックネームでも、本文の検証を通り、上限内で、そのまま送れる", () => {
     for (const nickname of NICKNAMES) {
       expect(v.safeParse(joinRequestSchema, { nickname }).success).toBe(true);
-      for (const index of FIRST_POST_TEMPLATES.keys()) {
-        const body = lineFor(index, nickname);
+      for (const texts of Object.values(dictionaries)) {
+        const body = texts.firstLine(nickname);
         expect(body.trim()).toBe(body);
         expect(codePointLength(body)).toBeLessThanOrEqual(MAX_COMMENT_BODY_CHARS);
-        const parsed = v.safeParse(commentTextSchema, body);
-        expect(parsed.success, body).toBe(true);
+        expect(v.safeParse(commentTextSchema, body).success, body).toBe(true);
       }
     }
   });
