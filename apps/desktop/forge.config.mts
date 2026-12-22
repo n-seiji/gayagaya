@@ -71,6 +71,8 @@ const config: ForgeConfig = {
     asar: true,
     // 拡張子なしで渡す (Forge が OS ごとに .icns / .ico を選ぶ)。
     icon: "./assets/icon",
+    // メニューバーのアイコン。asar の外 (Contents/Resources) に置き、main が process.resourcesPath から読む。
+    extraResource: ["./assets/trayTemplate.png", "./assets/trayTemplate@2x.png"],
     // Hardened Runtime と Electron に要る entitlements は osx-sign の既定に任せる。
     // continueOnError は既定が true で、署名に失敗しても署名なしのアプリを出してしまうので false にする。
     // 署名は fuses を書き換えた後に走る (FusesPlugin は packageAfterCopy、署名はその後)。

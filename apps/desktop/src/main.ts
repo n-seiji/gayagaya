@@ -1,22 +1,53 @@
 import path from "node:path";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  screen,
+  shell,
+  Tray,
+} from "electron";
+import { applyControlEvent, initialControlState } from "./control/state";
 import { buildAppMenuTemplate } from "./main/appMenu";
 import { buildExportPayload, exportFileName, writeExport } from "./main/exportRoom";
+import { hasTippersAfter } from "./main/hasTippers";
 import { createOverlayDisplayStore, resolveOverlayDisplay } from "./main/overlayDisplay";
+import { quizAdvance } from "./main/quizAdvance";
+import { buildQuizMenuTemplate } from "./main/quizMenu";
 import { RoomController } from "./main/roomController";
 import { createQuizListStore } from "./main/quizListStore";
 import { createRoomStore } from "./main/roomStore";
-import { mainTextsFor } from "./main/texts";
+import { mainTextsFor, type MainTexts } from "./main/texts";
 import { resolveServerUrl } from "./main/serverUrl";
 import { createControlWindow, createOverlayWindow } from "./main/windows";
 import { overlaySoundEnabled } from "./shared/overlaySound";
-import type { DisplayInfo, DisplayList, ExportResult, OverlayEvent } from "./shared/types";
+import { QUIZ_ADVANCE_ACCELERATOR, shouldAcceptShortcut } from "./shared/quizShortcut";
+import type {
+  ControlEvent,
+  DisplayInfo,
+  DisplayList,
+  ExportResult,
+  OverlayEvent,
+} from "./shared/types";
 
 let controlWindow: BrowserWindow | undefined;
 let overlayWindow: BrowserWindow | undefined;
 let overlayVisible = true;
 // 設定は保存せず、起動のたびに ON から始める (表示・非表示と同じ。保存先を増やさない)。
 let soundEnabled = true;
+let tray: Tray | undefined;
+let trayTexts: MainTexts | undefined;
+let trayMenuKey = "";
+let lastAdvanceAt = 0;
+// 操作窓と同じイベントを畳んだ写し。メニューバーと全体のショートカットが、操作窓と同じ状態から決めるために持つ。
+// コメントは持たない (届くたびに配列を作り直さないため)。必要なスパチャの有無だけを `hasTippers` に持つ。
+let controlState = initialControlState;
+let hasTippers = false;
 
 const sendTo = (win: BrowserWindow | undefined, channel: string, payload: unknown): void => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -31,6 +62,18 @@ const preferredLanguages = (): readonly string[] => {
 // 言語を調べるのは `app` の準備ができてから (`getLocale` は準備前に呼べない)。窓と IPC は準備のあとにしか動かないので、ハンドラーが使うときには作ってある。
 let controller: RoomController;
 
+const emitControl = (event: ControlEvent): void => {
+  const tippersBefore = hasTippers;
+  hasTippers = hasTippersAfter(hasTippers, event);
+  if (event.type !== "comment" && event.type !== "history") {
+    controlState = applyControlEvent(controlState, event);
+    refreshTray();
+  } else if (hasTippers !== tippersBefore) {
+    refreshTray();
+  }
+  sendTo(controlWindow, "gayagaya:control", event);
+};
+
 const createController = (): RoomController => {
   const texts = mainTextsFor(preferredLanguages());
   return new RoomController({
@@ -39,9 +82,88 @@ const createController = (): RoomController => {
     store: createRoomStore(path.join(app.getPath("userData"), "room.json"), texts),
     quizStore: createQuizListStore(path.join(app.getPath("userData"), "quizzes.json"), texts),
     texts,
-    emitControl: (event) => sendTo(controlWindow, "gayagaya:control", event),
+    emitControl,
     emitOverlay: (event) => sendTo(overlayWindow, "gayagaya:overlay", event),
   });
+};
+
+/** 次の 1 手 (出題・正解を出す) を、操作窓のボタンと同じ判断で行う。進めたときだけ true。 */
+const advanceQuiz = (): boolean => {
+  const { room, quiz, quizzes, askedIds } = controlState;
+  const action = quizAdvance(room, quiz, quizzes, askedIds);
+  if (!action) return false;
+  if (action.kind === "close") {
+    controller.closeQuizNow();
+    return true;
+  }
+  const result = controller.startPreparedQuiz(action.quiz.id);
+  if (!result.ok) emitControl({ type: "quiz-notice", message: result.message });
+  return result.ok;
+};
+
+// 時刻を覚えるのは進めたときだけ。何も起きなかった押下 (出題の失敗を含む) のあとは、すぐ押し直せる。
+const advanceByShortcut = (): void => {
+  const now = Date.now();
+  if (shouldAcceptShortcut(lastAdvanceAt, now) && advanceQuiz()) lastAdvanceAt = now;
+};
+
+const showControlWindow = (): void => {
+  if (!controlWindow || controlWindow.isDestroyed()) {
+    openControlWindow();
+    return;
+  }
+  if (controlWindow.isMinimized()) controlWindow.restore();
+  controlWindow.show();
+  controlWindow.focus();
+};
+
+/** メニューバーのメニューを今の状態で作り直す。コメントが届くたびに呼ばれるので、中身が同じなら差し替えない。 */
+const trayTextsOnce = (): MainTexts => (trayTexts ??= mainTextsFor(preferredLanguages()));
+
+function refreshTray(): void {
+  if (!tray) return;
+  const template = buildQuizMenuTemplate({
+    texts: trayTextsOnce(),
+    room: controlState.room,
+    quiz: controlState.quiz,
+    quizzes: controlState.quizzes,
+    askedIds: controlState.askedIds,
+    hasTippers,
+    shortcut: {
+      accelerator: QUIZ_ADVANCE_ACCELERATOR,
+      registered: controlState.shortcutRegistered === true,
+    },
+    advance: () => void advanceQuiz(),
+    showFinalResults: () => controller.showFinalResults(),
+    showSuperchatRanking: () => controller.showSuperchatRanking(),
+    openControlWindow: showControlWindow,
+  });
+  const key = JSON.stringify(template);
+  if (key === trayMenuKey) return;
+  trayMenuKey = key;
+  tray.setContextMenu(Menu.buildFromTemplate(template));
+}
+
+const createTray = (): Tray => {
+  // 名前が Template で終わる画像は、macOS が明暗に合わせて塗る。@2x は同じ場所にあれば自動で選ばれる。
+  const assets = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "assets");
+  const icon = nativeImage.createFromPath(path.join(assets, "trayTemplate.png"));
+  if (icon.isEmpty()) console.error("The menu bar icon is missing:", assets);
+  const created = new Tray(icon);
+  created.setToolTip(trayTextsOnce().trayTooltip);
+  return created;
+};
+
+const registerQuizShortcut = (): void => {
+  const registered = (() => {
+    try {
+      return globalShortcut.register(QUIZ_ADVANCE_ACCELERATOR, advanceByShortcut);
+    } catch (error) {
+      console.error(error);
+      return false;
+    }
+  })();
+  emitControl({ type: "quiz-shortcut", registered });
 };
 
 const overlaySoundEvent = (): OverlayEvent => ({
@@ -158,6 +280,10 @@ ipcMain.handle("gayagaya:ready", (event) => {
   if (win === controlWindow) {
     for (const initial of controller.initialControlEvents())
       sendTo(win, "gayagaya:control", initial);
+    sendTo(win, "gayagaya:control", {
+      type: "quiz-shortcut",
+      registered: controlState.shortcutRegistered,
+    });
   } else if (win === overlayWindow) {
     // 音の状態を先に送る。あとに続く出題中の画面などで、状態が届く前に鳴らさないため。
     sendTo(win, "gayagaya:overlay", overlaySoundEvent());
@@ -195,6 +321,9 @@ const openControlWindow = (): void => {
 
 app.whenReady().then(async () => {
   controller = createController();
+  for (const initial of controller.initialControlEvents()) emitControl(initial);
+  tray = createTray();
+  registerQuizShortcut();
   overlayDisplayStore = createOverlayDisplayStore(
     path.join(app.getPath("userData"), "overlay.json"),
   );
@@ -227,3 +356,4 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => controller.stop());
+app.on("will-quit", () => globalShortcut.unregisterAll());

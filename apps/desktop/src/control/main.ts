@@ -177,6 +177,7 @@ const render = (): void => {
     quizzes: state.quizzes,
     askedIds: state.askedIds,
     hasTippers: totals.some(({ total }) => total > 0),
+    shortcutRegistered: state.shortcutRegistered,
   });
   lists.render(state.comments, totals);
 };

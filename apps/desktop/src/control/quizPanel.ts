@@ -13,6 +13,7 @@ import {
   QUIZ_SECONDS_MIN,
   parseQuizInput,
 } from "../shared/quizInput";
+import { QUIZ_ADVANCE_KEYS } from "../shared/quizShortcut";
 import { quizPrompt } from "../shared/quizPrompt";
 import { dropIndex, trackOpenId, turnEndKind, turnQuiz } from "../shared/quizList";
 import type {
@@ -56,6 +57,8 @@ export type QuizPanelView = Readonly<{
   askedIds: readonly string[];
   /** スパチャした人 (合計が 0 でない人) がいるか。金額ランキングを出せるかの条件。 */
   hasTippers: boolean;
+  /** 全体のショートカットを登録できたか。分からないあいだは null で、案内を出さない。 */
+  shortcutRegistered: boolean | null;
 }>;
 
 export type QuizPanel = Readonly<{
@@ -108,6 +111,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     quizzes: [],
     askedIds: [],
     hasTippers: false,
+    shortcutRegistered: null,
   };
   let editing: { id: string | null } | null = null;
   let bulkOpen = false;
@@ -251,6 +255,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   const notice = el("p", "quiz-error");
   notice.setAttribute("role", "status");
   const hint = el("p", "note");
+  const shortcutHint = el("p", "note");
 
   const startPrepared = (id: string): void => {
     startError.textContent = "";
@@ -559,6 +564,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     notice,
     hint,
     actions,
+    shortcutHint,
   );
 
   /** 状態欄と一覧の行を作り直す。編集欄の入力は保つ (作り直しで外れるフォーカスと選択も戻す)。 */
@@ -646,6 +652,13 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     hide.disabled = !controls.canHide;
     hint.textContent = controls.hint === null ? "" : t.disconnectedHint;
     hint.hidden = controls.hint === null;
+    shortcutHint.textContent =
+      current.shortcutRegistered === null
+        ? ""
+        : current.shortcutRegistered
+          ? t.shortcutHint(QUIZ_ADVANCE_KEYS)
+          : t.shortcutFailed(QUIZ_ADVANCE_KEYS);
+    shortcutHint.hidden = current.shortcutRegistered === null;
   }
 
   function render(): void {
