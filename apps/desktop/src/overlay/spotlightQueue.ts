@@ -5,9 +5,10 @@
 export const createSpotlightQueue = <T>(
   present: (item: T, waited: boolean) => () => void,
   displayMs: number,
-): { enqueue(item: T): void } => {
+): { enqueue(item: T): void; clear(): void } => {
   const queue: { item: T; waited: boolean }[] = [];
   let showing = false;
+  let current: { dismiss: () => void; timer: ReturnType<typeof setTimeout> } | undefined;
 
   const showNext = (): void => {
     const next = queue.shift();
@@ -17,16 +18,27 @@ export const createSpotlightQueue = <T>(
     }
     showing = true;
     const dismiss = present(next.item, next.waited);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      current = undefined;
       dismiss();
       showNext();
     }, displayMs);
+    current = { dismiss, timer };
   };
 
   return {
     enqueue: (item) => {
       queue.push({ item, waited: showing });
       if (!showing) showNext();
+    },
+    clear: () => {
+      queue.length = 0;
+      if (current) {
+        clearTimeout(current.timer);
+        current.dismiss();
+        current = undefined;
+      }
+      showing = false;
     },
   };
 };

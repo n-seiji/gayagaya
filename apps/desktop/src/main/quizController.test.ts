@@ -1,4 +1,9 @@
-import { type Comment, type HostMessage, type QuizChoice } from "@gayagaya/shared";
+import {
+  QUIZ_OPEN_MIN_INTERVAL_MS,
+  type Comment,
+  type HostMessage,
+  type QuizChoice,
+} from "@gayagaya/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlEvent, OverlayEvent, QuizStartInput, QuizView } from "../shared/types";
 import {
@@ -418,6 +423,7 @@ describe("締め切りと発表", () => {
   it("成績は出題をまたいで積み上がり、連続正解も数える", () => {
     playRound(START, [answer("a", "B", 1000), answer("b", "B", 2000)]);
     quiz.closeNow();
+    vi.advanceTimersByTime(QUIZ_OPEN_MIN_INTERVAL_MS * 2);
     playRound({ ...START, correct: "A" }, [
       answer("a", "A", 500, "quiz-id-0002"),
       answer("b", "C", 500, "quiz-id-0002"),
@@ -472,6 +478,7 @@ describe("最終結果と表示を消す操作", () => {
 
   it("発表や順位の表示中でも、次の出題を始められる", () => {
     finishOne();
+    vi.advanceTimersByTime(QUIZ_OPEN_MIN_INTERVAL_MS * 2);
     expect(quiz.start(START).ok).toBe(true);
     expect(lastState()).toMatchObject({ kind: "open" });
     vi.advanceTimersByTime(QUIZ_REVEAL_MS);
@@ -567,7 +574,7 @@ describe("結果を参加者へ送れなかったとき", () => {
   it("送れたときは、お知らせを出さない", () => {
     playRound(START, [answer("a", "B")]);
     quiz.closeNow();
-    expect(control.some((event) => event.type === "quiz-notice")).toBe(false);
+    expect(lastNotice()).toBeNull();
   });
 
   it("お知らせは発表や順位が消えても残り、次の出題を始めると消える", () => {
@@ -624,5 +631,45 @@ describe("サーバーがクイズに対応していないとき", () => {
     const before = [control.length, overlay.length];
     quiz.serverRejectedQuiz();
     expect([control.length, overlay.length]).toEqual(before);
+  });
+});
+
+describe("出題の間隔", () => {
+  /** サーバーが黙って捨てる 1 秒に、回線の揺れの余裕 0.5 秒を足した間隔。 */
+  const GAP_MS = QUIZ_OPEN_MIN_INTERVAL_MS + 500;
+
+  it("前の出題から間隔が空いていなければ、サーバーへ送らず断り、「出した」扱いの元になる成功も返さない", () => {
+    quiz.start(START);
+    quiz.closeNow();
+    vi.advanceTimersByTime(GAP_MS - 1);
+    expect(quiz.start(START)).toEqual({ ok: false, message: mainDictionaries.en.quizOpenTooSoon });
+    expect(sent.filter((m) => m.type === "quiz-open")).toHaveLength(1);
+    expect(lastState()).toEqual({ kind: "revealed" });
+  });
+
+  it("間隔が空いたら出せる", () => {
+    quiz.start(START);
+    quiz.closeNow();
+    vi.advanceTimersByTime(GAP_MS);
+    expect(quiz.start(START)).toEqual({ ok: true });
+  });
+
+  it("出題できたら、ショートカットで断られたときの知らせも消す", () => {
+    quiz.start(START);
+    // 断った理由は、呼んだ側 (main.ts) が直接操作窓へ出すので、ここには残っていない。
+    expect(control).toContainEqual({ type: "quiz-notice", message: null });
+  });
+
+  it("サーバーへ送れなかった出題は、間隔の起点にしない", () => {
+    sendOk = false;
+    expect(quiz.start(START).ok).toBe(false);
+    sendOk = true;
+    expect(quiz.start(START)).toEqual({ ok: true });
+  });
+
+  it("ルームを離れたら起点を忘れ、新しいルームですぐ出せる", () => {
+    quiz.start(START);
+    quiz.reset();
+    expect(quiz.start(START)).toEqual({ ok: true });
   });
 });

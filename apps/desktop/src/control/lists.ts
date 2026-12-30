@@ -7,6 +7,8 @@ import {
 } from "@gayagaya/shared";
 import { DIRECTION_GLYPHS } from "./directions";
 import { button, el, formatTime } from "./dom";
+import { createKeyedRows } from "./keyedRows";
+import { sameCommentRow, sameUserRow } from "./rowSame";
 import type { UserTotal } from "../shared/userTotals";
 import { t } from "./texts";
 
@@ -81,9 +83,20 @@ export const createLists = (
   const element = el("main", "lists");
   element.append(commentsSection, usersSection);
 
+  const commentRows = createKeyedRows(commentsList, {
+    keyOf: (comment: Comment) => comment.id,
+    same: sameCommentRow,
+    create: (comment) => commentRow(comment, onDelete),
+  });
+  const userRows = createKeyedRows(usersList, {
+    keyOf: (user: UserTotal) => user.id,
+    same: sameUserRow,
+    create: userRow,
+  });
+
   const render = (comments: readonly Comment[], totals: readonly UserTotal[]): void => {
-    commentsList.replaceChildren(...comments.map((c) => commentRow(c, onDelete)));
-    usersList.replaceChildren(...totals.map(userRow));
+    commentRows.sync(comments);
+    userRows.sync(totals);
     empty.hidden = comments.length > 0;
   };
   return { element, render };

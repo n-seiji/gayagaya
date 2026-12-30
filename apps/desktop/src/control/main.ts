@@ -1,7 +1,8 @@
+import type { Comment } from "@gayagaya/shared";
 import { createRoomOptions, initialCreateForm, type CreateForm } from "./createForm";
 import { applyControlEvent, initialControlState, type ControlState } from "./state";
 import type { DisplayList } from "../shared/types";
-import { userTotals } from "../shared/userTotals";
+import { userTotals, type UserTotal } from "../shared/userTotals";
 import { el } from "./dom";
 import { displayLabel } from "./displayLabel";
 import { createLists } from "./lists";
@@ -162,6 +163,10 @@ app.append(side, lists.element);
 // ルーム欄は、ルームの状態が変わったときだけ作り直す。コメントが届くたびに作り直すと、入力中の欄が消える。
 let renderedRoom: ControlState["room"] | undefined;
 
+// コメントの一覧と合計は、コメントが入れ替わったときだけ計算し直す。クイズの答えのたびに全件を数え直さない。
+let renderedComments: readonly Comment[] | undefined;
+let totals: readonly UserTotal[] = [];
+
 const render = (): void => {
   if (state.room !== renderedRoom) {
     renderedRoom = state.room;
@@ -169,7 +174,11 @@ const render = (): void => {
       renderRoomPanel(state.room, actions, googleSignIn ? createForm : null),
     );
   }
-  const totals = userTotals(state.comments);
+  const commentsChanged = state.comments !== renderedComments;
+  if (commentsChanged) {
+    renderedComments = state.comments;
+    totals = userTotals(state.comments);
+  }
   quizPanel.update({
     room: state.room,
     quiz: state.quiz,
@@ -179,7 +188,7 @@ const render = (): void => {
     hasTippers: totals.some(({ total }) => total > 0),
     shortcutRegistered: state.shortcutRegistered,
   });
-  lists.render(state.comments, totals);
+  if (commentsChanged) lists.render(state.comments, totals);
 };
 
 /** まだ聞けていないときだけ、サーバーに聞く。聞けたら、選択肢を出すためにルーム欄を作り直す。 */
