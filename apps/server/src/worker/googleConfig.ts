@@ -33,7 +33,7 @@ export const SIGN_IN_REQUIRED_MESSAGE =
 /** Google の資格情報。どちらかが無い、または空なら使えない。 */
 export type GoogleCredentials = Readonly<{ clientId: string; clientSecret: string }>;
 
-/** 任意の secret。.prod.vars や .dev.vars に無ければ、生成された Env には載らず undefined になる。 */
+/** 任意の secret。Cloudflare に登録していなければ (ローカルは .dev.vars に無ければ)、生成された Env には載らず undefined になる。 */
 type OptionalGoogleEnv = Partial<Record<"GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET", string>>;
 
 export const googleCredentials = (env: Env & OptionalGoogleEnv): GoogleCredentials | null => {

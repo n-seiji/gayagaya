@@ -8,7 +8,7 @@
     "required": ["SESSION_SECRET"],
   },
   // GOOGLE_CLIENT_ID と GOOGLE_CLIENT_SECRET は任意の secret なので、ここには書かない。
-  // vars に空で書くと、.prod.vars に無いデプロイが本番の secret を空の値で置き換えてしまう。
+  // vars に空で書くと、デプロイのたびに Cloudflare に登録済みの secret を空の値で置き換えてしまう。
   // ローカルの開発で .dev.vars から読ませる宣言は vite.config.ts にある (開発サーバーのときだけ)。
   "assets": {
     "directory": "./dist/client",

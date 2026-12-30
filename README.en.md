@@ -97,11 +97,15 @@ You need a Cloudflare account. The design aims to fit the Workers Free plan.
 ```sh
 cd apps/server
 pnpm exec wrangler login
-cp .dev.vars.example .prod.vars   # set SESSION_SECRET to a new random value; it is the only required secret
-pnpm run deploy
+# First time only: send the one required secret (SESSION_SECRET) in a file with the deploy, then delete the file
+(umask 077; printf 'SESSION_SECRET=%s\n' "$(openssl rand -base64 32)" > .prod.vars)
+pnpm run build && pnpm exec wrangler deploy --secrets-file .prod.vars
+rm .prod.vars
 ```
 
-`pnpm run deploy` builds the page and sends the Worker and the secret. It prints the URL, such as `https://gayagaya.<subdomain>.workers.dev`.
+It prints the URL, such as `https://gayagaya.<subdomain>.workers.dev`.
+The secret stays on Cloudflare, so later deploys are just `pnpm run deploy` (it builds the page and sends the Worker), with no secrets file on your machine.
+The first deploy needs the file because a deploy to a Worker that doesn't exist yet is refused without the required secret.
 Then build the app against it, from the repository root:
 
 ```sh
@@ -122,14 +126,14 @@ The option shows up in the app only when the server has Google credentials. With
 1. In the [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an OAuth client ID of type **Web application**.
 2. Add this authorized redirect URI: `<your server origin>/api/auth/google/callback`, such as `https://gayagaya.<subdomain>.workers.dev/api/auth/google/callback`.
    For local development, use `http://localhost:5180/api/auth/google/callback`.
-3. Put the client ID and secret in `apps/server/.prod.vars` (or `.dev.vars` locally), then deploy again:
+3. Register the client ID and secret on Cloudflare, from `apps/server`. Paste each value when asked. They take effect right away, with no redeploy:
 
-   ```
-   GOOGLE_CLIENT_ID=<client id>
-   GOOGLE_CLIENT_SECRET=<client secret>
+   ```sh
+   pnpm exec wrangler secret put GOOGLE_CLIENT_ID
+   pnpm exec wrangler secret put GOOGLE_CLIENT_SECRET
    ```
 
-   Set them only through `.prod.vars`, and keep them there on every deploy: a deploy whose `.prod.vars` lacks them turns Google sign-in off, because `wrangler.jsonc` declares both as empty vars.
+   Registered secrets survive later deploys: `wrangler.jsonc` doesn't declare either name, so a deploy never replaces them with an empty value. For local development, put `GOOGLE_CLIENT_ID=` and `GOOGLE_CLIENT_SECRET=` lines in `apps/server/.dev.vars` (`vite.config.ts` declares both names only for the dev server, so they are read from that file).
 4. In the app, tick **Require Google sign-in** before **Create room**, and optionally list the allowed domains, comma separated.
 
 A participant signs in with Google, then picks a nickname as usual. The server checks the Google account's verified email domain and then throws the email address away.
