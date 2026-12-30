@@ -431,6 +431,13 @@ conf-board と違い、WebSocket を公開しない。コメントに参加者�
 
 `GET /r/<ルーム ID>` は、ルームの有無にかかわらず同じ `index.html` を返す。ルームの有無はページが API に聞く (→ 2.5)。それ以外の GET はビルドした静的ファイルで、無ければ 404 (`not_found_handling: "none"`)。
 
+**セキュリティヘッダー** は `apps/server/public/_headers` に 1 か所だけ書く (Workers の静的ファイル配信が付ける)。`/r/*` は Worker が `env.ASSETS.fetch` で `index.html` を返すが、ビルドしたサーバーで確かめると `/` と同じヘッダーが付くので、Worker 側では下の `wss:` 以外を足さない。開発サーバー (`vite dev`) には付かない (HMR がインラインのスタイルを差し込むので、同じ CSP だと壊れる)。
+
+- CSP は何も許さない状態から、ページが実際に使うものだけ足す。スクリプト、CSS、画像 (favicon)、`fetch` と WebSocket (同じオリジン) だけで、インラインのスクリプトやスタイル属性、`data:` の画像、フォント、メディアは使っていない (要素のスタイルは CSSOM で変えていて、CSP に止められない)。Google ログインはリンクでの遷移で、CSP の対象ではない。Safari 15 まで (WebKit の不具合 235873) は `connect-src 'self'` が同じホストの `wss:` に当たらず、クイズとリアクションが止まるので、`/r/*` だけは Worker がホストを名指しで足す (ホストは配備ごとに違い、`_headers` には書けない)。`frame-ancestors 'none'` と `X-Frame-Options: DENY` は、投稿ページを他のページの枠に埋め込ませないため (古いブラウザ向けに両方付ける)
+- `X-Content-Type-Options: nosniff` は、API の JSON 応答にも付ける。型を推測して HTML や JS として実行されるのを防ぐ
+- `Referrer-Policy` は `no-referrer` でなく `same-origin`。`no-referrer` だと、同じオリジンへの POST でも `Origin` が `null` になることがあり、`rejectForeignOrigin` が自分のページからの送信まで断ってしまう。外のサイトへは Referer を送らず、ルームの URL (参加の入口) を漏らさない
+- `Cache-Control: immutable` は、ファイル名にハッシュが入る `/assets/*` だけ。HTML は毎回確かめさせる (ビルドのたびに中身が変わるため)
+
 ## 7. 投稿ページ
 
 フレームワークは使わない (conf-board と同じ)。画面は URL のパスで決まり、`/r/<ルーム ID>` 以外は案内の画面 (ここからルームは作れない)。画面の文言と構成はコードが正。決めたことだけを書く:

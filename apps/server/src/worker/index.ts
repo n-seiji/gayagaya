@@ -1,7 +1,7 @@
 import { completeGoogleSignIn, getServerConfig, startGoogleSignIn } from "./googleRoutes";
 import { GOOGLE_CALLBACK_PATH } from "./googleConfig";
 import { connectHostSocket, issueHostTicket } from "./hostRoutes";
-import { errorResponse, isLimitError, roomNotFound } from "./http";
+import { allowSocket, errorResponse, isLimitError, roomNotFound } from "./http";
 import { Limiter } from "./limiter";
 import { Room } from "./room";
 import {
@@ -44,9 +44,15 @@ const routeRoomApi = (request: Request, env: Env, match: RegExpMatchArray): Prom
     : Promise.resolve(errorResponse(404, "Not found."));
 };
 
-/** どのルーム ID でも同じ HTML を返す。ルームがあるかどうかはページが API に聞く。 */
-const serveRoomPage = (request: Request, env: Env): Promise<Response> =>
-  env.ASSETS.fetch(new Request(new URL("/", request.url), request));
+/**
+ * どのルーム ID でも同じ HTML を返す。ルームがあるかどうかはページが API に聞く。
+ * Safari 15 までは CSP の 'self' が同じホストの wss: に当たらず WebSocket が止まるので、ホストを名指しで足す。
+ */
+const serveRoomPage = async (request: Request, env: Env): Promise<Response> => {
+  const url = new URL("/", request.url);
+  const page = await env.ASSETS.fetch(new Request(url, request));
+  return allowSocket(page, url.host);
+};
 
 const handleFetch = async (request: Request, env: Env): Promise<Response> => {
   const { pathname } = new URL(request.url);
