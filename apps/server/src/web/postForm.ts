@@ -11,6 +11,7 @@ import { appendAll, element } from "./dom";
 import { flyOff } from "./flyOff";
 import { createNudge } from "./firstPost";
 import { reveal, shake } from "./motion";
+import { isSendKey } from "./sendKey";
 import type { FlowSettings } from "./settings";
 import { t } from "./texts";
 
@@ -51,6 +52,7 @@ const createComposer = (onInput: () => void) => {
   input.maxLength = MAX_COMMENT_BODY_CHARS;
   input.placeholder = t.commentPlaceholder;
   input.setAttribute("aria-label", t.commentAriaLabel);
+  input.enterKeyHint = "send";
   const counter = element("span", "counter");
   appendAll(box, input, counter);
 
@@ -91,6 +93,8 @@ const createSubmitButton = () => {
   // ボタンの名前は「Send」で足りる。ラベルは見た目だけの案内。
   nudgeLabel.setAttribute("aria-hidden", "true");
   appendAll(row, button, nudgeLabel);
+  // 押したときに入力欄からフォーカスが移ると、スマホのキーボードが閉じる。
+  row.addEventListener("mousedown", (event) => event.preventDefault());
   const setNudge = (active: boolean): void => {
     button.classList.toggle("is-nudged", active);
     nudgeLabel.hidden = !active;
@@ -199,7 +203,7 @@ export const createPostForm = (
   composer.input.addEventListener("input", nudge.dismiss);
   composer.input.addEventListener("focus", nudge.dismiss);
   composer.input.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    if (!isSendKey(event)) return;
     event.preventDefault();
     form.requestSubmit();
   });
