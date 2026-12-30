@@ -96,11 +96,15 @@ Cloudflare のアカウントが要ります。設計は Workers Free プラン�
 ```sh
 cd apps/server
 pnpm exec wrangler login
-cp .dev.vars.example .prod.vars   # SESSION_SECRET を新しいランダムな値にする。必須の secret はこの 1 つだけ
-pnpm run deploy
+# 最初の 1 回だけ: 必須の secret (SESSION_SECRET の 1 つだけ) をファイルで一緒に送り、送ったら消す
+(umask 077; printf 'SESSION_SECRET=%s\n' "$(openssl rand -base64 32)" > .prod.vars)
+pnpm run build && pnpm exec wrangler deploy --secrets-file .prod.vars
+rm .prod.vars
 ```
 
-`pnpm run deploy` は投稿ページをビルドし、Worker と secret を送ります。終わると `https://gayagaya.<サブドメイン>.workers.dev` のような URL が出ます。
+終わると `https://gayagaya.<サブドメイン>.workers.dev` のような URL が出ます。
+secret は Cloudflare に残るので、2 回目からは `pnpm run deploy` だけで済みます (投稿ページをビルドして Worker を送ります)。手元に secret のファイルは要りません。
+まだ無い Worker へ必須の secret 無しでデプロイすると断られるため、最初だけファイルで一緒に送ります。
 その URL を指定して、リポジトリ直下でアプリをビルドします。
 
 ```sh
@@ -121,14 +125,14 @@ dmg は `apps/desktop/out/make/dmg/arm64/` にできます。
 1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) で、種類が **ウェブ アプリケーション** の OAuth クライアント ID を作ります。
 2. 承認済みのリダイレクト URI に `<サーバーのオリジン>/api/auth/google/callback` を入れます。例: `https://gayagaya.<サブドメイン>.workers.dev/api/auth/google/callback`。
    ローカルの開発では `http://localhost:5180/api/auth/google/callback` です。
-3. クライアント ID と secret を `apps/server/.prod.vars` (ローカルは `.dev.vars`) に入れて、もう一度デプロイします。
+3. クライアント ID と secret を、`apps/server` で Cloudflare に登録します。値は聞かれたときに貼ります。登録するとすぐに効き、デプロイし直す必要はありません。
 
-   ```
-   GOOGLE_CLIENT_ID=<クライアント ID>
-   GOOGLE_CLIENT_SECRET=<クライアント secret>
+   ```sh
+   pnpm exec wrangler secret put GOOGLE_CLIENT_ID
+   pnpm exec wrangler secret put GOOGLE_CLIENT_SECRET
    ```
 
-   `.prod.vars` に入れなかった secret は、前のデプロイの値が残ります (`--secrets-file` は追加で効きます)。Google の値を変えるときだけ `.prod.vars` に入れてください。`wrangler.jsonc` は両方を宣言していないので、デプロイで空の値に置き換わることはありません。ローカルの開発では `vite.config.ts` が開発サーバーのときだけ宣言し、`.dev.vars` から読みます。
+   登録した secret は、そのあとのデプロイでも残ります。`wrangler.jsonc` は両方を宣言していないので、デプロイで空の値に置き換わることはありません。ローカルの開発では `apps/server/.dev.vars` に `GOOGLE_CLIENT_ID=` と `GOOGLE_CLIENT_SECRET=` の 2 行で入れます (`vite.config.ts` が開発サーバーのときだけ宣言し、`.dev.vars` から読みます)。
 4. アプリで「Create room」の前に **Require Google sign-in** をチェックし、必要なら許可するドメインをカンマ区切りで入れます。
 
 参加者は Google でログインしてから、いつもどおりニックネームを決めます。サーバーは Google アカウントの検証済みのメールのドメインを確かめ、そのあとでメールアドレスを捨てます。

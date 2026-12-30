@@ -610,8 +610,10 @@ macOS では窓を全部閉じてもアプリは終わらず、コメントの�
 ## 9. 設定と secret
 
 - 必須の secret は `SESSION_SECRET` だけ (参加者の cookie とホストのチケットの署名鍵、IP の鍵 (→ 4.6) の HMAC の鍵。`openssl rand -base64 32`)。変えると、IP ごとの記録は別の鍵になって引き継がれず、その分の上限は戻る。`wrangler.jsonc` の `secrets.required` に並べ、無ければ起動しないようにする
-- Google の 2 つ (`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`。→ 5.4) は任意で、`secrets.required` には並べない (並べると、設定していないデプロイが断られる)。かわりに `wrangler.jsonc` の `vars` に空文字で宣言する。`secrets.required` を定義すると、`.dev.vars` と環境変数からは、`vars` に無い名前と必須でない名前が読まれず、ローカルの開発では Google ログインを有効にできないため (開発サーバーで確かめた)。デプロイでは `--secrets-file` の値が、同じ名前の空の値を置き換える (wrangler のコードで確かめたが、実際のデプロイは未確認)。生成される `Env` の型は、この 2 つを空文字の型 (`""`) にする
-- ローカルは `.dev.vars` (`.dev.vars.example` をコミットし、`.dev.vars` は `.gitignore`)。本番の値は gitignore 済みの `apps/server/.prod.vars` に置き、デプロイのときに `wrangler deploy --secrets-file` で Cloudflare へ直接送る。GitHub には置かない
+- Google の 2 つ (`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`。→ 5.4) は任意で、`secrets.required` には並べない (並べると、設定していないデプロイが断られる)。`wrangler.jsonc` の `vars` にも書かない (空文字で書くと、デプロイのたびに登録済みの secret を空の値で置き換える)。`secrets.required` を定義すると、`.dev.vars` と環境変数からは、`vars` に無い名前と必須でない名前が読まれず、ローカルの開発では Google ログインを有効にできない (開発サーバーで確かめた)。そこで `vite.config.ts` が、開発サーバーのときだけ空の `vars` として宣言する。生成される `Env` の型にこの 2 つは載らないので、読む側 (`googleConfig.ts`) が任意の値として扱う
+- ローカルは `.dev.vars` (`.dev.vars.example` をコミットし、`.dev.vars` は `.gitignore`)。本番の値は Cloudflare に登録した secret だけに置き、手元のファイルにも GitHub にも置かない。`pnpm run deploy` は `wrangler deploy` で、登録済みの secret をそのまま引き継ぐ (wrangler は必須の secret を「前のデプロイから引き継ぐ」指定で送り、任意の secret も消さない。wrangler 4.171.0 のコードで確かめた)。Google の 2 つは `wrangler secret put` で登録する
+- まだ無い Worker へ必須の secret 無しでデプロイすると断られる。そのため最初の 1 回だけ、`SESSION_SECRET` を書いたファイルを `wrangler deploy --secrets-file` で一緒に送り、送ったら消す
+- 採らなかった案: 毎回 `--secrets-file .prod.vars` でデプロイする (以前の形)。本番の secret が手元のディスクに平文で残り続ける
 - デプロイは手元の端末から `pnpm run deploy` で行う (本人の指示)。CI からは行わない。手順は README の「Cloudflare にデプロイする」
 - 採らなかった案: 手動実行の GitHub Actions でデプロイする (conf-board と同じ形)。secret を GitHub に登録する必要があり、OSS として他の人が自分のアカウントへ出すときにも同じ設定を求めることになる
 - 開発サーバーのポートは 5180 (`strictPort`)。5173 だと、Electron Forge の renderer 用の開発サーバーとポートを取り合い、起動の順番で動かなくなっていたため
