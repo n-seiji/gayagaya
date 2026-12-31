@@ -5,12 +5,10 @@ import {
 } from "@gayagaya/shared";
 import * as v from "valibot";
 
-const encoder = new TextEncoder();
-
 export const jsonResponse = (data: unknown, status = 200): Response =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff" },
   });
 
 /** `message` は英語の文 (ログと古いアプリ向け)。画面の文は、`code` を見て受け取った側が選ぶ。 */
@@ -24,6 +22,20 @@ export const roomNotFound = (): Response =>
 export const isLimitError = (error: unknown): boolean => {
   const message = error instanceof Error ? error.message : String(error);
   return /exceeded/i.test(message);
+};
+
+const CSP_HEADER = "Content-Security-Policy";
+
+/** CSP (`public/_headers`) の接続先に、このホストの wss: を足した応答を返す。CSP が無ければ (開発サーバー) 何も変えない。 */
+export const allowSocket = (response: Response, host: string): Response => {
+  const csp = response.headers.get(CSP_HEADER);
+  if (csp === null) return response;
+  const copy = new Response(response.body, response);
+  copy.headers.set(
+    CSP_HEADER,
+    csp.replace("connect-src 'self'", `connect-src 'self' wss://${host}`),
+  );
+  return copy;
 };
 
 const FOREIGN_ORIGIN_MESSAGE = "Request blocked: the origin doesn't match.";
@@ -50,6 +62,25 @@ export const rejectForeignOriginIfPresent = (request: Request): Response | null 
 
 const INVALID_BODY_MESSAGE = "The request isn't valid.";
 
+/** 本文を読む。上限を超えたら、そこで読むのをやめて null を返す (Content-Length の無い本文を、全部メモリに載せないため)。 */
+const readBody = async (request: Request): Promise<string | null> => {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > MAX_REQUEST_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+};
+
 /**
  * サイズ上限つきで JSON を読み、スキーマで検証する。失敗したら返すべき 4xx の Response を返す。
  * `emptyBodyAs` を渡すと、本文が空のときはその値を本文として検証する (本文を省略できる API 用)。
@@ -67,8 +98,8 @@ export const parseJsonBody = async <T extends v.GenericSchema>(
   });
   const contentLength = request.headers.get("Content-Length");
   if (contentLength && Number(contentLength) > MAX_REQUEST_BODY_BYTES) return tooLarge();
-  const rawText = await request.text();
-  if (encoder.encode(rawText).length > MAX_REQUEST_BODY_BYTES) return tooLarge();
+  const rawText = await readBody(request);
+  if (rawText === null) return tooLarge();
 
   let body: unknown;
   try {

@@ -131,12 +131,15 @@ export const createPostForm = (
 ): PostForm => {
   let flow = initialFlow;
   let busy = false;
+  // 送り始めてから本文を触ったか。文字列の比較では、同じ文を打ち直した次のコメントを見分けられない。
+  let editedSinceSend = false;
 
   const form = element("form", "card post-card");
   const title = element("h2", "card-title", t.formTitle);
   title.id = "post-card-title";
   form.setAttribute("aria-labelledby", title.id);
   const composer = createComposer(() => {
+    editedSinceSend = true;
     refreshSubmit();
   });
   // 枠と点は画面になじむ色 (uiColor)、飛ぶ文字は発表者の画面に流れる色 (color) を使う。
@@ -157,10 +160,13 @@ export const createPostForm = (
   }
   refreshSubmit();
 
-  const resetAfterSend = (): void => {
-    composer.setText("");
-    superchat.set(undefined);
-    composer.setSuperchatColor(undefined);
+  /** 送っている間に書いた次の本文と、選び直した金額は残す。同じ金額のままなら、二重に送らないよう必ず戻す。 */
+  const resetAfterSend = (sentAmount: SuperchatAmount | undefined): void => {
+    if (!editedSinceSend) composer.setText("");
+    if (superchat.get() === sentAmount) {
+      superchat.set(undefined);
+      composer.setSuperchatColor(undefined);
+    }
   };
 
   const submit = async (): Promise<void> => {
@@ -174,6 +180,7 @@ export const createPostForm = (
       color: superchatOf(amount)?.color,
     };
     busy = true;
+    editedSinceSend = false;
     refreshSubmit();
     error.show("");
     const result = await postComment(roomId, publicKey, {
@@ -191,9 +198,10 @@ export const createPostForm = (
       return;
     }
     flyOff(sent);
-    resetAfterSend();
+    resetAfterSend(amount);
     refreshSubmit();
-    submitButton.flashSent();
+    // 次の本文が残っているときに「送った」と出すと、それを送ったように見える。
+    if (!editedSinceSend) submitButton.flashSent();
   };
 
   form.addEventListener("submit", (event) => {
