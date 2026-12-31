@@ -49,12 +49,18 @@ const rowToComment = (row: CommentRow): SealedComment => ({
 
 /**
  * ホストアプリがまだ受け取り確認 (ack) していないコメントの待ち行列。
- * seq は AUTOINCREMENT にして、ack や上限で消えた番号を再利用しない
- * (アプリが「seq N まで受け取った」と言えば、それより後は必ず新しいコメントだと言えるようにする)。
+ * seq は ack や上限で消えた番号を再利用しない (アプリが「seq N まで受け取った」と言えば、それより後は必ず新しいコメントだと言えるようにする)。
+ * AUTOINCREMENT にすると 1 件ごとに sqlite_sequence も書き換わって書き込みが 1 行増えるので、
+ * 採番はここで行う: 時刻 (ミリ秒) と「直前の seq + 1」の大きい方。
+ * 休止から戻っても、時刻は休止の前に付けた seq より大きい (休止には数秒の無通信が要る)。
  */
 export class CommentQueue {
   // 列を足す前のテーブルかどうかを、このインスタンスで確かめたか。休止から戻るたびに 1 度だけ見る。
   private columnsChecked = false;
+  // 預かり中の clientId -> seq。seq の小さい順。重複と上限の判定のたびに表を読まないよう、最初に使うとき 1 度だけ読み込む。
+  private index: Map<string, number> | null = null;
+  // 最後に採った seq。全部 ack して索引が空になっても、次の採番がこれを下回らないようにする。
+  private lastSeq = 0;
 
   constructor(
     private readonly sql: SqlStorage,
@@ -65,9 +71,9 @@ export class CommentQueue {
   init(): void {
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS comments (
-        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        seq INTEGER PRIMARY KEY,
         id TEXT NOT NULL,
-        client_id TEXT NOT NULL UNIQUE,
+        client_id TEXT NOT NULL,
         user_id TEXT NOT NULL,
         user_name TEXT NOT NULL,
         body TEXT NOT NULL,
@@ -84,6 +90,7 @@ export class CommentQueue {
   /**
    * 大きさの列を足す前に作ったテーブル (配備の時点で開いていたルーム) に、列を足す。ルームは 24 時間で消えるので、
    * 移行の仕組みは持たず、ここだけで足りる。テーブルの無い (存在しない) ルームでは何も作らない。
+   * 古いテーブルは AUTOINCREMENT と UNIQUE のままだが、seq を明示して入れるので、そのまま使える。
    */
   private ensureColumns(): void {
     if (this.columnsChecked) return;
@@ -100,30 +107,48 @@ export class CommentQueue {
     this.columnsChecked = true;
   }
 
+  /** 索引を返す。最初の 1 度だけテーブルから読む。 */
+  private loadIndex(): Map<string, number> {
+    this.ensureColumns();
+    if (this.index) return this.index;
+    const rows = this.sql
+      .exec<{ seq: number; client_id: string }>("SELECT seq, client_id FROM comments ORDER BY seq")
+      .toArray();
+    this.index = new Map(rows.map((row) => [row.client_id, row.seq]));
+    this.lastSeq = rows.at(-1)?.seq ?? 0;
+    return this.index;
+  }
+
   /** 追加して返す。上限を超えたぶんは古いものから捨てる。 */
   enqueue(user: SessionUser, input: CreateCommentInput, now: number): SealedComment {
-    this.ensureColumns();
+    const index = this.loadIndex();
     const id = crypto.randomUUID();
-    const row = this.sql
-      .exec<{ seq: number }>(
-        "INSERT INTO comments (id, client_id, user_id, user_name, body, direction, superchat_amount, flow_speed, text_size, created_at) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
-        id,
-        input.clientId,
-        user.id,
-        user.name,
-        input.body,
-        input.direction,
-        input.superchatAmount ?? null,
-        input.flowSpeed,
-        input.textSize,
-        now,
-      )
-      .one();
+    const seq = Math.max(now, this.lastSeq + 1);
     this.sql.exec(
-      "DELETE FROM comments WHERE seq IN (SELECT seq FROM comments ORDER BY seq DESC LIMIT -1 OFFSET ?)",
-      this.maxQueued,
+      "INSERT INTO comments (seq, id, client_id, user_id, user_name, body, direction, superchat_amount, flow_speed, text_size, created_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      seq,
+      id,
+      input.clientId,
+      user.id,
+      user.name,
+      input.body,
+      input.direction,
+      input.superchatAmount ?? null,
+      input.flowSpeed,
+      input.textSize,
+      now,
     );
+    index.set(input.clientId, seq);
+    this.lastSeq = seq;
+
+    // 古い方から、上限を超えたぶんだけ捨てる。
+    let excess = index.size - this.maxQueued;
+    for (const queued of index.values()) {
+      if (excess <= 0) break;
+      excess -= 1;
+      if (excess === 0) this.ack(queued);
+    }
     return {
       id,
       body: input.body,
@@ -131,7 +156,7 @@ export class CommentQueue {
       superchatAmount: input.superchatAmount ?? null,
       flowSpeed: input.flowSpeed,
       textSize: input.textSize,
-      seq: row.seq,
+      seq,
       createdAt: now,
       user,
     };
@@ -139,9 +164,10 @@ export class CommentQueue {
 
   /** 預かり中のコメントを clientId で探す。ack 済みで消えたものは見つからない。 */
   findByClientId(clientId: string): SealedComment | null {
-    this.ensureColumns();
+    const seq = this.loadIndex().get(clientId);
+    if (seq === undefined) return null;
     const row = this.sql
-      .exec<CommentRow>(`SELECT ${COLUMNS} FROM comments WHERE client_id = ?`, clientId)
+      .exec<CommentRow>(`SELECT ${COLUMNS} FROM comments WHERE seq = ?`, seq)
       .toArray()[0];
     return row ? rowToComment(row) : null;
   }
@@ -158,5 +184,11 @@ export class CommentQueue {
   /** seq 以下をすべて消す。 */
   ack(seq: number): void {
     this.sql.exec("DELETE FROM comments WHERE seq <= ?", seq);
+    // 索引をまだ読んでいなければ、読むときにテーブルから作るので合わせる必要は無い。
+    if (!this.index) return;
+    for (const [clientId, queued] of this.index) {
+      if (queued > seq) break;
+      this.index.delete(clientId);
+    }
   }
 }
