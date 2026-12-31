@@ -4,12 +4,15 @@ on:
   pull_request:
   push:
     branches: [main]
+  # release.yml runs this same check on the commit it is about to release.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # In a called run github.workflow is the caller, so a release and the push to main do not cancel each other.
+  group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
