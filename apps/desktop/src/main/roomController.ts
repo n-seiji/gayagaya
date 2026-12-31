@@ -147,9 +147,9 @@ export class RoomController {
 
   /** `rawOptions` は操作窓から来た値なので、使う前にここで検証する。 */
   async createRoom(rawOptions?: unknown): Promise<void> {
-    if (!this.deps.server.ok) return;
+    if (!this.deps.server.ok || this.isCreating()) return;
     this.dispatch({ type: "create-requested" });
-    if (this.state.kind !== "creating") return;
+    if (!this.isCreating()) return;
     try {
       const options = parseCreateRoomOptions(rawOptions, this.deps.texts);
       if (!(await this.deps.store.canPersist())) {
@@ -191,6 +191,7 @@ export class RoomController {
     await this.deps.store.clear();
     this.detachRoom();
     this.dispatch({ type: "end" });
+    this.deps.emitOverlay({ type: "room-left" });
     this.broadcastHistory();
   }
 
@@ -272,6 +273,10 @@ export class RoomController {
     return { ...room, joinUrl: joinUrlFor(origin, room.roomId) };
   }
 
+  private isCreating(): boolean {
+    return this.state.kind === "creating";
+  }
+
   /** dispatch のあとに状態を見直すための入口 (型の絞り込みが古いまま残らないようにする)。 */
   private isConnecting(): boolean {
     return this.state.kind === "connecting";
@@ -300,6 +305,7 @@ export class RoomController {
   }
 
   private async attachRoom(room: RoomSession): Promise<void> {
+    this.deps.emitOverlay({ type: "room-left" });
     try {
       this.log = await openCommentLog(path.join(this.deps.roomsDir, `${room.roomId}.ndjson`));
     } catch (error) {

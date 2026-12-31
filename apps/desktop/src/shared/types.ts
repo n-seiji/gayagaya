@@ -131,6 +131,8 @@ export type OverlayEvent = Readonly<
   | { type: "comment"; comment: Comment }
   | { type: "reaction"; counts: ReactionCounts }
   | { type: "quiz"; view: QuizView | null }
+  // ルームを離れた、または別のルームに替わった。前のルームの高額スパチャの順番待ちを捨てる。`history` では捨てない (削除や再接続でも届くため)。
+  | { type: "room-left" }
   // 効果音を鳴らしてよいか。「Sound」の設定と、窓が見えているかを main が合わせて送る。
   | { type: "sound"; enabled: boolean }
   // 窓が載るディスプレイの上端 (全画面を通した y)。見える高さを、窓の `screenY` との差で測るのに使う。

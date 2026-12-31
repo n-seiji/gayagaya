@@ -65,4 +65,38 @@ describe("createSpotlightQueue", () => {
     vi.advanceTimersByTime(1);
     expect(dismiss).toHaveBeenCalledTimes(1);
   });
+
+  it("clear すると、出ているカードを片付け、順番待ちのカードは出さない", () => {
+    const dismiss = vi.fn();
+    const shown: string[] = [];
+    const queue = createSpotlightQueue<string>((item) => {
+      shown.push(item);
+      return dismiss;
+    }, DISPLAY_MS);
+    queue.enqueue("old-1");
+    queue.enqueue("old-2");
+    queue.clear();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(DISPLAY_MS * 3);
+    expect(shown).toEqual(["old-1"]);
+  });
+
+  it("clear のあとに届いたカードは待たずに出て、前の表示の古いタイマーでは進まない", () => {
+    const shown: { item: string; waited: boolean }[] = [];
+    const queue = createSpotlightQueue<string>((item, waited) => {
+      shown.push({ item, waited });
+      return () => {};
+    }, DISPLAY_MS);
+    queue.enqueue("old");
+    vi.advanceTimersByTime(DISPLAY_MS - 1000);
+    queue.clear();
+    queue.enqueue("new-1");
+    queue.enqueue("new-2");
+    // 古いカードのタイマーは、ここで切れるはずだった。
+    vi.advanceTimersByTime(1000);
+    expect(shown.map((s) => s.item)).toEqual(["old", "new-1"]);
+    expect(shown[1]?.waited).toBe(false);
+    vi.advanceTimersByTime(DISPLAY_MS - 1000);
+    expect(shown.map((s) => s.item)).toEqual(["old", "new-1", "new-2"]);
+  });
 });

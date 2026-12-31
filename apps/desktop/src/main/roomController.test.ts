@@ -370,7 +370,10 @@ describe("RoomController", () => {
       const [first] = await addTwo(controller);
       await controller.startPreparedQuiz(first as string);
       controller.closeQuizNow();
+      // サーバーは 1 秒以内の続けての出題を捨てるので、ホストも間隔を空けないと出さない。
+      const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
       await controller.startPreparedQuiz(first as string);
+      now.mockRestore();
 
       const opens = socket.frames
         .map((frame) => JSON.parse(frame) as { type: string; quizId: string })
@@ -391,6 +394,17 @@ describe("RoomController", () => {
       await controller.startPreparedQuiz(first as string);
       expect((await controller.startPreparedQuiz(second as string)).ok).toBe(false);
       expect(lastList().askedIds).toEqual([first]);
+    });
+
+    it("前の出題から間もなく断られた出題は、サーバーへ送らず、「出した」に入れない", async () => {
+      const { controller, socket } = await start();
+      const [first, second] = await addTwo(controller);
+      await controller.startPreparedQuiz(first as string);
+      controller.closeQuizNow();
+      expect((await controller.startPreparedQuiz(second as string)).ok).toBe(false);
+      expect(lastList().askedIds).toEqual([first]);
+      const frames = socket.frames.map((frame) => JSON.parse(frame) as { type: string });
+      expect(frames.filter((f) => f.type === "quiz-open")).toHaveLength(1);
     });
 
     it("無い ID の出題は断る", async () => {
@@ -453,6 +467,76 @@ describe("RoomController", () => {
       });
       expect(lastList().quizzes).toEqual([]);
     });
+  });
+
+  describe("前のルームの表示", () => {
+    it("ルームを終えたら、オーバーレイに前のルームの表示を片付けさせる", async () => {
+      const { controller } = await start();
+      overlay = [];
+      await controller.endRoom();
+      expect(overlay.filter((e) => e.type === "room-left")).toHaveLength(1);
+    });
+
+    it("新しいルームに付け替えたら、そのルームの履歴を送る前に片付けさせる", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: URL) =>
+          url.pathname === "/api/rooms"
+            ? Response.json(
+                {
+                  roomId: "created-room-0123456789",
+                  hostKey: "k",
+                  joinUrl: "",
+                  expiresAt: Date.now() + 3_600_000,
+                },
+                { status: 201 },
+              )
+            : Response.json({ ticket: "t" }),
+        ),
+      );
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const controller = newController(roomStore({ load: async () => null }));
+      await controller.start();
+      overlay = [];
+      await controller.createRoom();
+      const types = overlay.map((e) => e.type);
+      expect(types.indexOf("room-left")).toBeGreaterThanOrEqual(0);
+      expect(types.indexOf("room-left")).toBeLessThan(types.indexOf("history"));
+    });
+
+    it("コメントの削除や再接続の snapshot では片付けさせない", async () => {
+      const { socket, controller } = await start();
+      overlay = [];
+      await deliver(socket, { type: "snapshot", comments: [await sealed(1)] });
+      await controller.deleteComment("c-1");
+      expect(overlay.filter((e) => e.type === "history").length).toBeGreaterThan(0);
+      expect(overlay.filter((e) => e.type === "room-left")).toEqual([]);
+    });
+  });
+
+  it("ルームの作成中にもう一度頼まれても、2 つ目は作らない", async () => {
+    const created: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: URL) => {
+        if (url.pathname !== "/api/rooms") return Response.json({ ticket: "t" });
+        created.push(url.pathname);
+        return Response.json(
+          {
+            roomId: "created-room-0123456789",
+            hostKey: "k",
+            joinUrl: "",
+            expiresAt: Date.now() + 3_600_000,
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const controller = newController(roomStore({ load: async () => null }));
+    await controller.start();
+    await Promise.all([controller.createRoom(), controller.createRoom()]);
+    expect(created).toHaveLength(1);
   });
 
   it("リアクションはオーバーレイにだけ送る", async () => {

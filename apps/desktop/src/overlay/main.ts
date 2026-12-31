@@ -106,6 +106,8 @@ window.gayagaya.onOverlayEvent((event) => {
     const result = applyMilestoneComment(milestoneTrackingState, event.comment);
     milestoneTrackingState = result.state;
     if (result.milestone !== null) celebrateMilestone(result.milestone);
+  } else if (event.type === "room-left") {
+    spotlight.clear();
   } else if (event.type === "sound") {
     sound.setEnabled(event.enabled);
   } else if (event.type === "display") {

@@ -68,7 +68,7 @@ const exitFrames = (reduced: boolean): Keyframe[] =>
 export const createSpotlightLayer = (
   stage: HTMLElement,
   hooks: { onShow: () => void },
-): { enqueue(comment: Comment): void } => {
+): { enqueue(comment: Comment): void; clear(): void } => {
   const present = (
     comment: Comment & { superchatAmount: number },
     waited: boolean,
@@ -98,5 +98,5 @@ export const createSpotlightLayer = (
     queue.enqueue({ ...comment, superchatAmount: comment.superchatAmount });
   };
 
-  return { enqueue };
+  return { enqueue, clear: queue.clear };
 };

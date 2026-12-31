@@ -1,4 +1,5 @@
 import {
+  QUIZ_OPEN_MIN_INTERVAL_MS,
   type Comment,
   quizChoicesFor,
   type HostMessage,
@@ -45,6 +46,12 @@ const SUPERCHAT_RANKING_COUNT = 5;
 /** 発表で名前を並べる正解者の数。超えた分は人数だけ出す。 */
 const MAX_WINNER_NAMES = 10;
 
+/**
+ * サーバーは前の出題から `QUIZ_OPEN_MIN_INTERVAL_MS` 未満の出題を黙って捨てる。回線の揺れで届く間隔が縮んでも
+ * 捨てられないよう、ホスト側ではこの分だけ余分に空ける。
+ */
+const QUIZ_OPEN_MARGIN_MS = 500;
+
 export type QuizControllerDeps = Readonly<{
   texts: MainTexts;
   /** ホストの WebSocket がつながっているか。出題はつながっているときだけ始められる。 */
@@ -86,6 +93,7 @@ export class QuizController {
   private notice: string | null = null;
   // 最後に届いた、つながっている参加者の数。サーバーは接続した直後と増減のたびに送るので、ここは最新の値になる。
   private participants = 0;
+  private lastOpenAt: number | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly deps: QuizControllerDeps) {}
@@ -108,6 +116,7 @@ export class QuizController {
     const parsed = parseQuizInput(raw, this.deps.texts.quizInput);
     if (!parsed.ok) return parsed;
     if (!this.deps.isConnected()) return { ok: false, message: this.deps.texts.quizNotConnected };
+    if (this.openedTooRecently()) return { ok: false, message: this.deps.texts.quizOpenTooSoon };
 
     const id = this.deps.newId();
     const durationMs = parsed.input.seconds * 1000;
@@ -120,12 +129,22 @@ export class QuizController {
     if (!sent) return { ok: false, message: this.deps.texts.quizSendFailed };
 
     this.clearTimer();
-    this.setNotice(null);
+    // ショートカットやメニューバーで断った理由は main.ts が直接出していて、ここの notice には無い。変化を見ずに消す。
+    this.notice = null;
+    this.deps.emitControl({ type: "quiz-notice", message: null });
     const closesAt = this.deps.now() + durationMs;
+    this.lastOpenAt = this.deps.now();
     this.open = { id, input: parsed.input, closesAt, durationMs, answers: new Map() };
     this.timer = setTimeout(() => this.close(), durationMs + QUIZ_CLOSE_GRACE_MS);
     this.show({ kind: "open", closesAt, durationMs, answerCount: 0 }, this.openView(this.open));
     return { ok: true };
+  }
+
+  private openedTooRecently(): boolean {
+    return (
+      this.lastOpenAt !== undefined &&
+      this.deps.now() - this.lastOpenAt < QUIZ_OPEN_MIN_INTERVAL_MS + QUIZ_OPEN_MARGIN_MS
+    );
   }
 
   /** サーバーから届いた、つながっている参加者の数。出題中だけ、画面の「まだ答えていない人」を出し直す。 */
@@ -229,6 +248,7 @@ export class QuizController {
     this.open = undefined;
     this.board = emptyScoreboard;
     this.participants = 0;
+    this.lastOpenAt = undefined;
     this.setNotice(null);
     this.show({ kind: "idle" }, null);
   }
