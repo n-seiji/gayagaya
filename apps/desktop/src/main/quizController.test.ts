@@ -30,6 +30,8 @@ let connected: boolean;
 let sendOk: boolean;
 let ids: number;
 let quiz: QuizController;
+/** 単調時計。既定では端末の時計と同じだけ進み、時計だけが戻るテストでは別に動かす。 */
+let monotonicSkew: number;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -40,6 +42,7 @@ beforeEach(() => {
   connected = true;
   sendOk = true;
   ids = 0;
+  monotonicSkew = 0;
   quiz = new QuizController({
     texts: mainDictionaries.en,
     isConnected: () => connected,
@@ -50,6 +53,7 @@ beforeEach(() => {
     emitControl: (event) => control.push(event),
     emitOverlay: (event) => overlay.push(event),
     now: () => Date.now(),
+    monotonicNow: () => Date.now() + monotonicSkew,
     newId: () => `quiz-id-${String((ids += 1)).padStart(4, "0")}`,
   });
 });
@@ -651,6 +655,16 @@ describe("出題の間隔", () => {
     quiz.start(START);
     quiz.closeNow();
     vi.advanceTimersByTime(GAP_MS);
+    expect(quiz.start(START)).toEqual({ ok: true });
+  });
+
+  it("端末の時計が戻っても、実際に間隔が空いていれば出せる", () => {
+    quiz.start(START);
+    quiz.closeNow();
+    vi.advanceTimersByTime(GAP_MS);
+    // 端末の時計だけが 2 分戻る。単調時計は戻らない。
+    vi.setSystemTime(Date.now() - 120_000);
+    monotonicSkew = 120_000;
     expect(quiz.start(START)).toEqual({ ok: true });
   });
 

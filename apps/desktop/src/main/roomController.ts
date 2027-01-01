@@ -40,16 +40,27 @@ export type RoomControllerDeps = Readonly<{
 }>;
 
 /**
+ * ルーム 1 つぶんの持ち物。コメントの処理は、受け取った時点のものを掴んで最後まで使う。
+ * ルームが切り替わったあとも、処理中のコメントは元の記録へ書き終えるが、表示・ack・状態の変更は `current` のあいだだけ。
+ */
+type HeldRoom = {
+  readonly roomId: string;
+  readonly hostKey: string;
+  readonly keys: RoomKeys;
+  log: CommentLog | undefined;
+  lastAcked: number;
+  /** ルームごとに分ける (旧ルームの遅い追記で、新しいルームの処理を待たせない)。 */
+  queue: Promise<void>;
+  current: boolean;
+};
+
+/**
  * ルームの状態・コメントの記録・サーバーとの接続をひとまとめに持つ、main プロセスの唯一の持ち主。
  * renderer は表示するだけで、鍵にも通信にも触れない。
  */
 export class RoomController {
   private state: RoomState = initialRoomState;
-  private hostKey: string | undefined;
-  private keys: RoomKeys | undefined;
-  private log: CommentLog | undefined;
-  private lastAcked = 0;
-  private ingestQueue: Promise<void> = Promise.resolve();
+  private held: HeldRoom | undefined;
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly connection: HostConnection;
   private readonly quiz: QuizController;
@@ -69,12 +80,13 @@ export class RoomController {
       emitControl: deps.emitControl,
       emitOverlay: deps.emitOverlay,
       now: () => Date.now(),
+      monotonicNow: () => performance.now(),
       newId: () => crypto.randomUUID(),
     });
     this.connection = new HostConnection({
       onEvent: (event) => this.handleServerEvent(event),
       onStatus: (status) => {
-        if (status === "connecting") this.lastAcked = 0;
+        if (status === "connecting" && this.held) this.held.lastAcked = 0;
         this.dispatch({ type: SOCKET_EVENT[status] });
       },
       onUnauthorized: () =>
@@ -88,7 +100,7 @@ export class RoomController {
   initialControlEvents(): readonly ControlEvent[] {
     return [
       { type: "state", state: this.state },
-      { type: "history", comments: this.log?.comments() ?? [] },
+      { type: "history", comments: this.held?.log?.comments() ?? [] },
       ...this.quiz.controlEvents(),
       this.quizzes.controlEvent(),
       // 壊れた一覧を読めなかった理由は、窓が読み込み直しても見えるように、ここで毎回出す。
@@ -98,7 +110,10 @@ export class RoomController {
 
   initialOverlayEvents(): readonly OverlayEvent[] {
     const quiz = this.quiz.overlayEvent();
-    return [{ type: "history", comments: this.log?.comments() ?? [] }, ...(quiz ? [quiz] : [])];
+    return [
+      { type: "history", comments: this.held?.log?.comments() ?? [] },
+      ...(quiz ? [quiz] : []),
+    ];
   }
 
   /** 起動時に 1 回。保存されたルームがあれば、期限内なら再接続する。 */
@@ -119,19 +134,22 @@ export class RoomController {
       });
       return;
     }
-    if (!stored) return;
+    if (!stored) {
+      this.dispatch({ type: "no-saved-room" });
+      return;
+    }
+    let keys: RoomKeys;
     try {
-      this.keys = await restoreRoomKeys(stored.keys);
+      keys = await restoreRoomKeys(stored.keys);
     } catch (error) {
       console.error(error);
       this.dispatch({ type: "storage-failed", message: this.deps.texts.loadFailed });
       return;
     }
-    this.hostKey = stored.hostKey;
     const room = this.sessionOf(stored.room);
     this.dispatch({ type: "restore", room, now: Date.now() });
-    await this.attachRoom(room);
-    if (this.isConnecting()) this.connect(room);
+    const held = heldRoom(room, stored.hostKey, keys);
+    if ((await this.attachRoom(held, room)) && this.isConnecting()) this.connect(room);
   }
 
   /** 操作窓が、Google ログインの選択肢を出すか決めるために聞く。分からなければ null (操作窓は出さず、あとで聞き直す)。 */
@@ -150,6 +168,9 @@ export class RoomController {
     if (!this.deps.server.ok || this.isCreating()) return;
     this.dispatch({ type: "create-requested" });
     if (!this.isCreating()) return;
+    // 以後、旧ルームの記録の読み込みや追記の結果では、作成中の状態を変えない (変えてよいのは、この作成の結果だけ)。
+    // 旧ルームの一覧と記録は、作成に失敗したときのために、新しい記録に付け替えるまで残す。
+    if (this.held) this.held.current = false;
     try {
       const options = parseCreateRoomOptions(rawOptions, this.deps.texts);
       if (!(await this.deps.store.canPersist())) {
@@ -170,9 +191,7 @@ export class RoomController {
       const room = this.sessionOf(stored.room);
       await this.deps.store.save(stored);
       this.resetQuiz();
-      this.hostKey = created.hostKey;
-      this.keys = keys;
-      await this.attachRoom(room);
+      await this.attachRoom(heldRoom(room, created.hostKey, keys), room);
       this.dispatch({ type: "created", room });
       if (this.isConnecting()) this.connect(room);
     } catch (error) {
@@ -186,9 +205,17 @@ export class RoomController {
 
   /** 今のルームを手元から外す。サーバーのコピーは期限で消える。コメントの記録は残す。 */
   async endRoom(): Promise<void> {
-    this.connection.stop();
-    this.resetQuiz();
-    await this.deps.store.clear();
+    const before = this.state;
+    this.dispatch({ type: "end-requested" });
+    if (this.state === before) return;
+    try {
+      await this.deps.store.clear();
+    } catch (error) {
+      // ルームを持ったまま残すので、鍵はまだ手元にある。保存エラーから、終了をやり直せる。
+      console.error(error);
+      this.dispatch({ type: "storage-failed", message: this.deps.texts.endFailed });
+      throw error;
+    }
     this.detachRoom();
     this.dispatch({ type: "end" });
     this.deps.emitOverlay({ type: "room-left" });
@@ -235,7 +262,7 @@ export class RoomController {
   }
 
   showSuperchatRanking(): void {
-    this.quiz.showSuperchatRanking(this.log?.comments() ?? []);
+    this.quiz.showSuperchatRanking(this.held?.log?.comments() ?? []);
   }
 
   hideQuiz(): void {
@@ -243,7 +270,12 @@ export class RoomController {
   }
 
   async deleteComment(id: string): Promise<void> {
-    await this.log?.remove(id);
+    const log = this.held?.log;
+    // ルームを切り替える直前に押された削除は、切り替わったあとに届くことがある。消していないのに成功にしない。
+    if (!log?.comments().some((comment) => comment.id === id)) {
+      throw new UserFacingError(this.deps.texts.commentGone);
+    }
+    await log.remove(id);
     this.broadcastHistory();
   }
 
@@ -254,7 +286,7 @@ export class RoomController {
   /** 書き出す内容の元。ルームが無ければ null。 */
   exportSource(): Readonly<{ room: RoomSession; comments: readonly Comment[] }> | null {
     const room = roomOf(this.state);
-    return room && this.log ? { room, comments: this.log.comments() } : null;
+    return room && this.held?.log ? { room, comments: this.held.log.comments() } : null;
   }
 
   stop(): void {
@@ -283,11 +315,11 @@ export class RoomController {
   }
 
   private connect(room: RoomSession): void {
-    if (!this.deps.server.ok || this.hostKey === undefined) return;
+    if (!this.deps.server.ok || this.held === undefined) return;
     this.connection.start({
       serverUrl: this.deps.server.origin,
       roomId: room.roomId,
-      hostKey: this.hostKey,
+      hostKey: this.held.hostKey,
     });
   }
 
@@ -304,25 +336,41 @@ export class RoomController {
     this.deps.emitControl({ type: "state", state: next });
   }
 
-  private async attachRoom(room: RoomSession): Promise<void> {
+  /**
+   * 記録を開いて、このルームを今のものにする。開いている間に別のルームへ切り替わった・手放した場合は、何もせず false。
+   * 手放している最中 (`ending`) に読み終えた記録は取り込む (鍵を消せなかったときに、履歴と書き出しを使えるように)。
+   */
+  private async attachRoom(held: HeldRoom, room: RoomSession): Promise<boolean> {
+    if (this.held) this.held.current = false;
+    // 旧ルームの処理が `room-left` のあとに結果を流さないよう、通知の前に旧ログを外す。新しい記録を開けなくても旧ルームの行が残らないよう、空の履歴も送る。
+    this.held = held;
     this.deps.emitOverlay({ type: "room-left" });
+    this.broadcastHistory();
+    let log: CommentLog;
     try {
-      this.log = await openCommentLog(path.join(this.deps.roomsDir, `${room.roomId}.ndjson`));
+      log = await openCommentLog(path.join(this.deps.roomsDir, `${room.roomId}.ndjson`));
     } catch (error) {
       console.error(error);
-      this.dispatch({ type: "storage-failed", message: this.deps.texts.writeFailed });
-      return;
+      // 手放している最中に保存エラーへ移すと、終了をもう一度始められてしまう。
+      // 作成中はまだ状態がルームを持たないので、ここで渡す (鍵は保存済み。作り直しで上書きさせない)。
+      if (held.current && this.state.kind !== "ending") {
+        this.dispatch({ type: "storage-failed", message: this.deps.texts.writeFailed, room });
+      }
+      return false;
     }
-    this.lastAcked = 0;
+    if (this.held !== held) return false;
+    held.log = log;
     this.broadcastHistory();
+    // 次のルームの作成を受け付けたあとなら、一覧に出すだけにする (作成に失敗したときに見られるように)。
+    if (!held.current) return false;
     this.watchExpiry(room);
+    return true;
   }
 
   private detachRoom(): void {
     clearTimeout(this.expiryTimer);
-    this.log = undefined;
-    this.hostKey = undefined;
-    this.keys = undefined;
+    if (this.held) this.held.current = false;
+    this.held = undefined;
   }
 
   private watchExpiry(room: RoomSession): void {
@@ -332,7 +380,7 @@ export class RoomController {
   }
 
   private broadcastHistory(): void {
-    const comments = this.log?.comments() ?? [];
+    const comments = this.held?.log?.comments() ?? [];
     this.deps.emitControl({ type: "history", comments });
     this.deps.emitOverlay({ type: "history", comments });
   }
@@ -354,8 +402,10 @@ export class RoomController {
     const delivered = isSnapshot ? event.comments : [event.comment];
     // 届いた順に 1 件ずつ、封を開け、保存して、ack する (ack は保存が終わってから送るため。封を開けるのは非同期なので、列に並べないと順番が崩れる)。
     // 1 件の失敗 (窓が閉じていて送れない等) で列が止まると、以後のコメントが保存も ack もされない。
-    this.ingestQueue = this.ingestQueue
-      .then(() => this.ingest(delivered, isSnapshot))
+    const held = this.held;
+    if (!held) return;
+    held.queue = held.queue
+      .then(() => this.ingest(held, delivered, isSnapshot))
       .catch((error: unknown) => console.error("コメントの処理に失敗しました", error));
   }
 
@@ -363,26 +413,33 @@ export class RoomController {
    * 開けない・検証に落ちたコメントは捨てるが、ack には数える (数えないと、サーバーが毎回同じものを送り直し、
    * 後ろのコメントの ack も進まない)。
    */
-  private async ingest(delivered: readonly SealedComment[], isSnapshot: boolean): Promise<void> {
-    const log = this.log;
-    const keys = this.keys;
-    if (!log || !keys) return;
-    const roomId = roomOf(this.state)?.roomId;
-    if (roomId === undefined) return;
-    const opened = await Promise.all(delivered.map((sealed) => openComment(sealed, keys, roomId)));
+  private async ingest(
+    held: HeldRoom,
+    delivered: readonly SealedComment[],
+    isSnapshot: boolean,
+  ): Promise<void> {
+    const log = held.log;
+    if (!log) return;
+    const opened = await Promise.all(
+      delivered.map((sealed) => openComment(sealed, held.keys, held.roomId)),
+    );
     const comments = opened.filter((comment): comment is Comment => comment !== null);
     let added: readonly Comment[];
     try {
       added = await log.append(comments);
     } catch (error) {
       console.error(error);
-      this.dispatch({ type: "storage-failed", message: this.deps.texts.writeFailed });
+      // 切り替え・終了のあとに失敗した旧ルームの書き込みで、今のルームを保存エラーにしない。
+      // 手放している最中も同じ。保存エラーに移すと、終了をもう一度始められてしまう。
+      if (held.current && this.state.kind !== "ending") {
+        this.dispatch({ type: "storage-failed", message: this.deps.texts.writeFailed });
+      }
       return;
     }
-    if (this.log !== log) return;
+    if (!held.current) return;
     this.announce(added, isSnapshot);
-    const seq = ackSeq(delivered, this.lastAcked);
-    if (seq !== null && this.connection.send({ type: "ack", seq })) this.lastAcked = seq;
+    const seq = ackSeq(delivered, held.lastAcked);
+    if (seq !== null && this.connection.send({ type: "ack", seq })) held.lastAcked = seq;
   }
 
   /** 今届いたコメントだけを流す。接続していなかった間のバックログ (snapshot) は流さず、一覧だけに足す。 */
@@ -398,6 +455,16 @@ export class RoomController {
     }
   }
 }
+
+const heldRoom = (room: RoomSession, hostKey: string, keys: RoomKeys): HeldRoom => ({
+  roomId: room.roomId,
+  hostKey,
+  keys,
+  log: undefined,
+  lastAcked: 0,
+  queue: Promise.resolve(),
+  current: true,
+});
 
 const quizListFailure = (message: string | null): readonly ControlEvent[] =>
   message === null ? [] : [{ type: "quiz-notice", message }];

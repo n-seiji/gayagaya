@@ -25,8 +25,12 @@ export type RoomErrorReason = "config" | "create" | "storage" | "unauthorized";
 
 /** ルームの状態。main が持つ状態機械の状態そのままを操作窓に見せる。 */
 export type RoomState = Readonly<
+  // 起動して、保存されたルームがあるかをまだ読み終えていない。
+  | { kind: "loading" }
   | { kind: "no-room" }
   | { kind: "creating" }
+  // ルームを手放している最中 (保存した鍵を消し終えるまで)。
+  | { kind: "ending"; room: RoomSession }
   | { kind: "connecting" | "connected" | "disconnected"; room: RoomSession }
   | { kind: "expired"; room: RoomSession }
   | { kind: "error"; reason: RoomErrorReason; message: string; room: RoomSession | null }

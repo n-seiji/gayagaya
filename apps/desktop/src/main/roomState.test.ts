@@ -10,13 +10,50 @@ const room: RoomSession = {
   expiresAt: 10_000,
 };
 const NOW = 1_000;
+const noRoom: RoomState = { kind: "no-room" };
 
 const run = (start: RoomState, ...events: readonly RoomEvent[]): RoomState =>
   events.reduce(reduceRoom, start);
 
 describe("ルームの状態機械", () => {
-  it("最初はルームが無い", () => {
-    expect(initialRoomState).toEqual({ kind: "no-room" });
+  it("最初は保存されたルームを読み込み中で、ルームは作れない。保存されたルームが無いと分かったらルーム無しになる", () => {
+    expect(initialRoomState).toEqual({ kind: "loading" });
+    expect(run(initialRoomState, { type: "create-requested" })).toEqual(initialRoomState);
+    expect(canCreateRoom(initialRoomState)).toBe(false);
+    expect(run(initialRoomState, { type: "no-saved-room" })).toEqual(noRoom);
+    expect(run(noRoom, { type: "no-saved-room" })).toEqual(noRoom);
+  });
+
+  it("ルームを手放している間は、作成も 2 回目の終了もできない。終えたらルーム無しになる", () => {
+    const ending = run(
+      initialRoomState,
+      { type: "restore", room, now: NOW },
+      { type: "end-requested" },
+    );
+    expect(ending).toEqual({ kind: "ending", room });
+    expect(canCreateRoom(ending)).toBe(false);
+    for (const event of [
+      { type: "create-requested" },
+      { type: "end-requested" },
+      { type: "gone" },
+      { type: "socket-open" },
+      { type: "tick", now: 99_999 },
+    ] as const) {
+      expect(run(ending, event)).toEqual(ending);
+    }
+    expect(run(ending, { type: "end" })).toEqual(noRoom);
+    expect(run(ending, { type: "storage-failed", message: "消せません" })).toEqual({
+      kind: "error",
+      reason: "storage",
+      message: "消せません",
+      room,
+    });
+  });
+
+  it("手放すルームが無い状態では、終了を求められても変わらない", () => {
+    for (const state of [initialRoomState, noRoom, { kind: "creating" } as const]) {
+      expect(run(state, { type: "end-requested" })).toEqual(state);
+    }
   });
 
   it("接続先が不正なら、ルームを作らせずエラーにする", () => {
@@ -31,7 +68,7 @@ describe("ルームの状態機械", () => {
   });
 
   it("作成 → 接続中 → 接続済み → 切断 → 再接続", () => {
-    const state = run(initialRoomState, { type: "create-requested" }, { type: "created", room });
+    const state = run(noRoom, { type: "create-requested" }, { type: "created", room });
     expect(state).toEqual({ kind: "connecting", room });
     expect(run(state, { type: "socket-open" }).kind).toBe("connected");
     expect(run(state, { type: "socket-open" }, { type: "socket-closed" }).kind).toBe(
@@ -44,7 +81,7 @@ describe("ルームの状態機械", () => {
 
   it("作成に失敗したらメッセージつきのエラーになり、作り直せる", () => {
     const failed = run(
-      initialRoomState,
+      noRoom,
       { type: "create-requested" },
       { type: "create-failed", message: "失敗" },
     );
@@ -53,13 +90,9 @@ describe("ルームの状態機械", () => {
   });
 
   it("作成中や接続中に、もう一度作成を求めても状態は変わらない (ルームは 1 つだけ)", () => {
-    const connected = run(
-      initialRoomState,
-      { type: "create-requested" },
-      { type: "created", room },
-    );
+    const connected = run(noRoom, { type: "create-requested" }, { type: "created", room });
     expect(run(connected, { type: "create-requested" })).toEqual(connected);
-    const creating = run(initialRoomState, { type: "create-requested" });
+    const creating = run(noRoom, { type: "create-requested" });
     expect(run(creating, { type: "create-requested" })).toEqual(creating);
   });
 

@@ -11,11 +11,18 @@ import {
 } from "@gayagaya/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlEvent, OverlayEvent, RoomState } from "../shared/types";
+import { openCommentLog, type CommentLog } from "./commentLog";
 import { RoomController } from "./roomController";
 import { createRoomKeys } from "./roomKeys";
 import type { RoomStore, StoredRoom } from "./roomStore";
 import type { QuizListStore } from "./quizListStore";
 import { mainDictionaries, type MainTexts } from "./texts";
+
+// 記録を開く・追記する瞬間を、テストから止めたり失敗させたりするために、実物を包む。
+vi.mock("./commentLog", async (importActual) => {
+  const actual = await importActual<typeof import("./commentLog")>();
+  return { ...actual, openCommentLog: vi.fn(actual.openCommentLog) };
+});
 
 const ORIGIN = "http://localhost:5180";
 const ROOM_ID = "room-0123456789abcdef";
@@ -142,6 +149,14 @@ const start = async (
   emitOverlay?: (event: OverlayEvent) => void,
 ): Promise<{ socket: FakeSocket; controller: RoomController }> => {
   const controller = newController(roomStore(), emitOverlay);
+  await controller.start();
+  return { socket: await openSocket(), controller };
+};
+
+const startWith = async (
+  store: RoomStore,
+): Promise<{ socket: FakeSocket; controller: RoomController }> => {
+  const controller = newController(store);
   await controller.start();
   return { socket: await openSocket(), controller };
 };
@@ -371,7 +386,7 @@ describe("RoomController", () => {
       await controller.startPreparedQuiz(first as string);
       controller.closeQuizNow();
       // サーバーは 1 秒以内の続けての出題を捨てるので、ホストも間隔を空けないと出さない。
-      const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
+      const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 5_000);
       await controller.startPreparedQuiz(first as string);
       now.mockRestore();
 
@@ -961,6 +976,457 @@ describe("RoomController", () => {
         expect(lastState()).toMatchObject({ kind: "error", message: mainDictionaries.ja[key] });
       },
     );
+  });
+
+  describe("復元・終了・切り替えの競合", () => {
+    const NEW_ROOM_ID = "created-room-0123456789";
+    const gate = (): { wait: Promise<void>; open: () => void } => {
+      let open = (): void => {};
+      const wait = new Promise<void>((resolve) => (open = resolve));
+      return { wait, open };
+    };
+    const roomPosts = vi.fn();
+    let postedPublicKey = "";
+    /** `answerAfter` があれば、ルームを作る応答をそれまで待たせる。 */
+    const stubCreate = (answerAfter?: Promise<void>): void => {
+      roomPosts.mockClear();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: URL, init?: RequestInit) => {
+          if (url.pathname !== "/api/rooms") return Response.json({ ticket: "t" });
+          roomPosts();
+          postedPublicKey = (JSON.parse(String(init?.body)) as { publicKey: string }).publicKey;
+          await answerAfter;
+          return Response.json(
+            {
+              roomId: NEW_ROOM_ID,
+              hostKey: "k",
+              joinUrl: "",
+              expiresAt: Date.now() + 3_600_000,
+            },
+            { status: 201 },
+          );
+        }),
+      );
+    };
+    const stateKind = (controller: RoomController): string | undefined =>
+      controller.initialControlEvents().find((e) => e.type === "state")?.state.kind;
+    /** 追記だけを、合図が来るまで待たせる (合図のあと resolve か reject)。 */
+    const slowAppend = (log: CommentLog, wait: Promise<void>, failure?: Error): CommentLog => ({
+      ...log,
+      append: async (incoming) => {
+        await wait;
+        if (failure) throw failure;
+        return log.append(incoming);
+      },
+    });
+
+    it("起動して保存されたルームが無いと分かるまでは「読み込み中」で、作れない。分かったらルーム無しになる", async () => {
+      stubCreate();
+      const load = gate();
+      const controller = newController(
+        roomStore({
+          load: async () => {
+            await load.wait;
+            return null;
+          },
+        }),
+      );
+      const starting = controller.start();
+      await flush();
+      expect(stateKind(controller)).toBe("loading");
+      await controller.createRoom();
+      expect(roomPosts).not.toHaveBeenCalled();
+
+      load.open();
+      await starting;
+      expect(lastState()).toEqual({ kind: "no-room" });
+    });
+
+    it("ルームを終えている間は、作成も 2 回目の終了もできない。終わったらルーム無しになる", async () => {
+      stubCreate();
+      const cleared = gate();
+      const clear = vi.fn(async () => cleared.wait);
+      const { controller } = await startWith(roomStore({ clear }));
+      const ending = controller.endRoom();
+      await flush();
+      expect(stateKind(controller)).toBe("ending");
+      await controller.createRoom();
+      await controller.endRoom();
+      expect(roomPosts).not.toHaveBeenCalled();
+      expect(clear).toHaveBeenCalledTimes(1);
+
+      cleared.open();
+      await ending;
+      expect(lastState()).toEqual({ kind: "no-room" });
+      expect(FakeSocket.current?.closed).toBe(true);
+    });
+
+    it("ルーム無しのときの終了は何もしない", async () => {
+      const clear = vi.fn(async () => {});
+      const controller = newController(roomStore({ load: async () => null, clear }));
+      await controller.start();
+      await controller.endRoom();
+      expect(clear).not.toHaveBeenCalled();
+    });
+
+    it("保存した鍵を消せなかったら、ルームを持ったまま保存エラーにして、終了をやり直せる", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      let failing = true;
+      const clear = vi.fn(async () => {
+        if (failing) throw new Error("EPERM");
+      });
+      const { controller } = await startWith(roomStore({ clear }));
+      await expect(controller.endRoom()).rejects.toThrow("EPERM");
+      expect(lastState()).toMatchObject({
+        kind: "error",
+        reason: "storage",
+        room: { roomId: ROOM_ID },
+      });
+      expect(controller.joinUrl()).toBe(`${ORIGIN}/r/${ROOM_ID}`);
+
+      failing = false;
+      await controller.endRoom();
+      expect(lastState()).toEqual({ kind: "no-room" });
+    });
+
+    it("復元の途中でルームを終えたら、あとから戻ってきた復元で履歴を戻さず、接続もしない", async () => {
+      await fs.mkdir(path.join(dir, "rooms"), { recursive: true });
+      await fs.writeFile(FakeSocket.logFile, `${JSON.stringify(comment(1))}\n`);
+      const opened = gate();
+      vi.mocked(openCommentLog).mockImplementationOnce(async (file) => {
+        await opened.wait;
+        return (
+          await vi.importActual<typeof import("./commentLog")>("./commentLog")
+        ).openCommentLog(file);
+      });
+      const controller = newController(roomStore());
+      const starting = controller.start();
+      await flush();
+      await controller.endRoom();
+      overlay = [];
+      control = [];
+      opened.open();
+      await starting;
+      await flush();
+
+      expect(lastState()).toBeUndefined();
+      expect(stateKind(controller)).toBe("no-room");
+      expect(controller.exportSource()).toBeNull();
+      expect(control.filter((e) => e.type === "history")).toEqual([]);
+      expect(overlay.filter((e) => e.type === "history")).toEqual([]);
+      expect(FakeSocket.current).toBeUndefined();
+    });
+
+    it("終えている最中に旧ルームの追記が失敗しても、保存エラーにせず、終了を二重に始めさせない", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const actual = await vi.importActual<typeof import("./commentLog")>("./commentLog");
+      const appended = gate();
+      const cleared = gate();
+      vi.mocked(openCommentLog).mockImplementationOnce(async (file) =>
+        slowAppend(await actual.openCommentLog(file), appended.wait, new Error("ENOSPC")),
+      );
+      const { socket, controller } = await startWith(
+        roomStore({ clear: async () => cleared.wait }),
+      );
+      await deliver(socket, { type: "comment", comment: await sealed(1) });
+      const ending = controller.endRoom();
+      appended.open();
+      await flush();
+      expect(stateKind(controller)).toBe("ending");
+
+      cleared.open();
+      await ending;
+      expect(lastState()).toEqual({ kind: "no-room" });
+    });
+
+    describe("作成・読み込み・終了の途中で状態が動くとき", () => {
+      const rejectOpen = (error: Error, wait: Promise<void>): void => {
+        vi.mocked(openCommentLog).mockImplementationOnce(async () => {
+          await wait;
+          throw error;
+        });
+      };
+
+      it("作成の応答を待っている間に、旧ルームの追記が失敗しても、作成中の状態を変えない", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const answered = gate();
+        const appended = gate();
+        stubCreate(answered.wait);
+        const actual = await vi.importActual<typeof import("./commentLog")>("./commentLog");
+        vi.mocked(openCommentLog).mockImplementationOnce(async (file) =>
+          slowAppend(await actual.openCommentLog(file), appended.wait, new Error("ENOSPC")),
+        );
+        const { socket, controller } = await start();
+        await deliver(socket, { type: "comment", comment: await sealed(1) });
+        socket.emit("close", { code: 1001 });
+        const creating = controller.createRoom();
+        await flush();
+        appended.open();
+        await flush();
+        expect(stateKind(controller)).toBe("creating");
+        await controller.createRoom();
+        expect(roomPosts).toHaveBeenCalledTimes(1);
+
+        answered.open();
+        await creating;
+        expect(lastState()).toMatchObject({ kind: "connecting", room: { roomId: NEW_ROOM_ID } });
+      });
+
+      it("起動時の旧ルームの記録の読み込みが、作成中に失敗しても、作成中の状態を変えない", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const answered = gate();
+        const opened = gate();
+        stubCreate(answered.wait);
+        rejectOpen(new Error("EACCES"), opened.wait);
+        const expired = { ...stored, room: { ...stored.room, expiresAt: Date.now() - 1 } };
+        const controller = newController(roomStore({ load: async () => expired }));
+        const starting = controller.start();
+        await flush();
+        expect(stateKind(controller)).toBe("expired");
+        const creating = controller.createRoom();
+        await flush();
+        opened.open();
+        await starting;
+        await flush();
+        expect(stateKind(controller)).toBe("creating");
+        answered.open();
+        await creating;
+        expect(lastState()).toMatchObject({ kind: "connecting", room: { roomId: NEW_ROOM_ID } });
+      });
+
+      it("新しいルームの記録を開けなくても、操作窓に旧ルームのコメントを残さない", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        stubCreate();
+        const { socket, controller } = await start();
+        await deliver(socket, { type: "snapshot", comments: [await sealed(1)] });
+        socket.emit("close", { code: 1001 });
+        vi.mocked(openCommentLog).mockRejectedValueOnce(new Error("EACCES"));
+        await controller.createRoom();
+        expect(lastState()).toMatchObject({ kind: "error", reason: "storage" });
+        expect(control.filter((e) => e.type === "history").at(-1)).toEqual({
+          type: "history",
+          comments: [],
+        });
+      });
+
+      it("保存できた新しいルームの記録を開けなかったら、そのルームを持ったまま保存エラーにし、作り直して鍵を上書きさせない", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        stubCreate();
+        const save = vi.fn(async () => {});
+        const controller = newController(roomStore({ load: async () => null, save }));
+        await controller.start();
+        vi.mocked(openCommentLog).mockRejectedValueOnce(new Error("EACCES"));
+        await controller.createRoom();
+        expect(lastState()).toMatchObject({
+          kind: "error",
+          reason: "storage",
+          room: { roomId: NEW_ROOM_ID },
+        });
+        await controller.createRoom();
+        expect(save).toHaveBeenCalledTimes(1);
+        await controller.endRoom();
+        expect(lastState()).toEqual({ kind: "no-room" });
+      });
+
+      it("旧ルームの記録の読み込み中に作成が失敗しても、読み終えた一覧を出す", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () => new Response("", { status: 500 })),
+        );
+        await fs.mkdir(path.join(dir, "rooms"), { recursive: true });
+        await fs.writeFile(FakeSocket.logFile, `${JSON.stringify(comment(1))}\n`);
+        const opened = gate();
+        const actual = await vi.importActual<typeof import("./commentLog")>("./commentLog");
+        vi.mocked(openCommentLog).mockImplementationOnce(async (file) => {
+          await opened.wait;
+          return actual.openCommentLog(file);
+        });
+        const expired = { ...stored, room: { ...stored.room, expiresAt: Date.now() - 1 } };
+        const controller = newController(roomStore({ load: async () => expired }));
+        const starting = controller.start();
+        await flush();
+        await controller.createRoom();
+        expect(lastState()).toMatchObject({ kind: "error", reason: "create" });
+        opened.open();
+        await starting;
+        expect(control.filter((e) => e.type === "history").at(-1)).toEqual({
+          type: "history",
+          comments: [comment(1)],
+        });
+        expect(lastState()).toMatchObject({ kind: "error", reason: "create" });
+        expect(FakeSocket.current).toBeUndefined();
+      });
+
+      it("作成に失敗したら、旧ルームの一覧は残り、コメントの削除は記録に反映される", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async (url: URL) =>
+            url.pathname === "/api/rooms"
+              ? new Response("", { status: 500 })
+              : Response.json({ ticket: "t" }),
+          ),
+        );
+        const { socket, controller } = await start();
+        await deliver(socket, {
+          type: "snapshot",
+          comments: [await sealed(1), await sealed(2)],
+        });
+        socket.emit("close", { code: 1001 });
+        await controller.createRoom();
+        expect(lastState()).toMatchObject({ kind: "error", reason: "create" });
+        await controller.deleteComment("c-1");
+        expect(control.filter((e) => e.type === "history").at(-1)).toEqual({
+          type: "history",
+          comments: [comment(2)],
+        });
+        const lines = (await fs.readFile(FakeSocket.logFile, "utf8")).split("\n").filter(Boolean);
+        expect(lines).toHaveLength(1);
+      });
+
+      it("旧ルームの処理待ちのコメントは旧ルームの記録に残り、新ルームの処理を待たせず、新ルームへ ack しない", async () => {
+        stubCreate();
+        const appended = gate();
+        const actual = await vi.importActual<typeof import("./commentLog")>("./commentLog");
+        vi.mocked(openCommentLog).mockImplementationOnce(async (file) =>
+          slowAppend(await actual.openCommentLog(file), appended.wait),
+        );
+        const { socket, controller } = await start();
+        await deliver(socket, { type: "comment", comment: await sealed(1) });
+        await deliver(socket, { type: "comment", comment: await sealed(2) });
+        socket.emit("close", { code: 1001 });
+        await controller.createRoom();
+        const next = await openSocket();
+
+        const fromB = {
+          ...comment(7),
+          id: "b-7",
+          body: (await seal(
+            "Bのコメント",
+            decodeBase64Url(postedPublicKey) as Uint8Array<ArrayBuffer>,
+            NEW_ROOM_ID,
+          )) as SealedBody,
+        };
+        await deliver(next, { type: "comment", comment: fromB });
+        expect(next.acks.map((a) => a.seq)).toEqual([7]);
+
+        appended.open();
+        await flush();
+        expect(next.acks.map((a) => a.seq)).toEqual([7]);
+        const lines = (await fs.readFile(FakeSocket.logFile, "utf8")).split("\n").filter(Boolean);
+        expect(lines).toHaveLength(2);
+        expect(controller.joinUrl()).toBe(`${ORIGIN}/r/${NEW_ROOM_ID}`);
+      });
+
+      it("終了の要求だけでは読み込み中の記録を捨てない。鍵を消せなかったあとに読み終えたら、履歴と書き出しが使える", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        await fs.mkdir(path.join(dir, "rooms"), { recursive: true });
+        await fs.writeFile(FakeSocket.logFile, `${JSON.stringify(comment(1))}\n`);
+        const opened = gate();
+        const actual = await vi.importActual<typeof import("./commentLog")>("./commentLog");
+        vi.mocked(openCommentLog).mockImplementationOnce(async (file) => {
+          await opened.wait;
+          return actual.openCommentLog(file);
+        });
+        const controller = newController(
+          roomStore({
+            clear: async () => {
+              throw new Error("EPERM");
+            },
+          }),
+        );
+        const starting = controller.start();
+        await flush();
+        await expect(controller.endRoom()).rejects.toThrow("EPERM");
+        opened.open();
+        await starting;
+        await flush();
+
+        expect(controller.exportSource()?.comments).toEqual([comment(1)]);
+        expect(control.filter((e) => e.type === "history").at(-1)).toEqual({
+          type: "history",
+          comments: [comment(1)],
+        });
+      });
+
+      it("終えている最中に記録の読み込みが失敗しても、保存エラーにしない", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const opened = gate();
+        const cleared = gate();
+        rejectOpen(new Error("EACCES"), opened.wait);
+        const controller = newController(roomStore({ clear: async () => cleared.wait }));
+        const starting = controller.start();
+        await flush();
+        const ending = controller.endRoom();
+        opened.open();
+        await starting;
+        await flush();
+        expect(stateKind(controller)).toBe("ending");
+        cleared.open();
+        await ending;
+        expect(stateKind(controller)).toBe("no-room");
+      });
+    });
+
+    describe("ルームを切り替えるとき", () => {
+      /** A に接続し、A の追記を止めたまま 1 件届け、A を期限切れにして B を作り始める。B の記録を開くところで止める。 */
+      const switchWhileAppending = async (failure?: Error) => {
+        stubCreate();
+        const appended = gate();
+        const opened = gate();
+        const actual = await vi.importActual<typeof import("./commentLog")>("./commentLog");
+        vi.mocked(openCommentLog)
+          .mockImplementationOnce(async (file) =>
+            slowAppend(await actual.openCommentLog(file), appended.wait, failure),
+          )
+          .mockImplementationOnce(async (file) => {
+            await opened.wait;
+            return actual.openCommentLog(file);
+          });
+        const { socket, controller } = await start();
+        await deliver(socket, { type: "comment", comment: await sealed(1) });
+        socket.emit("close", { code: 1001 });
+        expect(lastState()).toMatchObject({ kind: "expired" });
+        overlay = [];
+        control = [];
+        const creating = controller.createRoom();
+        await flush();
+        expect(overlay).toContainEqual({ type: "room-left" });
+        return { controller, creating, appended, opened };
+      };
+
+      it("切り替えの前に押された旧ルームのコメントの削除は、成功扱いにしない", async () => {
+        const { creating, appended, opened, controller } = await switchWhileAppending();
+        await expect(controller.deleteComment("c-1")).rejects.toThrow();
+        appended.open();
+        opened.open();
+        await creating;
+        await expect(controller.deleteComment("c-1")).rejects.toThrow();
+      });
+
+      it("旧ルームの追記が切り替えの途中で終わっても、旧ルームのコメントを流さない", async () => {
+        const { creating, appended, opened } = await switchWhileAppending();
+        appended.open();
+        await flush();
+        expect(overlay.filter((e) => e.type === "comment")).toEqual([]);
+        expect(control.filter((e) => e.type === "comment")).toEqual([]);
+        opened.open();
+        await creating;
+        expect(overlay.at(-1)).toEqual({ type: "history", comments: [] });
+      });
+
+      it("旧ルームの追記が切り替えの途中で失敗しても、新しいルームを保存エラーにしない", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const { creating, appended, opened } = await switchWhileAppending(new Error("ENOSPC"));
+        appended.open();
+        await flush();
+        opened.open();
+        await creating;
+        expect(lastState()).toMatchObject({ kind: "connecting", room: { roomId: NEW_ROOM_ID } });
+      });
+    });
   });
 
   describe("サーバーの設定", () => {
