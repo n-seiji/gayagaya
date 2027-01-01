@@ -15,14 +15,12 @@ const info = (name: string, primary = false): DisplayInfo => ({
 });
 
 describe("displayLabel", () => {
-  it("名前があれば、番号と名前と解像度を並べる", () => {
-    expect(displayLabel(info("DELL U2720Q"), 0, texts)).toBe(
-      "ディスプレイ 1: DELL U2720Q (1920×1080)",
-    );
+  it("名前があれば、番号と名前を並べる", () => {
+    expect(displayLabel(info("DELL U2720Q"), 0, texts)).toBe("ディスプレイ 1: DELL U2720Q");
   });
 
   it("名前が空なら、並びの番号で呼ぶ", () => {
-    expect(displayLabel(info(""), 1, texts)).toBe("ディスプレイ 2 (1920×1080)");
+    expect(displayLabel(info(""), 1, texts)).toBe("ディスプレイ 2");
   });
 
   it("同じ型番の 2 台でも、番号で見分けられる", () => {
@@ -32,6 +30,6 @@ describe("displayLabel", () => {
   });
 
   it("プライマリには印を付ける", () => {
-    expect(displayLabel(info("", true), 0, texts)).toBe("ディスプレイ 1 (1920×1080) メイン");
+    expect(displayLabel(info("", true), 0, texts)).toBe("ディスプレイ 1 メイン");
   });
 });
