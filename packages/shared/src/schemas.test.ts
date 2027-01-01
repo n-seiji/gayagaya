@@ -10,6 +10,7 @@ import {
   joinRequestSchema,
   participantMessageSchema,
   roomIdSchema,
+  serverEventSchema,
 } from "./schemas";
 import {
   MAX_SEALED_BODY_LENGTH,
@@ -179,6 +180,19 @@ describe("クイズのメッセージ", () => {
     expect(v.is(participantMessageSchema, { type: "quiz-answer", quizId, choice: "a" })).toBe(
       false,
     );
+  });
+
+  it("quiz-open への返事 (quiz-open-result) は、出題 ID と受理したかだけを持つ", () => {
+    expect(v.is(serverEventSchema, { type: "quiz-open-result", quizId, accepted: true })).toBe(
+      true,
+    );
+    expect(v.is(serverEventSchema, { type: "quiz-open-result", quizId, accepted: false })).toBe(
+      true,
+    );
+    expect(v.is(serverEventSchema, { type: "quiz-open-result", quizId })).toBe(false);
+    expect(
+      v.is(serverEventSchema, { type: "quiz-open-result", quizId: "a b", accepted: true }),
+    ).toBe(false);
   });
 
   it("参加者が quiz-open や quiz-close を送ることはできない", () => {

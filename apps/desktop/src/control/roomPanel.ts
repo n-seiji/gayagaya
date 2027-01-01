@@ -56,9 +56,12 @@ const createButton = (
   return box;
 };
 
-const roomActions = (actions: RoomActions, withEnd: boolean): HTMLElement => {
+/** 記録を開けなかったルームには書き出す元が無いので、書き出しは押せない。ルームを終えるのは今までどおり押せる。 */
+const roomActions = (actions: RoomActions, withEnd: boolean, exportable: boolean): HTMLElement => {
   const row = el("div", "actions");
-  row.append(button(t.exportJson, actions.exportJson));
+  const exportButton = button(t.exportJson, actions.exportJson);
+  exportButton.disabled = !exportable;
+  row.append(exportButton);
   if (withEnd) row.append(button(t.endRoom, actions.end, "danger"));
   return row;
 };
@@ -95,13 +98,14 @@ export const renderRoomPanel = (
   state: RoomState | null,
   actions: RoomActions,
   createForm: CreateForm | null,
+  exportable: boolean,
 ): HTMLElement => {
   const panel = el("section", "room");
   if (state === null || state.kind === "loading") return panel;
   if (isLiveKind(state)) {
     const status = el("p", "status", t.status[state.kind]);
     status.dataset.status = state.kind;
-    panel.append(status, joinCard(state.room, actions), roomActions(actions, true));
+    panel.append(status, joinCard(state.room, actions), roomActions(actions, true, exportable));
     return panel;
   }
   switch (state.kind) {
@@ -118,7 +122,7 @@ export const renderRoomPanel = (
       panel.append(
         el("p", "status error", t.roomExpired),
         createButton(actions, createForm),
-        roomActions(actions, true),
+        roomActions(actions, true, exportable),
       );
       break;
     case "error": {
@@ -126,7 +130,7 @@ export const renderRoomPanel = (
       status.dataset.status = "error";
       panel.append(status);
       if (canCreateRoom(state)) panel.append(createButton(actions, createForm));
-      if (state.room) panel.append(roomActions(actions, true));
+      if (state.room) panel.append(roomActions(actions, true, exportable));
       break;
     }
   }

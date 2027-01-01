@@ -117,7 +117,8 @@ export type QuizView = Readonly<
 export type ControlEvent = Readonly<
   | { type: "state"; state: RoomState }
   // 記録済みのコメント全部 (読み込み時、削除の後、バックログを受け取った後)。
-  | { type: "history"; comments: readonly Comment[] }
+  // `exportable` は、記録を開けていて書き出せるか。開けなかったルームでは false (オーバーレイ向けの history には載せない)。
+  | { type: "history"; comments: readonly Comment[]; exportable: boolean }
   | { type: "comment"; comment: Comment }
   | { type: "quiz"; state: QuizState }
   // 操作窓に出す、クイズの知らせ (結果を送れなかった等)。null で消す。出題の状態とは別に、次の出題まで残る。

@@ -14,8 +14,6 @@ const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30000;
 /** サーバーがルームの期限切れで接続を閉じるときの close コード。 */
 const WS_CLOSE_GOING_AWAY = 1001;
-/** サーバーが、受け付けないメッセージを受け取って接続を閉じるときの close コード。クイズに対応していない古いサーバーは、`quiz-open` にこれで答える。 */
-const WS_CLOSE_POLICY_VIOLATION = 1008;
 const WS_OPEN = 1;
 /** ping を送る間隔。NAT の無通信タイムアウトより短くしたい。 */
 const PING_INTERVAL_MS = 20_000;
@@ -71,8 +69,6 @@ export type HostConnectionHandlers = Readonly<{
   onUnauthorized: () => void;
   /** ルームが無い (ticket が 404、または 1001 で閉じられた)。再接続しない。 */
   onGone: () => void;
-  /** サーバーが 1008 で閉じた。再接続はほかの切断と同じように進み、これは出題中の知らせにだけ使う。 */
-  onPolicyViolation: () => void;
 }>;
 
 /**
@@ -209,10 +205,7 @@ export class HostConnection {
       this.stopHeartbeat();
       this.socket = undefined;
       if (event.code === WS_CLOSE_GOING_AWAY) this.handlers.onGone();
-      else {
-        this.scheduleRetry(generation);
-        if (event.code === WS_CLOSE_POLICY_VIOLATION) this.handlers.onPolicyViolation();
-      }
+      else this.scheduleRetry(generation);
     });
     socket.addEventListener("error", (error) => {
       if (generation === this.generation) console.error("WebSocket のエラー", error);

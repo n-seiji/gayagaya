@@ -160,18 +160,20 @@ brand.append(title);
 side.append(brand, roomSlot, quizPanel.element, message, switches);
 app.append(side, lists.element);
 
-// ルーム欄は、ルームの状態が変わったときだけ作り直す。コメントが届くたびに作り直すと、入力中の欄が消える。
+// ルーム欄は、ルームの状態か、書き出せるかが変わったときだけ作り直す。コメントが届くたびに作り直すと、入力中の欄が消える。
 let renderedRoom: ControlState["room"] | undefined;
+let renderedExportable: boolean | undefined;
 
 // コメントの一覧と合計は、コメントが入れ替わったときだけ計算し直す。クイズの答えのたびに全件を数え直さない。
 let renderedComments: readonly Comment[] | undefined;
 let totals: readonly UserTotal[] = [];
 
 const render = (): void => {
-  if (state.room !== renderedRoom) {
+  if (state.room !== renderedRoom || state.exportable !== renderedExportable) {
     renderedRoom = state.room;
+    renderedExportable = state.exportable;
     roomSlot.replaceChildren(
-      renderRoomPanel(state.room, actions, googleSignIn ? createForm : null),
+      renderRoomPanel(state.room, actions, googleSignIn ? createForm : null, state.exportable),
     );
   }
   const commentsChanged = state.comments !== renderedComments;

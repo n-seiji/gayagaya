@@ -169,6 +169,30 @@ const deliver = async (socket: FakeSocket, event: object): Promise<void> => {
   await flush();
 };
 
+const openFrames = (socket: FakeSocket) =>
+  socket.frames
+    .map((frame) => JSON.parse(frame) as { type: string; quizId?: string })
+    .filter((frame) => frame.type === "quiz-open");
+
+/**
+ * 用意した問題を出す。サーバーへ `quiz-open` を送ったら、その出題へ返事 (既定は受理) を届ける。
+ * 返事が届くまで出題は始まらないので、結果は返事のあとに解決する。
+ */
+const openQuiz = async (
+  controller: RoomController,
+  id: string,
+  accepted = true,
+): ReturnType<RoomController["startPreparedQuiz"]> => {
+  const socket = FakeSocket.current;
+  const before = socket ? openFrames(socket).length : 0;
+  const result = controller.startPreparedQuiz(id);
+  const sent = socket ? openFrames(socket) : [];
+  if (socket && sent.length > before) {
+    await deliver(socket, { type: "quiz-open-result", quizId: sent.at(-1)?.quizId, accepted });
+  }
+  return result;
+};
+
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "gayagaya-controller-"));
   FakeSocket.current = undefined;
@@ -198,7 +222,11 @@ describe("RoomController", () => {
     expect(control.filter((e) => e.type === "comment")).toEqual([]);
     const lastHistory = overlay.filter((e) => e.type === "history").at(-1);
     expect(lastHistory).toEqual({ type: "history", comments: [comment(1), comment(2)] });
-    expect(control.filter((e) => e.type === "history").at(-1)).toEqual(lastHistory);
+    // 操作窓向けだけが、記録を開けているか (書き出せるか) を持つ。
+    expect(control.filter((e) => e.type === "history").at(-1)).toEqual({
+      ...lastHistory,
+      exportable: true,
+    });
   });
 
   it("今届いたコメントは一覧と画面の両方に出す", async () => {
@@ -244,7 +272,7 @@ describe("RoomController", () => {
       await controller.saveQuiz(quizInput);
       const list = control.filter((e) => e.type === "quiz-list").at(-1);
       const id = list?.type === "quiz-list" ? list.quizzes.at(-1)?.id : undefined;
-      return controller.startPreparedQuiz(id ?? "");
+      return openQuiz(controller, id ?? "");
     };
     const quizFrames = (socket: FakeSocket) =>
       socket.frames.map((frame) => JSON.parse(frame) as { type: string });
@@ -327,14 +355,16 @@ describe("RoomController", () => {
       expect(overlay.filter((e) => e.type === "quiz").at(-1)).toEqual({ type: "quiz", view: null });
     });
 
-    it("出題の直後にホストの接続が 1008 で閉じられたら、出題を取り消して、サーバーが未対応だと操作窓に出す", async () => {
+    it("出題が開いたあとの 1008 は、ほかの切断と同じ扱い: 出題は取り消さず、未対応の知らせも出さない", async () => {
       const { controller, socket } = await start();
       await startQuiz(controller);
       socket.emit("close", { code: 1008 });
-      expect(overlay.filter((e) => e.type === "quiz").at(-1)).toEqual({ type: "quiz", view: null });
+      expect(overlay.filter((e) => e.type === "quiz").at(-1)).toMatchObject({
+        view: { phase: "open" },
+      });
       expect(control.filter((e) => e.type === "quiz-notice").at(-1)).toEqual({
         type: "quiz-notice",
-        message: "This server doesn't support quizzes yet. Update the server.",
+        message: null,
       });
     });
 
@@ -373,7 +403,7 @@ describe("RoomController", () => {
       const { controller, socket } = await start();
       const [first] = await addTwo(controller);
 
-      expect(await controller.startPreparedQuiz(first as string)).toEqual({ ok: true });
+      expect(await openQuiz(controller, first as string)).toEqual({ ok: true });
 
       expect(lastList().askedIds).toEqual([first]);
       expect(socket.frames.join("")).not.toContain("ひみつ");
@@ -383,12 +413,9 @@ describe("RoomController", () => {
     it("同じ問題を 2 回出すと、通信用の出題 ID は毎回別になる (答えが混ざらない)", async () => {
       const { controller, socket } = await start();
       const [first] = await addTwo(controller);
-      await controller.startPreparedQuiz(first as string);
+      await openQuiz(controller, first as string);
       controller.closeQuizNow();
-      // サーバーは 1 秒以内の続けての出題を捨てるので、ホストも間隔を空けないと出さない。
-      const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 5_000);
-      await controller.startPreparedQuiz(first as string);
-      now.mockRestore();
+      await openQuiz(controller, first as string);
 
       const opens = socket.frames
         .map((frame) => JSON.parse(frame) as { type: string; quizId: string })
@@ -401,25 +428,63 @@ describe("RoomController", () => {
       const offline = newController(roomStore());
       await offline.start();
       const [id] = await addTwo(offline);
-      expect((await offline.startPreparedQuiz(id as string)).ok).toBe(false);
+      expect((await openQuiz(offline, id as string)).ok).toBe(false);
       expect(lastList().askedIds).toEqual([]);
 
       const { controller } = await start();
       const [first, second] = await addTwo(controller);
-      await controller.startPreparedQuiz(first as string);
-      expect((await controller.startPreparedQuiz(second as string)).ok).toBe(false);
+      await openQuiz(controller, first as string);
+      expect((await openQuiz(controller, second as string)).ok).toBe(false);
       expect(lastList().askedIds).toEqual([first]);
     });
 
-    it("前の出題から間もなく断られた出題は、サーバーへ送らず、「出した」に入れない", async () => {
+    it("サーバーが早すぎると断った出題は、「出した」に入れない。受理されるまでも入れない", async () => {
       const { controller, socket } = await start();
       const [first, second] = await addTwo(controller);
-      await controller.startPreparedQuiz(first as string);
+      await openQuiz(controller, first as string);
       controller.closeQuizNow();
-      expect((await controller.startPreparedQuiz(second as string)).ok).toBe(false);
+
+      const pending = controller.startPreparedQuiz(second as string);
+      await flush();
       expect(lastList().askedIds).toEqual([first]);
-      const frames = socket.frames.map((frame) => JSON.parse(frame) as { type: string });
-      expect(frames.filter((f) => f.type === "quiz-open")).toHaveLength(1);
+      const quizId = openFrames(socket).at(-1)?.quizId;
+      await deliver(socket, { type: "quiz-open-result", quizId, accepted: false });
+
+      expect((await pending).ok).toBe(false);
+      expect(lastList().askedIds).toEqual([first]);
+      expect(openFrames(socket)).toHaveLength(2);
+    });
+
+    it("受理を待つあいだにその問題が一覧から消えても、壊れず、消えた問題は「出した」に入れない (出題そのものは開く)", async () => {
+      const { controller, socket } = await start();
+      const [first] = await addTwo(controller);
+      const pending = controller.startPreparedQuiz(first as string);
+      await flush();
+      await controller.deleteQuiz(first as string);
+      await deliver(socket, {
+        type: "quiz-open-result",
+        quizId: openFrames(socket).at(-1)?.quizId,
+        accepted: true,
+      });
+
+      expect(await pending).toEqual({ ok: true });
+      expect(lastList().quizzes).toHaveLength(1);
+      expect(lastList().askedIds).toEqual([]);
+      expect(control.filter((e) => e.type === "quiz").at(-1)).toMatchObject({
+        state: { kind: "open" },
+      });
+    });
+
+    it("受理を待つあいだに接続が切れたら、失敗にして「出した」に入れず、画面も出さない", async () => {
+      const { controller, socket } = await start();
+      const [first] = await addTwo(controller);
+      const pending = controller.startPreparedQuiz(first as string);
+      await flush();
+      socket.emit("close", { code: 1006 });
+
+      expect((await pending).ok).toBe(false);
+      expect(lastList().askedIds).toEqual([]);
+      expect(overlay.filter((e) => e.type === "quiz")).toEqual([]);
     });
 
     it("無い ID の出題は断る", async () => {
@@ -430,7 +495,7 @@ describe("RoomController", () => {
     it("再接続しても「出した」は残る", async () => {
       const { controller, socket } = await start();
       const [first] = await addTwo(controller);
-      await controller.startPreparedQuiz(first as string);
+      await openQuiz(controller, first as string);
       controller.closeQuizNow();
 
       socket.emit("close", { code: 1006 });
@@ -440,7 +505,7 @@ describe("RoomController", () => {
     it("ルームを終えたら「出した」は消えるが、用意した問題は残る", async () => {
       const { controller } = await start();
       const [first] = await addTwo(controller);
-      await controller.startPreparedQuiz(first as string);
+      await openQuiz(controller, first as string);
       await controller.endRoom();
 
       expect(lastList().askedIds).toEqual([]);
@@ -450,7 +515,7 @@ describe("RoomController", () => {
     it("サーバーがルームを閉じたら (期限切れ)、「出した」は消える", async () => {
       const { controller, socket } = await start();
       const [first] = await addTwo(controller);
-      await controller.startPreparedQuiz(first as string);
+      await openQuiz(controller, first as string);
 
       socket.emit("close", { code: 1001 });
 
@@ -461,7 +526,7 @@ describe("RoomController", () => {
     it("操作窓が読み込み直したら、一覧と出した問題を送り直す。問題の中身は renderer へ送ってよいが、サーバーへは行かない", async () => {
       const { controller } = await start();
       const [first] = await addTwo(controller);
-      await controller.startPreparedQuiz(first as string);
+      await openQuiz(controller, first as string);
       const initial = controller.initialControlEvents().find((e) => e.type === "quiz-list");
       expect(initial).toMatchObject({ askedIds: [first] });
     });
@@ -1207,6 +1272,7 @@ describe("RoomController", () => {
         expect(control.filter((e) => e.type === "history").at(-1)).toEqual({
           type: "history",
           comments: [],
+          exportable: false,
         });
       });
 
@@ -1254,6 +1320,7 @@ describe("RoomController", () => {
         expect(control.filter((e) => e.type === "history").at(-1)).toEqual({
           type: "history",
           comments: [comment(1)],
+          exportable: true,
         });
         expect(lastState()).toMatchObject({ kind: "error", reason: "create" });
         expect(FakeSocket.current).toBeUndefined();
@@ -1281,6 +1348,7 @@ describe("RoomController", () => {
         expect(control.filter((e) => e.type === "history").at(-1)).toEqual({
           type: "history",
           comments: [comment(2)],
+          exportable: true,
         });
         const lines = (await fs.readFile(FakeSocket.logFile, "utf8")).split("\n").filter(Boolean);
         expect(lines).toHaveLength(1);
@@ -1348,6 +1416,7 @@ describe("RoomController", () => {
         expect(control.filter((e) => e.type === "history").at(-1)).toEqual({
           type: "history",
           comments: [comment(1)],
+          exportable: true,
         });
       });
 
@@ -1426,6 +1495,65 @@ describe("RoomController", () => {
         await creating;
         expect(lastState()).toMatchObject({ kind: "connecting", room: { roomId: NEW_ROOM_ID } });
       });
+    });
+  });
+
+  describe("書き出せるか (exportable)", () => {
+    const lastHistory = () => {
+      const last = control.filter((e) => e.type === "history").at(-1);
+      if (last?.type !== "history") throw new Error("history が出ていない");
+      return last;
+    };
+
+    it("記録を開けたルームは書き出せる。操作窓が読み込み直しても同じ", async () => {
+      const { controller } = await start();
+      expect(lastHistory().exportable).toBe(true);
+      expect(controller.initialControlEvents()).toContainEqual(
+        expect.objectContaining({ type: "history", exportable: true }),
+      );
+      expect(controller.exportSource()).not.toBeNull();
+    });
+
+    it("記録を開けなかったルームは、書き出せないと知らせる。ルームを持っているのに書き出す元が無い状態を、操作窓が知れる", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(openCommentLog).mockRejectedValueOnce(new Error("EACCES"));
+      const controller = newController(roomStore());
+      await controller.start();
+      await flush();
+
+      expect(controller.exportSource()).toBeNull();
+      expect(lastHistory().exportable).toBe(false);
+      expect(controller.initialControlEvents()).toContainEqual(
+        expect.objectContaining({ type: "history", exportable: false }),
+      );
+      // オーバーレイ向けの history には載せない。
+      expect(overlay.filter((e) => e.type === "history").at(-1)).toEqual({
+        type: "history",
+        comments: [],
+      });
+    });
+
+    it("記録を開けたあとの追記の失敗では、書き出しは使えたまま", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const actual = await vi.importActual<typeof import("./commentLog")>("./commentLog");
+      vi.mocked(openCommentLog).mockImplementationOnce(async (file) => {
+        const log = await actual.openCommentLog(file);
+        return { ...log, append: async () => Promise.reject(new Error("ENOSPC")) };
+      });
+      const { socket, controller } = await start();
+      await deliver(socket, { type: "comment", comment: await sealed(1) });
+
+      expect(lastState()).toMatchObject({ kind: "error", reason: "storage" });
+      expect(controller.exportSource()).not.toBeNull();
+      expect(controller.initialControlEvents()).toContainEqual(
+        expect.objectContaining({ type: "history", exportable: true }),
+      );
+    });
+
+    it("ルームを終えたら書き出せない", async () => {
+      const { controller } = await start();
+      await controller.endRoom();
+      expect(lastHistory().exportable).toBe(false);
     });
   });
 

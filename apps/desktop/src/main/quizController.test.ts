@@ -1,13 +1,15 @@
-import {
-  QUIZ_OPEN_MIN_INTERVAL_MS,
-  type Comment,
-  type HostMessage,
-  type QuizChoice,
-} from "@gayagaya/shared";
+import { type Comment, type HostMessage, type QuizChoice } from "@gayagaya/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ControlEvent, OverlayEvent, QuizStartInput, QuizView } from "../shared/types";
+import type {
+  ControlEvent,
+  OverlayEvent,
+  QuizStartInput,
+  QuizStartResult,
+  QuizView,
+} from "../shared/types";
 import {
   QUIZ_CLOSE_GRACE_MS,
+  QUIZ_OPEN_ACK_TIMEOUT_MS,
   QUIZ_FINAL_RESULTS_MS,
   QUIZ_REVEAL_MS,
   QuizController,
@@ -30,8 +32,6 @@ let connected: boolean;
 let sendOk: boolean;
 let ids: number;
 let quiz: QuizController;
-/** 単調時計。既定では端末の時計と同じだけ進み、時計だけが戻るテストでは別に動かす。 */
-let monotonicSkew: number;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -42,7 +42,6 @@ beforeEach(() => {
   connected = true;
   sendOk = true;
   ids = 0;
-  monotonicSkew = 0;
   quiz = new QuizController({
     texts: mainDictionaries.en,
     isConnected: () => connected,
@@ -53,7 +52,6 @@ beforeEach(() => {
     emitControl: (event) => control.push(event),
     emitOverlay: (event) => overlay.push(event),
     now: () => Date.now(),
-    monotonicNow: () => Date.now() + monotonicSkew,
     newId: () => `quiz-id-${String((ids += 1)).padStart(4, "0")}`,
   });
 });
@@ -61,6 +59,22 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+/** 受理の返事。既定は、いちばん新しく送った出題への受理。 */
+const reply = (accepted: boolean, quizId = lastOpenId()): void =>
+  quiz.handleOpenResult({ type: "quiz-open-result", quizId, accepted });
+const lastOpenId = (): string => {
+  const open = sent.filter((m) => m.type === "quiz-open").at(-1);
+  if (open?.type !== "quiz-open") throw new Error("quiz-open を送っていない");
+  return open.quizId;
+};
+/** 出題を始め、サーバーが受理した返事をすぐ返す。開始の結果は、返事のあとに解決する。 */
+const begin = (input: unknown): Promise<QuizStartResult> => {
+  const before = sent.length;
+  const result = quiz.start(input);
+  if (sent.length > before) reply(true);
+  return result;
+};
 
 const answer = (
   userId: string,
@@ -90,7 +104,7 @@ const closeMessage = () => sent.find((message) => message.type === "quiz-close")
 
 /** 出題して、答えを渡し、締め切りまで時間を進める。 */
 const playRound = (start: QuizStartInput, answers: readonly ReturnType<typeof answer>[]) => {
-  quiz.start(start);
+  begin(start);
   for (const a of answers) quiz.handleAnswer(a);
 };
 
@@ -98,7 +112,7 @@ describe("問題ごとの制限時間", () => {
   const SHORT = { ...START, seconds: 15 };
 
   it("その問題の秒数を、サーバーへの制限時間と、画面の締め切りと、操作窓の状態に使う", () => {
-    quiz.start(SHORT);
+    begin(SHORT);
     expect(sent).toEqual([
       { type: "quiz-open", quizId: QUIZ_ID, durationMs: 15_000, choiceCount: 4 },
     ]);
@@ -107,7 +121,7 @@ describe("問題ごとの制限時間", () => {
   });
 
   it("締め切りの猶予のあとに、その秒数で閉じる", () => {
-    quiz.start(SHORT);
+    begin(SHORT);
     vi.advanceTimersByTime(15_000 + QUIZ_CLOSE_GRACE_MS - 1);
     expect(closeMessage()).toBeUndefined();
     vi.advanceTimersByTime(1);
@@ -115,7 +129,7 @@ describe("問題ごとの制限時間", () => {
   });
 
   it("採点は、その秒数を過ぎた答えを数えない", () => {
-    quiz.start(SHORT);
+    begin(SHORT);
     quiz.handleAnswer(answer("late", "B", 16_000));
     quiz.handleAnswer(answer("ok", "B", 14_000));
     quiz.closeNow();
@@ -126,8 +140,8 @@ describe("問題ごとの制限時間", () => {
 });
 
 describe("出題を始める", () => {
-  it("サーバーへ ID と制限時間と選択肢の数だけを送り、オーバーレイには問題文と選択肢と締め切りを出す。正解はどこにも出ない", () => {
-    expect(quiz.start(START)).toEqual({ ok: true });
+  it("サーバーへ ID と制限時間と選択肢の数だけを送り、オーバーレイには問題文と選択肢と締め切りを出す。正解はどこにも出ない", async () => {
+    expect(await begin(START)).toEqual({ ok: true });
 
     expect(sent).toEqual([
       { type: "quiz-open", quizId: QUIZ_ID, durationMs: QUIZ_DURATION_MS, choiceCount: 4 },
@@ -152,12 +166,12 @@ describe("出題を始める", () => {
   });
 
   it.each([
-    ["入力が不正", () => quiz.start({ ...START, choices: ["1"] }), "2 to 4 choices"],
+    ["入力が不正", () => begin({ ...START, choices: ["1"] }), "2 to 4 choices"],
     [
       "つながっていない",
       () => {
         connected = false;
-        return quiz.start(START);
+        return begin(START);
       },
       "Connect",
     ],
@@ -165,12 +179,12 @@ describe("出題を始める", () => {
       "サーバーへ送れない",
       () => {
         sendOk = false;
-        return quiz.start(START);
+        return begin(START);
       },
       "server",
     ],
-  ])("%s ときは始めず、理由を返す", (_label, run, message) => {
-    const result = run();
+  ])("%s ときは始めず、理由を返す", async (_label, run, message) => {
+    const result = await run();
     expect(result.ok).toBe(false);
     expect(!result.ok && result.message).toContain(message);
     expect(lastStateOrIdle()).toEqual({ kind: "idle" });
@@ -178,17 +192,17 @@ describe("出題を始める", () => {
   });
 
   it("2 択は、選択肢の数 2 を送り、オーバーレイにも 2 つだけ渡す", () => {
-    quiz.start({ question: "q", choices: ["はい", "いいえ"], correct: "B" });
+    begin({ question: "q", choices: ["はい", "いいえ"], correct: "B" });
     expect(sent).toEqual([
       { type: "quiz-open", quizId: QUIZ_ID, durationMs: QUIZ_DURATION_MS, choiceCount: 2 },
     ]);
     expect(lastView()).toMatchObject({ phase: "open", choices: ["はい", "いいえ"] });
   });
 
-  it("出題中は、もう 1 つ始められない", () => {
-    quiz.start(START);
-    const second = quiz.start(START);
-    expect(second.ok).toBe(false);
+  it("出題中は、もう 1 つ始められない", async () => {
+    await begin(START);
+    const second = await begin(START);
+    expect(second).toEqual({ ok: false, message: mainDictionaries.en.quizAlreadyOpen });
     expect(sent).toHaveLength(1);
   });
 });
@@ -201,7 +215,7 @@ const lastStateOrIdle = () => {
 describe("答えの受け取り", () => {
   it("同じ人の選び直しは人数を増やさない。別の出題の答えと出題前の答えは数えない", () => {
     quiz.handleAnswer(answer("early", "A"));
-    quiz.start(START);
+    begin(START);
     quiz.handleAnswer(answer("a", "A"));
     quiz.handleAnswer(answer("a", "B", 2000));
     quiz.handleAnswer(answer("b", "A", 1000, "other-quiz-id"));
@@ -210,7 +224,7 @@ describe("答えの受け取り", () => {
   });
 
   it("答えが届くたびに、オーバーレイへ観客 (人ごとの番号と今の選択肢) を出し直す。名前も ID も載せない", () => {
-    quiz.start(START);
+    begin(START);
     quiz.handleAnswer(answer("alice", "A"));
     quiz.handleAnswer(answer("bob", "B"));
     expect(lastView()).toMatchObject({
@@ -234,7 +248,7 @@ describe("答えの受け取り", () => {
   });
 
   it("オーバーレイが読み込み直したとき、観客も含めた今の画面を出し直せる", () => {
-    quiz.start(START);
+    begin(START);
     quiz.handleAnswer(answer("alice", "A"));
     expect(quiz.overlayEvent()).toMatchObject({
       type: "quiz",
@@ -243,7 +257,7 @@ describe("答えの受け取り", () => {
   });
 
   it("選び直しは、締め切りの採点で最後の答えと最後の時間になる", () => {
-    quiz.start(START);
+    begin(START);
     quiz.handleAnswer(answer("changer", "A", 500));
     quiz.handleAnswer(answer("early", "B", 3000));
     quiz.handleAnswer(answer("changer", "B", 8000));
@@ -260,7 +274,7 @@ describe("答えの受け取り", () => {
 describe("まだ答えていない人", () => {
   it("つながっている人数から答えた人数を引いた数を、出題の画面に出す。名前も ID も載せない", () => {
     quiz.setParticipants(5);
-    quiz.start(START);
+    begin(START);
     expect(lastView()).toMatchObject({ phase: "open", notAnswered: 5 });
 
     quiz.handleAnswer(answer("alice", "A"));
@@ -272,7 +286,7 @@ describe("まだ答えていない人", () => {
   });
 
   it("出題中に人数が変わったら、答えは変わらないまま画面だけを出し直す。変わらなければ出し直さない", () => {
-    quiz.start(START);
+    begin(START);
     quiz.handleAnswer(answer("alice", "A"));
     const before = overlay.length;
     quiz.setParticipants(4);
@@ -286,7 +300,7 @@ describe("まだ答えていない人", () => {
   });
 
   it("答えた人がつながりを切って人数を上回っても、負にはしない", () => {
-    quiz.start(START);
+    begin(START);
     quiz.handleAnswer(answer("alice", "A"));
     quiz.handleAnswer(answer("bob", "A"));
     quiz.setParticipants(1);
@@ -305,18 +319,18 @@ describe("まだ答えていない人", () => {
 
   it("オーバーレイが読み込み直したときの画面にも載る。ルームを離れたら人数を忘れる", () => {
     quiz.setParticipants(3);
-    quiz.start(START);
+    begin(START);
     expect(quiz.overlayEvent()).toMatchObject({ view: { notAnswered: 3 } });
     quiz.closeNow();
     quiz.reset();
-    quiz.start(START);
+    begin(START);
     expect(lastView()).toMatchObject({ notAnswered: 0 });
   });
 });
 
 describe("選択肢の数の外の答え", () => {
   it("2 択で C が届いても (選択肢の数を知らない古いサーバー経由など) 数えない", () => {
-    quiz.start({ question: "q", choices: ["はい", "いいえ"], correct: "B" });
+    begin({ question: "q", choices: ["はい", "いいえ"], correct: "B" });
     quiz.handleAnswer(answer("a", "C"));
     quiz.handleAnswer(answer("b", "A"));
     expect(lastState()).toMatchObject({ kind: "open", answerCount: 1 });
@@ -427,7 +441,6 @@ describe("締め切りと発表", () => {
   it("成績は出題をまたいで積み上がり、連続正解も数える", () => {
     playRound(START, [answer("a", "B", 1000), answer("b", "B", 2000)]);
     quiz.closeNow();
-    vi.advanceTimersByTime(QUIZ_OPEN_MIN_INTERVAL_MS * 2);
     playRound({ ...START, correct: "A" }, [
       answer("a", "A", 500, "quiz-id-0002"),
       answer("b", "C", 500, "quiz-id-0002"),
@@ -464,7 +477,7 @@ describe("最終結果と表示を消す操作", () => {
   });
 
   it("出題中は最終結果を出さない", () => {
-    quiz.start(START);
+    begin(START);
     quiz.showFinalResults();
     expect(lastState()).toMatchObject({ kind: "open" });
     expect(lastView()?.phase).toBe("open");
@@ -480,10 +493,9 @@ describe("最終結果と表示を消す操作", () => {
     expect(overlay).toHaveLength(eventsBefore);
   });
 
-  it("発表や順位の表示中でも、次の出題を始められる", () => {
+  it("発表や順位の表示中でも、次の出題を始められる", async () => {
     finishOne();
-    vi.advanceTimersByTime(QUIZ_OPEN_MIN_INTERVAL_MS * 2);
-    expect(quiz.start(START).ok).toBe(true);
+    expect((await begin(START)).ok).toBe(true);
     expect(lastState()).toMatchObject({ kind: "open" });
     vi.advanceTimersByTime(QUIZ_REVEAL_MS);
     expect(lastState()).toMatchObject({ kind: "open" });
@@ -491,7 +503,7 @@ describe("最終結果と表示を消す操作", () => {
 
   it("ルームを離れたら成績も出題も消える", () => {
     finishOne();
-    quiz.start(START);
+    begin(START);
     quiz.reset();
     expect(lastState()).toEqual({ kind: "idle" });
     expect(lastView()).toBeNull();
@@ -548,7 +560,7 @@ describe("金額ランキング", () => {
   });
 
   it("出題中は出さない", () => {
-    quiz.start(START);
+    begin(START);
     quiz.showSuperchatRanking([tip(1, "a", 500)]);
     expect(lastView()?.phase).toBe("open");
   });
@@ -582,19 +594,19 @@ describe("結果を参加者へ送れなかったとき", () => {
   });
 
   it("お知らせは発表や順位が消えても残り、次の出題を始めると消える", () => {
-    quiz.start(START);
+    begin(START);
     sendOk = false;
     quiz.closeNow();
     vi.advanceTimersByTime(QUIZ_REVEAL_MS);
     expect(lastNotice()).not.toBeNull();
 
     sendOk = true;
-    quiz.start(START);
+    begin(START);
     expect(lastNotice()).toBeNull();
   });
 
   it("ルームを離れたら、お知らせも消える", () => {
-    quiz.start(START);
+    begin(START);
     sendOk = false;
     quiz.closeNow();
     quiz.reset();
@@ -602,7 +614,7 @@ describe("結果を参加者へ送れなかったとき", () => {
   });
 
   it("お知らせは、操作窓が読み込み直したときの初期イベントにも含まれる", () => {
-    quiz.start(START);
+    begin(START);
     sendOk = false;
     quiz.closeNow();
     expect(quiz.controlEvents()).toContainEqual({
@@ -612,78 +624,159 @@ describe("結果を参加者へ送れなかったとき", () => {
   });
 });
 
-describe("サーバーがクイズに対応していないとき", () => {
-  it("出題中なら、出題を取り消して画面から消し、成績も結果の送信も残さず、操作窓にお知らせを出す", () => {
-    quiz.start(START);
-    quiz.handleAnswer(answer("a", "B"));
-    quiz.serverRejectedQuiz();
+describe("受理を待つ", () => {
+  const pendingStart = () => {
+    const result = quiz.start(START);
+    // 返事は別の順で届くことがある。解決したかは、あとで見る。
+    let settled: QuizStartResult | undefined;
+    void result.then((value) => (settled = value));
+    return { result, settled: () => settled };
+  };
+  const untouched = () => {
+    expect(lastStateOrIdle()).toEqual({ kind: "idle" });
+    expect(quiz.overlayEvent()).toBeNull();
+    expect(overlay).toEqual([]);
+  };
 
-    expect(lastView()).toBeNull();
-    expect(lastState()).toEqual({ kind: "idle" });
-    expect(lastNotice()).toBe("This server doesn't support quizzes yet. Update the server.");
-    vi.advanceTimersByTime(QUIZ_DURATION_MS + QUIZ_CLOSE_GRACE_MS + QUIZ_REVEAL_MS);
-    expect(closeMessage()).toBeUndefined();
-
-    quiz.showFinalResults();
-    const view = lastView();
-    expect(view?.phase === "ranking" && view.entries).toEqual([]);
-  });
-
-  it("出題中でなければ、何も変えない", () => {
-    quiz.start(START);
-    quiz.closeNow();
-    const before = [control.length, overlay.length];
-    quiz.serverRejectedQuiz();
-    expect([control.length, overlay.length]).toEqual(before);
-  });
-});
-
-describe("出題の間隔", () => {
-  /** サーバーが黙って捨てる 1 秒に、回線の揺れの余裕 0.5 秒を足した間隔。 */
-  const GAP_MS = QUIZ_OPEN_MIN_INTERVAL_MS + 500;
-
-  it("前の出題から間隔が空いていなければ、サーバーへ送らず断り、「出した」扱いの元になる成功も返さない", () => {
-    quiz.start(START);
-    quiz.closeNow();
-    vi.advanceTimersByTime(GAP_MS - 1);
-    expect(quiz.start(START)).toEqual({ ok: false, message: mainDictionaries.en.quizOpenTooSoon });
+  it("送っただけでは、操作窓もオーバーレイも動かさず、締め切りのタイマーも始めない。受理が届いて初めて、受理の時刻から数えて出す", async () => {
+    const { result, settled } = pendingStart();
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(sent.filter((m) => m.type === "quiz-open")).toHaveLength(1);
+    expect(settled()).toBeUndefined();
+    untouched();
+    expect(vi.getTimerCount()).toBe(1);
+
+    reply(true);
+    expect(await result).toEqual({ ok: true });
+    expect(lastView()).toMatchObject({ phase: "open", closesAt: 1_001_000 + QUIZ_DURATION_MS });
+    expect(lastState()).toMatchObject({ kind: "open", closesAt: 1_001_000 + QUIZ_DURATION_MS });
+    vi.advanceTimersByTime(QUIZ_DURATION_MS + QUIZ_CLOSE_GRACE_MS);
+    expect(closeMessage()).toBeDefined();
+  });
+
+  it("isPending は、送ってから返事が届くまでだけ true", async () => {
+    expect(quiz.isPending()).toBe(false);
+    const { result } = pendingStart();
+    expect(quiz.isPending()).toBe(true);
+    reply(true);
+    await result;
+    expect(quiz.isPending()).toBe(false);
+  });
+
+  it("受理が届くまで、前の表示のタイマーも知らせも消さない。受理で、前の発表のタイマーを解き、知らせを消す", async () => {
+    await begin(START);
+    sendOk = false;
+    quiz.closeNow();
+    sendOk = true;
+    expect(lastNotice()).not.toBeNull();
     expect(lastState()).toEqual({ kind: "revealed" });
+
+    const result = quiz.start(START);
+    expect(lastNotice()).not.toBeNull();
+    // 受理を待つあいだに、前の発表の表示が消える時間が来ても、待ちは影響しない。
+    vi.advanceTimersByTime(QUIZ_OPEN_ACK_TIMEOUT_MS - 1_000);
+    reply(true);
+    expect(await result).toEqual({ ok: true });
+    expect(lastNotice()).toBeNull();
+    vi.advanceTimersByTime(QUIZ_REVEAL_MS);
+    expect(lastState()).toMatchObject({ kind: "open" });
   });
 
-  it("間隔が空いたら出せる", () => {
-    quiz.start(START);
-    quiz.closeNow();
-    vi.advanceTimersByTime(GAP_MS);
-    expect(quiz.start(START)).toEqual({ ok: true });
+  it("拒否されたら、quizOpenTooSoon で失敗し、表示も成績も動かさず、あとで受理が来ても何もしない。続けて出し直せる", async () => {
+    const { result } = pendingStart();
+    reply(false);
+    expect(await result).toEqual({ ok: false, message: mainDictionaries.en.quizOpenTooSoon });
+    untouched();
+    expect(vi.getTimerCount()).toBe(0);
+
+    reply(true);
+    untouched();
+    expect(await begin(START)).toEqual({ ok: true });
   });
 
-  it("端末の時計が戻っても、実際に間隔が空いていれば出せる", () => {
-    quiz.start(START);
-    quiz.closeNow();
-    vi.advanceTimersByTime(GAP_MS);
-    // 端末の時計だけが 2 分戻る。単調時計は戻らない。
-    vi.setSystemTime(Date.now() - 120_000);
-    monotonicSkew = 120_000;
-    expect(quiz.start(START)).toEqual({ ok: true });
+  it("時間切れ (返事が無い) なら quizSendFailed で失敗する。そのあとに届いた受理は無視する", async () => {
+    const { result } = pendingStart();
+    vi.advanceTimersByTime(QUIZ_OPEN_ACK_TIMEOUT_MS - 1);
+    untouched();
+    vi.advanceTimersByTime(1);
+    expect(await result).toEqual({ ok: false, message: mainDictionaries.en.quizSendFailed });
+
+    reply(true);
+    untouched();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("出題できたら、ショートカットで断られたときの知らせも消す", () => {
-    quiz.start(START);
+  it("接続が切れたら quizSendFailed で失敗する (待ちも時計も残さない)", async () => {
+    const { result } = pendingStart();
+    quiz.connectionLost();
+    expect(await result).toEqual({ ok: false, message: mainDictionaries.en.quizSendFailed });
+    untouched();
+    expect(vi.getTimerCount()).toBe(0);
+    reply(true);
+    untouched();
+  });
+
+  it("ルームを離れたら (reset) 失敗で解決し、そのあとの受理は無視する", async () => {
+    const { result } = pendingStart();
+    quiz.reset();
+    const settled = await result;
+    expect(settled.ok).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    reply(true);
+    expect(lastStateOrIdle()).toEqual({ kind: "idle" });
+    expect(lastView()).toBeNull();
+  });
+
+  it("別の出題 ID への返事は無視して、待ちを続ける", async () => {
+    const { result, settled } = pendingStart();
+    reply(true, "other-quiz-id");
+    reply(false, "other-quiz-id");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled()).toBeUndefined();
+    untouched();
+
+    reply(true);
+    expect(await result).toEqual({ ok: true });
+  });
+
+  it("受理待ちのあいだの start は quizAlreadyOpen で断り、何も送らず、最初の待ちを壊さない", async () => {
+    const { result } = pendingStart();
+    expect(await quiz.start(START)).toEqual({
+      ok: false,
+      message: mainDictionaries.en.quizAlreadyOpen,
+    });
+    expect(sent.filter((m) => m.type === "quiz-open")).toHaveLength(1);
+
+    reply(true);
+    expect(await result).toEqual({ ok: true });
+  });
+
+  it("受理で出題を開いた後の答えは、その出題に数える。受理より前の答えは数えない", async () => {
+    const { result } = pendingStart();
+    quiz.handleAnswer(answer("early", "B"));
+    reply(true);
+    await result;
+    quiz.handleAnswer(answer("a", "B"));
+    expect(lastState()).toMatchObject({ kind: "open", answerCount: 1 });
+  });
+
+  it("サーバーへ送れなかった出題は、待ちにしない。すぐ出し直せる", async () => {
+    sendOk = false;
+    expect((await quiz.start(START)).ok).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    sendOk = true;
+    expect(await begin(START)).toEqual({ ok: true });
+  });
+
+  it("出題できたら、ショートカットで断られたときの知らせも消す", async () => {
+    await begin(START);
     // 断った理由は、呼んだ側 (main.ts) が直接操作窓へ出すので、ここには残っていない。
     expect(control).toContainEqual({ type: "quiz-notice", message: null });
   });
 
-  it("サーバーへ送れなかった出題は、間隔の起点にしない", () => {
-    sendOk = false;
-    expect(quiz.start(START).ok).toBe(false);
-    sendOk = true;
-    expect(quiz.start(START)).toEqual({ ok: true });
-  });
-
-  it("ルームを離れたら起点を忘れ、新しいルームですぐ出せる", () => {
-    quiz.start(START);
+  it("ルームを離れたあとは、新しいルームですぐ出せる", async () => {
+    await begin(START);
     quiz.reset();
-    expect(quiz.start(START)).toEqual({ ok: true });
+    expect(await begin(START)).toEqual({ ok: true });
   });
 });

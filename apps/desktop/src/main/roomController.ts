@@ -80,19 +80,19 @@ export class RoomController {
       emitControl: deps.emitControl,
       emitOverlay: deps.emitOverlay,
       now: () => Date.now(),
-      monotonicNow: () => performance.now(),
       newId: () => crypto.randomUUID(),
     });
     this.connection = new HostConnection({
       onEvent: (event) => this.handleServerEvent(event),
       onStatus: (status) => {
         if (status === "connecting" && this.held) this.held.lastAcked = 0;
+        // 返事を待っている出題は、つながっていないあいだは返事を受け取れない。
+        if (status !== "connected") this.quiz.connectionLost();
         this.dispatch({ type: SOCKET_EVENT[status] });
       },
       onUnauthorized: () =>
         this.dispatch({ type: "unauthorized", message: deps.texts.unauthorized }),
       onGone: () => this.dispatch({ type: "gone" }),
-      onPolicyViolation: () => this.quiz.serverRejectedQuiz(),
     });
   }
 
@@ -100,7 +100,7 @@ export class RoomController {
   initialControlEvents(): readonly ControlEvent[] {
     return [
       { type: "state", state: this.state },
-      { type: "history", comments: this.held?.log?.comments() ?? [] },
+      this.historyEvent(),
       ...this.quiz.controlEvents(),
       this.quizzes.controlEvent(),
       // 壊れた一覧を読めなかった理由は、窓が読み込み直しても見えるように、ここで毎回出す。
@@ -244,13 +244,21 @@ export class RoomController {
     return this.quizzes.move(id, toIndex);
   }
 
-  /** 用意した問題を出す。出題を始められたときだけ「出した」に入れる。 */
-  startPreparedQuiz(id: string): QuizStartResult {
+  /**
+   * 用意した問題を出す。サーバーが受理するまで待ち、出題が開いたときだけ「出した」に入れる。
+   * 待つあいだに問題が一覧から消えていたら、出題は開くが、「出した」には入れない (一覧に無い ID を覚えない)。
+   */
+  async startPreparedQuiz(id: string): Promise<QuizStartResult> {
     const prepared = this.quizzes.find(id);
     if (!prepared) return { ok: false, message: this.deps.texts.quizGone };
-    const result = this.quiz.start(prepared);
-    if (result.ok) this.quizzes.markAsked(id);
+    const result = await this.quiz.start(prepared);
+    if (result.ok && this.quizzes.find(id)) this.quizzes.markAsked(id);
     return result;
+  }
+
+  /** 出題を送って、サーバーの受理を待っているか。 */
+  isStartingQuiz(): boolean {
+    return this.quiz.isPending();
   }
 
   closeQuizNow(): void {
@@ -379,10 +387,16 @@ export class RoomController {
     this.expiryTimer = setTimeout(() => this.dispatch({ type: "tick", now: Date.now() }), wait);
   }
 
+  /** 操作窓向けの履歴。記録を開けているかも載せる (開けなかったルームは書き出せない)。 */
+  private historyEvent(): Extract<ControlEvent, { type: "history" }> {
+    const log = this.held?.log;
+    return { type: "history", comments: log?.comments() ?? [], exportable: log !== undefined };
+  }
+
   private broadcastHistory(): void {
-    const comments = this.held?.log?.comments() ?? [];
-    this.deps.emitControl({ type: "history", comments });
-    this.deps.emitOverlay({ type: "history", comments });
+    const event = this.historyEvent();
+    this.deps.emitControl(event);
+    this.deps.emitOverlay({ type: "history", comments: event.comments });
   }
 
   private handleServerEvent(event: ServerEvent): void {
@@ -396,6 +410,10 @@ export class RoomController {
     }
     if (event.type === "participants") {
       this.quiz.setParticipants(event.count);
+      return;
+    }
+    if (event.type === "quiz-open-result") {
+      this.quiz.handleOpenResult(event);
       return;
     }
     const isSnapshot = event.type === "snapshot";

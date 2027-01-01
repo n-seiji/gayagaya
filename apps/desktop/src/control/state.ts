@@ -9,6 +9,8 @@ import type { ControlEvent, PreparedQuiz, QuizState, RoomState } from "../shared
 export type ControlState = Readonly<{
   room: RoomState | null;
   comments: readonly Comment[];
+  /** コメントの記録を開けていて、書き出せるか。 */
+  exportable: boolean;
   quiz: QuizState;
   /** クイズの知らせ。次の出題を始めるまで残る。 */
   quizNotice: string | null;
@@ -22,6 +24,7 @@ export type ControlState = Readonly<{
 export const initialControlState: ControlState = {
   room: null,
   comments: [],
+  exportable: false,
   quiz: { kind: "idle" },
   quizNotice: null,
   quizzes: [],
@@ -37,7 +40,11 @@ export const applyControlEvent = (state: ControlState, event: ControlEvent): Con
     case "state":
       return { ...state, room: event.state };
     case "history":
-      return { ...state, comments: [...event.comments].sort(byNewest) };
+      return {
+        ...state,
+        comments: [...event.comments].sort(byNewest),
+        exportable: event.exportable,
+      };
     case "quiz":
       return { ...state, quiz: event.state };
     case "quiz-notice":

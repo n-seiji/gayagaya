@@ -87,24 +87,33 @@ const createController = (): RoomController => {
   });
 };
 
-/** 次の 1 手 (出題・正解を出す) を、操作窓のボタンと同じ判断で行う。進めたときだけ true。 */
-const advanceQuiz = (): boolean => {
-  const { room, quiz, quizzes, askedIds } = controlState;
-  const action = quizAdvance(room, quiz, quizzes, askedIds);
-  if (!action) return false;
-  if (action.kind === "close") {
-    controller.closeQuizNow();
-    return true;
+/**
+ * 次の 1 手 (出題・正解を出す) を、操作窓のボタンと同じ判断で行う。進めたときだけ true。
+ * 出題はサーバーの受理を待つので、待つあいだ (操作窓から始めた出題も含む) の呼び出しは、何もせず false を返す。
+ */
+const advanceQuiz = async (): Promise<boolean> => {
+  if (controller.isStartingQuiz()) return false;
+  try {
+    const { room, quiz, quizzes, askedIds } = controlState;
+    const action = quizAdvance(room, quiz, quizzes, askedIds);
+    if (!action) return false;
+    if (action.kind === "close") {
+      controller.closeQuizNow();
+      return true;
+    }
+    const result = await controller.startPreparedQuiz(action.quiz.id);
+    if (!result.ok) emitControl({ type: "quiz-notice", message: result.message });
+    return result.ok;
+  } catch (error) {
+    console.error(error);
+    return false;
   }
-  const result = controller.startPreparedQuiz(action.quiz.id);
-  if (!result.ok) emitControl({ type: "quiz-notice", message: result.message });
-  return result.ok;
 };
 
-// 時刻を覚えるのは進めたときだけ。何も起きなかった押下 (出題の失敗を含む) のあとは、すぐ押し直せる。
-const advanceByShortcut = (): void => {
-  const now = performance.now();
-  if (shouldAcceptShortcut(lastAdvanceAt, now) && advanceQuiz()) lastAdvanceAt = now;
+// 時刻を覚えるのは進めたと分かった時点 (出題は受理が届いて画面に出た直後)。何も起きなかった押下 (出題の失敗を含む) のあとは、すぐ押し直せる。
+const advanceByShortcut = async (): Promise<void> => {
+  if (!shouldAcceptShortcut(lastAdvanceAt, performance.now())) return;
+  if (await advanceQuiz()) lastAdvanceAt = performance.now();
 };
 
 const showControlWindow = (): void => {
@@ -157,7 +166,7 @@ const createTray = (): Tray => {
 const registerQuizShortcut = (): void => {
   const registered = (() => {
     try {
-      return globalShortcut.register(QUIZ_ADVANCE_ACCELERATOR, advanceByShortcut);
+      return globalShortcut.register(QUIZ_ADVANCE_ACCELERATOR, () => void advanceByShortcut());
     } catch (error) {
       console.error(error);
       return false;

@@ -31,6 +31,19 @@ const answer = (choice: unknown, quizId: string = QUIZ_ID): string =>
 const eventsOf = (received: readonly string[]): ParticipantEvent[] =>
   received.map((raw) => v.parse(participantEventSchema, JSON.parse(raw)));
 
+/** 以後の kv.put の回数を数える (出題を開くたびに 1 回書く)。 */
+const countKvPuts = (roomId: string) =>
+  runInDurableObject(env.ROOM.getByName(roomId), (_room, state) => {
+    const counts = { kvPut: 0 };
+    const { kv } = state.storage;
+    const put = kv.put.bind(kv);
+    kv.put = ((...args: Parameters<typeof put>) => {
+      counts.kvPut += 1;
+      return put(...args);
+    }) as typeof kv.put;
+    return counts;
+  });
+
 const setup = async () => {
   const room = await createRoom();
   const host = await connectHostWs(room);
@@ -615,20 +628,7 @@ describe("0.0.2 のホストアプリ", () => {
 });
 
 describe("出題を開く間隔", () => {
-  /** 以後の kv.put の回数を数える (出題を開くたびに 1 回書く)。 */
-  const countKvPuts = (roomId: string) =>
-    runInDurableObject(env.ROOM.getByName(roomId), (_room, state) => {
-      const counts = { kvPut: 0 };
-      const { kv } = state.storage;
-      const put = kv.put.bind(kv);
-      kv.put = ((...args: Parameters<typeof put>) => {
-        counts.kvPut += 1;
-        return put(...args);
-      }) as typeof kv.put;
-      return counts;
-    });
-
-  it("前の出題を開いてから最小の間隔より早い open は、黙って無視する。参加者には届かず、書き込みも増えず、ホストの接続も閉じない", async () => {
+  it("前の出題を開いてから最小の間隔より早い open は捨てる。参加者には届かず、書き込みも増えず、ホストの接続も閉じない", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const { room, host } = await setup();
@@ -694,6 +694,73 @@ describe("出題を開く間隔", () => {
       vi.setSystemTime(Date.now() + QUIZ_OPEN_MIN_INTERVAL_MS);
       host.ws.send(open("quiz-third-0001"));
       await vi.waitFor(() => expect(guest.received).toHaveLength(3));
+      host.ws.close();
+      guest.ws.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("quiz-open への返事", () => {
+  it("受理したら、送ってきた接続にだけ accepted: true を返す。参加者にも、ほかのホストの接続にも送らない", async () => {
+    const { room, host } = await setup();
+    const otherHost = await connectHostWs(room);
+    await otherHost.waitForCount(1);
+    const guest = await connectParticipantWs(await joinRoom(room.roomId));
+
+    host.ws.send(open());
+    await vi.waitFor(() => expect(host.openResults).toHaveLength(1));
+    await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+    await settle();
+
+    expect(host.openResults).toEqual([
+      { type: "quiz-open-result", quizId: QUIZ_ID, accepted: true },
+    ]);
+    expect(otherHost.openResults).toEqual([]);
+    expect(guest.received.every((raw) => !raw.includes("quiz-open-result"))).toBe(true);
+    host.ws.close();
+    otherHost.ws.close();
+    guest.ws.close();
+  });
+
+  it("返事は、参加者の最初の答えがホストへ中継されるより先に届く", async () => {
+    const { room, host } = await setup();
+    const guest = await connectParticipantWs(await joinRoom(room.roomId));
+
+    host.ws.send(open());
+    await vi.waitFor(() => expect(guest.received).toHaveLength(1));
+    guest.ws.send(answer("A"));
+    await host.waitForCount(2);
+
+    const types = host.sequence.map((event) => event.type);
+    expect(types.indexOf("quiz-open-result")).toBeGreaterThanOrEqual(0);
+    expect(types.indexOf("quiz-open-result")).toBeLessThan(types.indexOf("quiz-answer"));
+    host.ws.close();
+    guest.ws.close();
+  });
+
+  it("早すぎる open には accepted: false を返し、接続は閉じず、書き込みも配信もしない", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { room, host } = await setup();
+      const writes = await countKvPuts(room.roomId);
+      const guest = await connectParticipantWs(await joinRoom(room.roomId));
+      host.ws.send(open("quiz-first-0001"));
+      await vi.waitFor(() => expect(host.openResults).toHaveLength(1));
+
+      vi.setSystemTime(Date.now() + QUIZ_OPEN_MIN_INTERVAL_MS / 2);
+      host.ws.send(open("quiz-second-001"));
+      await vi.waitFor(() => expect(host.openResults).toHaveLength(2));
+
+      expect(host.openResults[1]).toEqual({
+        type: "quiz-open-result",
+        quizId: "quiz-second-001",
+        accepted: false,
+      });
+      expect(host.isClosed()).toBe(false);
+      expect(writes.kvPut).toBe(1);
+      expect(guest.received).toHaveLength(1);
       host.ws.close();
       guest.ws.close();
     } finally {

@@ -329,7 +329,12 @@ export class Room extends DurableObject<Env> {
       }
       if (parsed.type === "ack") this.queue.ack(parsed.seq);
       else if (parsed.type === "quiz-open")
-        this.startQuiz(parsed.quizId, parsed.durationMs, parsed.choiceCount ?? QUIZ_MAX_CHOICES);
+        this.startQuiz(
+          ws,
+          parsed.quizId,
+          parsed.durationMs,
+          parsed.choiceCount ?? QUIZ_MAX_CHOICES,
+        );
       else this.finishQuiz(parsed.quizId, parsed.correct, parsed.results);
       return;
     }
@@ -356,19 +361,28 @@ export class Room extends DurableObject<Env> {
    * 出題を開く。開始時刻と締め切りはサーバーの時計で決め、ストレージへ 1 回だけ書く (答えは書かない)。
    * 開いている出題があっても置き換える: ホストアプリが唯一の正で、落ちて再起動した後に古い出題が残って出題できなくなるのを避ける。
    * 締め切りは、答えを受け付けるときの時刻比較で守る。ホストが close を送らなくても、締め切りを過ぎた答えは通らない。
-   * 前の open から `QUIZ_OPEN_MIN_INTERVAL_MS` 経たないうちの open は、黙って捨てる (接続は閉じない。閉じると配布済みのアプリが再接続を繰り返す)。
+   * 前の open から `QUIZ_OPEN_MIN_INTERVAL_MS` 経たないうちの open は捨てる (接続は閉じない。閉じると、ホストアプリが再接続を繰り返す)。
+   * どちらの場合も、送ってきた接続にだけ `quiz-open-result` を返す。受理したときは、参加者へ配る前に返す。
    */
-  private startQuiz(quizId: string, durationMs: number, choiceCount: number): void {
+  private startQuiz(ws: WebSocket, quizId: string, durationMs: number, choiceCount: number): void {
     const openedAt = Date.now();
     // 開いている出題があれば、その記録の時刻 (休止から戻っても残る) を使い、無ければメモリの値を使う。
     const previous = this.currentQuiz()?.openedAt ?? this.lastQuizOpenedAt;
-    if (openedAt - previous < QUIZ_OPEN_MIN_INTERVAL_MS) return;
+    if (openedAt - previous < QUIZ_OPEN_MIN_INTERVAL_MS) {
+      ws.send(
+        JSON.stringify({ type: "quiz-open-result", quizId, accepted: false } satisfies ServerEvent),
+      );
+      return;
+    }
     this.lastQuizOpenedAt = openedAt;
     const quiz: OpenQuiz = { id: quizId, openedAt, closesAt: openedAt + durationMs, choiceCount };
     this.ctx.storage.kv.put(QUIZ_KEY, quiz);
     this.quiz = quiz;
     this.quizAnswers.clear();
     this.quizAnswerCounts.clear();
+    ws.send(
+      JSON.stringify({ type: "quiz-open-result", quizId, accepted: true } satisfies ServerEvent),
+    );
     this.sendToParticipants(() => quizOpenEvent(quiz, openedAt, null));
   }
 

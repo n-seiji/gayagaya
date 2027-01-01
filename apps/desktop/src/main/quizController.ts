@@ -1,5 +1,4 @@
 import {
-  QUIZ_OPEN_MIN_INTERVAL_MS,
   type Comment,
   quizChoicesFor,
   type HostMessage,
@@ -47,10 +46,10 @@ const SUPERCHAT_RANKING_COUNT = 5;
 const MAX_WINNER_NAMES = 10;
 
 /**
- * サーバーは前の出題から `QUIZ_OPEN_MIN_INTERVAL_MS` 未満の出題を黙って捨てる。回線の揺れで届く間隔が縮んでも
- * 捨てられないよう、ホスト側ではこの分だけ余分に空ける。
+ * `quiz-open` を送ってから、サーバーの返事 (`quiz-open-result`) を待つ時間 (ミリ秒)。これを過ぎたら出題は失敗にする。
+ * 出題の可否を決めるのはサーバーだけで、返事が来るまでは、会場の画面にも操作窓にも出さない。
  */
-const QUIZ_OPEN_MARGIN_MS = 500;
+export const QUIZ_OPEN_ACK_TIMEOUT_MS = 5_000;
 
 export type QuizControllerDeps = Readonly<{
   texts: MainTexts;
@@ -60,8 +59,6 @@ export type QuizControllerDeps = Readonly<{
   emitControl: (event: ControlEvent) => void;
   emitOverlay: (event: OverlayEvent) => void;
   now: () => number;
-  /** 出題の間隔を測る単調な時計 (ミリ秒)。端末の時計 (`now`) は、合わせ直されると戻る。 */
-  monotonicNow: () => number;
   newId: () => string;
 }>;
 
@@ -73,6 +70,15 @@ type OpenQuiz = Readonly<{
   answers: ReadonlyMap<string, QuizAnswer>;
 }>;
 
+/** `quiz-open` を送って、サーバーの返事を待っている出題。返事が届くまでは、どこにも表示しない。 */
+type PendingOpen = Readonly<{
+  id: string;
+  input: QuizStartInput;
+  durationMs: number;
+  resolve: (result: QuizStartResult) => void;
+  timeout: ReturnType<typeof setTimeout>;
+}>;
+
 /** 答えた順の番号と今の選択肢。番号は集まりの並びで決まり、選び直しても変わらない (`recordAnswer` が並びを保つ)。 */
 const crowdOf = (answers: ReadonlyMap<string, QuizAnswer>): readonly QuizCrowdMember[] =>
   [...answers.values()].map(({ choice }, key) => ({ key, choice }));
@@ -80,7 +86,10 @@ const crowdOf = (answers: ReadonlyMap<string, QuizAnswer>): readonly QuizCrowdMe
 const notAnsweredOf = (participants: number, answered: number): number =>
   Math.max(0, participants - answered);
 
+const fail = (message: string): Promise<QuizStartResult> => Promise.resolve({ ok: false, message });
+
 type QuizAnswerEvent = Extract<ServerEvent, { type: "quiz-answer" }>;
+type QuizOpenResultEvent = Extract<ServerEvent, { type: "quiz-open-result" }>;
 
 /**
  * クイズの進行 (idle → open → revealed → idle。ホストが頼んだときだけ ranking) と成績を、main のメモリだけで持つ。
@@ -91,11 +100,11 @@ export class QuizController {
   private state: QuizState = { kind: "idle" };
   private view: QuizView | null = null;
   private open: OpenQuiz | undefined;
+  private pending: PendingOpen | undefined;
   private board: Scoreboard = emptyScoreboard;
   private notice: string | null = null;
   // 最後に届いた、つながっている参加者の数。サーバーは接続した直後と増減のたびに送るので、ここは最新の値になる。
   private participants = 0;
-  private lastOpenAt: number | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly deps: QuizControllerDeps) {}
@@ -112,13 +121,16 @@ export class QuizController {
     return this.view ? { type: "quiz", view: this.view } : null;
   }
 
-  /** `raw` は操作窓から来た値なので、ここで検証し直す。 */
-  start(raw: unknown): QuizStartResult {
-    if (this.open) return { ok: false, message: this.deps.texts.quizAlreadyOpen };
+  /**
+   * `raw` は操作窓から来た値なので、ここで検証し直す。検証と接続の確認を通ったら `quiz-open` を送り、サーバーの返事を待つ。
+   * 出題を開く (画面に出す・締め切りを数える) のは、受理の返事 (`handleOpenResult`) が届いたとき。
+   * サーバーが捨てた・返事が無かった・接続が切れた・ルームを離れたときは、失敗で解決する。
+   */
+  start(raw: unknown): Promise<QuizStartResult> {
+    if (this.open || this.pending) return fail(this.deps.texts.quizAlreadyOpen);
     const parsed = parseQuizInput(raw, this.deps.texts.quizInput);
-    if (!parsed.ok) return parsed;
-    if (!this.deps.isConnected()) return { ok: false, message: this.deps.texts.quizNotConnected };
-    if (this.openedTooRecently()) return { ok: false, message: this.deps.texts.quizOpenTooSoon };
+    if (!parsed.ok) return Promise.resolve(parsed);
+    if (!this.deps.isConnected()) return fail(this.deps.texts.quizNotConnected);
 
     const id = this.deps.newId();
     const durationMs = parsed.input.seconds * 1000;
@@ -128,25 +140,56 @@ export class QuizController {
       durationMs,
       choiceCount: parsed.input.choices.length,
     });
-    if (!sent) return { ok: false, message: this.deps.texts.quizSendFailed };
+    if (!sent) return fail(this.deps.texts.quizSendFailed);
 
+    return new Promise((resolve) => {
+      const timeout = setTimeout(
+        () => this.settlePending({ ok: false, message: this.deps.texts.quizSendFailed }),
+        QUIZ_OPEN_ACK_TIMEOUT_MS,
+      );
+      this.pending = { id, input: parsed.input, durationMs, resolve, timeout };
+    });
+  }
+
+  isPending(): boolean {
+    return this.pending !== undefined;
+  }
+
+  /** サーバーから届いた、`quiz-open` への返事。待っている出題の ID に合うものだけを扱い、待ちが終わったあとに届いた返事は無視する。 */
+  handleOpenResult(event: QuizOpenResultEvent): void {
+    const pending = this.pending;
+    if (!pending || pending.id !== event.quizId) return;
+    if (!event.accepted) {
+      this.settlePending({ ok: false, message: this.deps.texts.quizOpenTooSoon });
+      return;
+    }
+    this.beginOpen(pending);
+    this.settlePending({ ok: true });
+  }
+
+  /** ホストの接続が切れた (つなぎ直し中を含む)。返事を待っている出題は、返事が届かないので失敗にする。 */
+  connectionLost(): void {
+    this.settlePending({ ok: false, message: this.deps.texts.quizSendFailed });
+  }
+
+  /** サーバーが受理したので、ここで初めて出題を開く。締め切りは、受理を知った時刻から数える。 */
+  private beginOpen({ id, input, durationMs }: PendingOpen): void {
     this.clearTimer();
     // ショートカットやメニューバーで断った理由は main.ts が直接出していて、ここの notice には無い。変化を見ずに消す。
     this.notice = null;
     this.deps.emitControl({ type: "quiz-notice", message: null });
     const closesAt = this.deps.now() + durationMs;
-    this.lastOpenAt = this.deps.monotonicNow();
-    this.open = { id, input: parsed.input, closesAt, durationMs, answers: new Map() };
+    this.open = { id, input, closesAt, durationMs, answers: new Map() };
     this.timer = setTimeout(() => this.close(), durationMs + QUIZ_CLOSE_GRACE_MS);
     this.show({ kind: "open", closesAt, durationMs, answerCount: 0 }, this.openView(this.open));
-    return { ok: true };
   }
 
-  private openedTooRecently(): boolean {
-    return (
-      this.lastOpenAt !== undefined &&
-      this.deps.monotonicNow() - this.lastOpenAt < QUIZ_OPEN_MIN_INTERVAL_MS + QUIZ_OPEN_MARGIN_MS
-    );
+  private settlePending(result: QuizStartResult): void {
+    const pending = this.pending;
+    if (!pending) return;
+    clearTimeout(pending.timeout);
+    this.pending = undefined;
+    pending.resolve(result);
   }
 
   /** サーバーから届いた、つながっている参加者の数。出題中だけ、画面の「まだ答えていない人」を出し直す。 */
@@ -232,25 +275,13 @@ export class QuizController {
     this.show({ kind: "idle" }, null);
   }
 
-  /**
-   * サーバーが出題を受け付けず接続を閉じた (クイズに対応していない古いサーバー)。出題中なら取り消す。
-   * 参加者には何も届いていないので、結果は送らず、成績にも数えない。再接続はこれまでどおり別に進む。
-   */
-  serverRejectedQuiz(): void {
-    if (!this.open) return;
-    this.clearTimer();
-    this.open = undefined;
-    this.setNotice(this.deps.texts.quizServerUnsupported);
-    this.show({ kind: "idle" }, null);
-  }
-
   /** ルームを離れた。出題も成績も捨てる (サーバーへは何も送らない)。 */
   reset(): void {
+    this.settlePending({ ok: false, message: this.deps.texts.quizNotConnected });
     this.clearTimer();
     this.open = undefined;
     this.board = emptyScoreboard;
     this.participants = 0;
-    this.lastOpenAt = undefined;
     this.setNotice(null);
     this.show({ kind: "idle" }, null);
   }
