@@ -20,6 +20,10 @@ const idle: QuizState = { kind: "idle" };
 const open: QuizState = { kind: "open", closesAt: 1, durationMs: 30_000, answerCount: 0 };
 
 describe("quizAdvance", () => {
+  it("出題の受理を待っているあいだは、何も進めない", () => {
+    expect(quizAdvance(connected, { kind: "opening" }, quizzes, ["q1"])).toBeNull();
+  });
+
   it("何も出していなければ、最初の問題を出す", () => {
     expect(quizAdvance(connected, idle, quizzes, [])).toEqual({ kind: "start", quiz: quizzes[0] });
   });

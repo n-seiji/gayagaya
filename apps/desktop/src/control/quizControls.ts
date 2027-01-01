@@ -23,11 +23,13 @@ export const quizControls = (
     room?.kind === "connecting" || room?.kind === "connected" || room?.kind === "disconnected";
   const connected = room?.kind === "connected";
   const open = quiz.kind === "open";
+  // 受理を待つあいだは、出題も、会場の画面を変える操作も使えない。
+  const busy = open || quiz.kind === "opening";
   return {
-    canStart: connected && !open,
+    canStart: connected && !busy,
     canClose: live && open,
-    canShowFinal: live && !open,
-    canShowTippers: live && !open && hasTippers,
+    canShowFinal: live && !busy,
+    canShowTippers: live && !busy && hasTippers,
     canHide: live && (quiz.kind === "revealed" || quiz.kind === "ranking"),
     hint: connected ? null : "disconnected",
   };

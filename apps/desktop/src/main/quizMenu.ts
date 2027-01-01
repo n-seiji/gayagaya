@@ -45,6 +45,8 @@ export const buildQuizMenuTemplate = ({
   const asked = askedIndex < 0 ? [] : [texts.trayQuestion(askedIndex + 1, quizzes.length)];
   const status = ((): string => {
     switch (quiz.kind) {
+      case "opening":
+        return texts.trayOpening;
       case "open":
         return [...asked, texts.trayOpen].join(" ");
       case "revealed":

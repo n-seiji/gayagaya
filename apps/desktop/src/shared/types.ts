@@ -65,11 +65,19 @@ export type SaveQuizInput = Readonly<QuizStartInput & { id?: string }>;
 export type QuizStartResult = Readonly<{ ok: true } | { ok: false; message: string }>;
 
 /**
+ * 出題の結果。`message` が null の失敗は、知らせるものが無い失敗 (出題を送ったあとにルームを離れて、待ちが捨てられたとき。
+ * 失敗を次のルームの操作窓に残さない)。
+ */
+export type QuizOpenResult = Readonly<{ ok: true } | { ok: false; message: string | null }>;
+
+/**
  * クイズの状態機械 (idle → open → revealed → ranking → idle)。操作窓がボタンの出し分けに使う。
  * 正解はここに入れない (締め切りまで、操作窓の入力欄の外へ出さない)。
  */
 export type QuizState = Readonly<
   | { kind: "idle" }
+  // `quiz-open` を送って、サーバーの受理を待っている。画面 (オーバーレイ) はまだ変えていない。受理で `open` へ、失敗でいま出ている画面の状態へ戻る。
+  | { kind: "opening" }
   // `closesAt` は、この Mac の時計での締め切り (ミリ秒)。`durationMs` は出題の制限時間の全体 (時間の帯の満タンの長さ)。
   | { kind: "open"; closesAt: number; durationMs: number; answerCount: number }
   | { kind: "revealed" }
@@ -181,7 +189,7 @@ export type GayagayaApi = Readonly<{
   /** `toIndex` は、動かしたあとの並びでの位置。 */
   moveQuiz: (id: string, toIndex: number) => Promise<void>;
   /** 用意した問題を出題する。 */
-  startPreparedQuiz: (id: string) => Promise<QuizStartResult>;
+  startPreparedQuiz: (id: string) => Promise<QuizOpenResult>;
   closeQuizNow: () => Promise<void>;
   showFinalResults: () => Promise<void>;
   /** 操作窓の一覧と同じ、スパチャ合計の上位をオーバーレイに出す。 */

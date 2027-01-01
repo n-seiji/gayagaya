@@ -11,7 +11,7 @@ import type {
   ControlEvent,
   OverlayEvent,
   QuizStartInput,
-  QuizStartResult,
+  QuizOpenResult,
   QuizCrowdMember,
   QuizState,
   QuizView,
@@ -75,7 +75,9 @@ type PendingOpen = Readonly<{
   id: string;
   input: QuizStartInput;
   durationMs: number;
-  resolve: (result: QuizStartResult) => void;
+  /** 送った時刻。画面に出す締め切りは、ここから数える (サーバーの締め切りより遅くならない)。 */
+  sentAt: number;
+  resolve: (result: QuizOpenResult) => void;
   timeout: ReturnType<typeof setTimeout>;
 }>;
 
@@ -86,7 +88,7 @@ const crowdOf = (answers: ReadonlyMap<string, QuizAnswer>): readonly QuizCrowdMe
 const notAnsweredOf = (participants: number, answered: number): number =>
   Math.max(0, participants - answered);
 
-const fail = (message: string): Promise<QuizStartResult> => Promise.resolve({ ok: false, message });
+const fail = (message: string): Promise<QuizOpenResult> => Promise.resolve({ ok: false, message });
 
 type QuizAnswerEvent = Extract<ServerEvent, { type: "quiz-answer" }>;
 type QuizOpenResultEvent = Extract<ServerEvent, { type: "quiz-open-result" }>;
@@ -111,7 +113,7 @@ export class QuizController {
 
   controlEvents(): readonly ControlEvent[] {
     return [
-      { type: "quiz", state: this.state },
+      { type: "quiz", state: this.controlState() },
       { type: "quiz-notice", message: this.notice },
     ];
   }
@@ -126,7 +128,7 @@ export class QuizController {
    * 出題を開く (画面に出す・締め切りを数える) のは、受理の返事 (`handleOpenResult`) が届いたとき。
    * サーバーが捨てた・返事が無かった・接続が切れた・ルームを離れたときは、失敗で解決する。
    */
-  start(raw: unknown): Promise<QuizStartResult> {
+  start(raw: unknown): Promise<QuizOpenResult> {
     if (this.open || this.pending) return fail(this.deps.texts.quizAlreadyOpen);
     const parsed = parseQuizInput(raw, this.deps.texts.quizInput);
     if (!parsed.ok) return Promise.resolve(parsed);
@@ -144,15 +146,20 @@ export class QuizController {
 
     return new Promise((resolve) => {
       const timeout = setTimeout(
-        () => this.settlePending({ ok: false, message: this.deps.texts.quizSendFailed }),
+        () => this.failPending(this.deps.texts.quizSendFailed),
         QUIZ_OPEN_ACK_TIMEOUT_MS,
       );
-      this.pending = { id, input: parsed.input, durationMs, resolve, timeout };
+      this.pending = {
+        id,
+        input: parsed.input,
+        durationMs,
+        sentAt: this.deps.now(),
+        resolve,
+        timeout,
+      };
+      // 画面 (オーバーレイ) は変えず、操作窓とメニューバーにだけ、受理待ちを知らせる。
+      this.emitState();
     });
-  }
-
-  isPending(): boolean {
-    return this.pending !== undefined;
   }
 
   /** サーバーから届いた、`quiz-open` への返事。待っている出題の ID に合うものだけを扱い、待ちが終わったあとに届いた返事は無視する。 */
@@ -160,36 +167,49 @@ export class QuizController {
     const pending = this.pending;
     if (!pending || pending.id !== event.quizId) return;
     if (!event.accepted) {
-      this.settlePending({ ok: false, message: this.deps.texts.quizOpenTooSoon });
+      this.failPending(this.deps.texts.quizOpenTooSoon);
       return;
     }
+    this.takePending();
     this.beginOpen(pending);
-    this.settlePending({ ok: true });
+    pending.resolve({ ok: true });
   }
 
   /** ホストの接続が切れた (つなぎ直し中を含む)。返事を待っている出題は、返事が届かないので失敗にする。 */
   connectionLost(): void {
-    this.settlePending({ ok: false, message: this.deps.texts.quizSendFailed });
+    this.failPending(this.deps.texts.quizSendFailed);
   }
 
-  /** サーバーが受理したので、ここで初めて出題を開く。締め切りは、受理を知った時刻から数える。 */
-  private beginOpen({ id, input, durationMs }: PendingOpen): void {
+  /**
+   * サーバーが受理したので、ここで初めて出題を開く。画面に出す締め切りは、送った時刻から数える
+   * (サーバーの締め切りは受理の時刻からで、送った時刻より遅くならないため、答えられないのに残り時間が出ない)。
+   * 自動で閉じるタイマーは、受理を知った時刻から数える (サーバーの締め切りより前に閉じない)。
+   */
+  private beginOpen({ id, input, durationMs, sentAt }: PendingOpen): void {
     this.clearTimer();
     // ショートカットやメニューバーで断った理由は main.ts が直接出していて、ここの notice には無い。変化を見ずに消す。
     this.notice = null;
     this.deps.emitControl({ type: "quiz-notice", message: null });
-    const closesAt = this.deps.now() + durationMs;
+    const closesAt = sentAt + durationMs;
     this.open = { id, input, closesAt, durationMs, answers: new Map() };
     this.timer = setTimeout(() => this.close(), durationMs + QUIZ_CLOSE_GRACE_MS);
     this.show({ kind: "open", closesAt, durationMs, answerCount: 0 }, this.openView(this.open));
   }
 
-  private settlePending(result: QuizStartResult): void {
+  private takePending(): PendingOpen | undefined {
     const pending = this.pending;
-    if (!pending) return;
+    if (!pending) return undefined;
     clearTimeout(pending.timeout);
     this.pending = undefined;
-    pending.resolve(result);
+    return pending;
+  }
+
+  /** 待ちを失敗で終える。操作窓は、いま実際に出ている画面の状態へ戻す。 */
+  private failPending(message: string | null): void {
+    const pending = this.takePending();
+    if (!pending) return;
+    this.emitState();
+    pending.resolve({ ok: false, message });
   }
 
   /** サーバーから届いた、つながっている参加者の数。出題中だけ、画面の「まだ答えていない人」を出し直す。 */
@@ -250,7 +270,7 @@ export class QuizController {
 
   /** 出題中でなければ、通算の上位を最終結果として出す。 */
   showFinalResults(): void {
-    if (this.open) return;
+    if (this.open || this.pending) return;
     const entries = rankScoreboard(this.board)
       .slice(0, FINAL_RANKING_COUNT)
       .map(({ rank, name, correctCount }) => ({ rank, name, score: correctCount }));
@@ -262,28 +282,35 @@ export class QuizController {
    * コメントはここでは持たないので、呼ぶ側が (削除を除いた) 記録を渡す。
    */
   showSuperchatRanking(comments: readonly Comment[]): void {
-    if (this.open) return;
+    if (this.open || this.pending) return;
     const entries = rankTippers(comments, SUPERCHAT_RANKING_COUNT);
     if (entries.length === 0) return;
     this.showRanking("superchat", entries);
   }
 
-  /** クイズの表示を消す。出題中は消さない (先に「今すぐ閉じる」で閉じる)。 */
+  /** クイズの表示を消す。出題中と受理待ちのあいだは消さない (先に「今すぐ閉じる」で閉じる)。 */
   hide(): void {
-    if (this.open) return;
+    if (this.open || this.pending) return;
+    this.expire();
+  }
+
+  /** 表示の時間が切れた (自動で消えるタイマー)。受理待ちのあいだも動く。操作窓は受理待ちのまま、戻り先が idle になる。 */
+  private expire(): void {
     this.clearTimer();
     this.show({ kind: "idle" }, null);
   }
 
   /** ルームを離れた。出題も成績も捨てる (サーバーへは何も送らない)。 */
   reset(): void {
-    this.settlePending({ ok: false, message: this.deps.texts.quizNotConnected });
+    // ルームを離れて捨てるので、知らせるものは無い (次のルームの操作窓に前のルームの失敗を残さない)。
+    const discarded = this.takePending();
     this.clearTimer();
     this.open = undefined;
     this.board = emptyScoreboard;
     this.participants = 0;
     this.setNotice(null);
     this.show({ kind: "idle" }, null);
+    discarded?.resolve({ ok: false, message: null });
   }
 
   private close(): void {
@@ -307,7 +334,7 @@ export class QuizController {
       this.setNotice(this.deps.texts.quizResultsNotSent);
     }
 
-    this.timer = setTimeout(() => this.hide(), QUIZ_REVEAL_MS);
+    this.timer = setTimeout(() => this.expire(), QUIZ_REVEAL_MS);
     this.show(
       { kind: "revealed" },
       {
@@ -328,7 +355,7 @@ export class QuizController {
     entries: readonly RankingEntry[],
   ): void {
     this.clearTimer();
-    this.timer = setTimeout(() => this.hide(), QUIZ_FINAL_RESULTS_MS);
+    this.timer = setTimeout(() => this.expire(), QUIZ_FINAL_RESULTS_MS);
     this.show({ kind: "ranking" }, { phase: "ranking", scope, entries });
   }
 
@@ -340,7 +367,16 @@ export class QuizController {
 
   private setState(state: QuizState): void {
     this.state = state;
-    this.deps.emitControl({ type: "quiz", state });
+    this.emitState();
+  }
+
+  /** 操作窓へ流す状態。受理待ちのあいだは opening で、実際に出ている画面の状態 (`this.state`) は裏で持ち続ける。 */
+  private controlState(): QuizState {
+    return this.pending ? { kind: "opening" } : this.state;
+  }
+
+  private emitState(): void {
+    this.deps.emitControl({ type: "quiz", state: this.controlState() });
   }
 
   private setNotice(message: string | null): void {

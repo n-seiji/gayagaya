@@ -3,6 +3,7 @@ import type { Comment, SealedComment, ServerConfig, ServerEvent } from "@gayagay
 import type {
   ControlEvent,
   OverlayEvent,
+  QuizOpenResult,
   QuizStartResult,
   RoomSession,
   RoomState,
@@ -61,6 +62,8 @@ type HeldRoom = {
 export class RoomController {
   private state: RoomState = initialRoomState;
   private held: HeldRoom | undefined;
+  /** 出題を送って、サーバーの受理を待っている問題の ID。 */
+  private startingQuizId: string | undefined;
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly connection: HostConnection;
   private readonly quiz: QuizController;
@@ -224,6 +227,13 @@ export class RoomController {
 
   /** `rawInput` は操作窓から来た値なので、使う前に検証する。 */
   saveQuiz(rawInput: unknown): Promise<QuizStartResult> {
+    // 操作窓の表示が届く前の操作に備える。出題を送っている問題の書き換えは断る (ほかの問題は変えられる)。
+    if (
+      this.startingQuizId !== undefined &&
+      (rawInput as { id?: unknown } | null)?.id === this.startingQuizId
+    ) {
+      return Promise.resolve({ ok: false, message: this.deps.texts.quizEditWhileOpening });
+    }
     return this.quizzes.save(rawInput);
   }
 
@@ -237,6 +247,9 @@ export class RoomController {
   }
 
   deleteQuiz(id: string): Promise<void> {
+    if (id === this.startingQuizId) {
+      return Promise.reject(new UserFacingError(this.deps.texts.quizEditWhileOpening));
+    }
     return this.quizzes.remove(id);
   }
 
@@ -248,17 +261,19 @@ export class RoomController {
    * 用意した問題を出す。サーバーが受理するまで待ち、出題が開いたときだけ「出した」に入れる。
    * 待つあいだに問題が一覧から消えていたら、出題は開くが、「出した」には入れない (一覧に無い ID を覚えない)。
    */
-  async startPreparedQuiz(id: string): Promise<QuizStartResult> {
+  async startPreparedQuiz(id: string): Promise<QuizOpenResult> {
     const prepared = this.quizzes.find(id);
     if (!prepared) return { ok: false, message: this.deps.texts.quizGone };
-    const result = await this.quiz.start(prepared);
-    if (result.ok && this.quizzes.find(id)) this.quizzes.markAsked(id);
-    return result;
-  }
-
-  /** 出題を送って、サーバーの受理を待っているか。 */
-  isStartingQuiz(): boolean {
-    return this.quiz.isPending();
+    // 待ちに入ったときだけ、この問題を「出題を始めているところ」にする (断られた出題が、別の出題の待ちを塞がない)。
+    const owner = this.startingQuizId === undefined;
+    if (owner) this.startingQuizId = id;
+    try {
+      const result = await this.quiz.start(prepared);
+      if (result.ok && this.quizzes.find(id)) this.quizzes.markAsked(id);
+      return result;
+    } finally {
+      if (owner) this.startingQuizId = undefined;
+    }
   }
 
   closeQuizNow(): void {

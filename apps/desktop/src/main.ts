@@ -26,7 +26,11 @@ import { mainTextsFor, type MainTexts } from "./main/texts";
 import { resolveServerUrl } from "./main/serverUrl";
 import { createControlWindow, createOverlayWindow } from "./main/windows";
 import { overlaySoundEnabled } from "./shared/overlaySound";
-import { QUIZ_ADVANCE_ACCELERATOR, shouldAcceptShortcut } from "./shared/quizShortcut";
+import {
+  QUIZ_ADVANCE_ACCELERATOR,
+  shortcutBaseAfterQuizChange,
+  shouldAcceptShortcut,
+} from "./shared/quizShortcut";
 import type {
   ControlEvent,
   DisplayInfo,
@@ -66,6 +70,15 @@ const emitControl = (event: ControlEvent): void => {
   const tippersBefore = hasTippers;
   hasTippers = hasTippersAfter(hasTippers, event);
   if (event.type !== "comment" && event.type !== "history") {
+    // 出題が開いた時刻を、入口を問わず起点にする (操作窓やメニューバーで始めた直後のショートカットで、発表まで飛ばさない)。
+    if (event.type === "quiz") {
+      lastAdvanceAt = shortcutBaseAfterQuizChange(
+        lastAdvanceAt,
+        controlState.quiz,
+        event.state,
+        performance.now(),
+      );
+    }
     controlState = applyControlEvent(controlState, event);
     refreshTray();
   } else if (hasTippers !== tippersBefore) {
@@ -89,10 +102,10 @@ const createController = (): RoomController => {
 
 /**
  * 次の 1 手 (出題・正解を出す) を、操作窓のボタンと同じ判断で行う。進めたときだけ true。
- * 出題はサーバーの受理を待つので、待つあいだ (操作窓から始めた出題も含む) の呼び出しは、何もせず false を返す。
+ * 出題はサーバーの受理を待つあいだ、クイズの状態が opening になり、`quizAdvance` は何も返さない
+ * (操作窓から始めた出題の待ちも同じ。2 回目の操作は、何もせず false を返す)。
  */
 const advanceQuiz = async (): Promise<boolean> => {
-  if (controller.isStartingQuiz()) return false;
   try {
     const { room, quiz, quizzes, askedIds } = controlState;
     const action = quizAdvance(room, quiz, quizzes, askedIds);
@@ -102,7 +115,10 @@ const advanceQuiz = async (): Promise<boolean> => {
       return true;
     }
     const result = await controller.startPreparedQuiz(action.quiz.id);
-    if (!result.ok) emitControl({ type: "quiz-notice", message: result.message });
+    // message が null の失敗は、ルームを離れて捨てられた出題。知らせるものは無い。
+    if (!result.ok && result.message !== null) {
+      emitControl({ type: "quiz-notice", message: result.message });
+    }
     return result.ok;
   } catch (error) {
     console.error(error);
@@ -110,7 +126,7 @@ const advanceQuiz = async (): Promise<boolean> => {
   }
 };
 
-// 時刻を覚えるのは進めたと分かった時点 (出題は受理が届いて画面に出た直後)。何も起きなかった押下 (出題の失敗を含む) のあとは、すぐ押し直せる。
+// 出題が開いた時刻は `emitControl` が覚える。ここで覚えるのは、正解を出した (閉じた) とき。何も起きなかった押下 (出題の失敗を含む) のあとは、すぐ押し直せる。
 const advanceByShortcut = async (): Promise<void> => {
   if (!shouldAcceptShortcut(lastAdvanceAt, performance.now())) return;
   if (await advanceQuiz()) lastAdvanceAt = performance.now();

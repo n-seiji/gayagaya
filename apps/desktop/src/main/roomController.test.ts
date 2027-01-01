@@ -455,26 +455,6 @@ describe("RoomController", () => {
       expect(openFrames(socket)).toHaveLength(2);
     });
 
-    it("受理を待つあいだにその問題が一覧から消えても、壊れず、消えた問題は「出した」に入れない (出題そのものは開く)", async () => {
-      const { controller, socket } = await start();
-      const [first] = await addTwo(controller);
-      const pending = controller.startPreparedQuiz(first as string);
-      await flush();
-      await controller.deleteQuiz(first as string);
-      await deliver(socket, {
-        type: "quiz-open-result",
-        quizId: openFrames(socket).at(-1)?.quizId,
-        accepted: true,
-      });
-
-      expect(await pending).toEqual({ ok: true });
-      expect(lastList().quizzes).toHaveLength(1);
-      expect(lastList().askedIds).toEqual([]);
-      expect(control.filter((e) => e.type === "quiz").at(-1)).toMatchObject({
-        state: { kind: "open" },
-      });
-    });
-
     it("受理を待つあいだに接続が切れたら、失敗にして「出した」に入れず、画面も出さない", async () => {
       const { controller, socket } = await start();
       const [first] = await addTwo(controller);
@@ -485,6 +465,33 @@ describe("RoomController", () => {
       expect((await pending).ok).toBe(false);
       expect(lastList().askedIds).toEqual([]);
       expect(overlay.filter((e) => e.type === "quiz")).toEqual([]);
+    });
+
+    it("受理を待っている問題への保存と削除は断る。ほかの問題は変えられ、受理のあとは変えられる", async () => {
+      const { controller, socket } = await start();
+      const [first, second] = await addTwo(controller);
+      const pending = controller.startPreparedQuiz(first as string);
+      await flush();
+      const edited = { ...prepared, id: first, question: "書き換え" };
+
+      const saved = await controller.saveQuiz(edited);
+      expect(saved.ok).toBe(false);
+      await expect(controller.deleteQuiz(first as string)).rejects.toThrow();
+      expect(lastList().quizzes.find((q) => q.id === first)?.question).toBe(prepared.question);
+
+      expect((await controller.saveQuiz({ ...prepared, id: second, question: "別" })).ok).toBe(
+        true,
+      );
+      await controller.deleteQuiz(second as string);
+      expect(lastList().quizzes).toHaveLength(1);
+
+      await deliver(socket, {
+        type: "quiz-open-result",
+        quizId: openFrames(socket).at(-1)?.quizId,
+        accepted: true,
+      });
+      await pending;
+      expect((await controller.saveQuiz(edited)).ok).toBe(true);
     });
 
     it("無い ID の出題は断る", async () => {
