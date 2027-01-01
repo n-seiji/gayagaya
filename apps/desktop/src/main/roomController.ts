@@ -276,6 +276,11 @@ export class RoomController {
     }
   }
 
+  /** 操作窓のボタンを通らない出題 (ショートカット・メニューバー) が失敗した理由を出す。次の出題かルームを離れるまで残る。 */
+  notifyQuiz(message: string): void {
+    this.quiz.notify(message);
+  }
+
   closeQuizNow(): void {
     this.quiz.closeNow();
   }

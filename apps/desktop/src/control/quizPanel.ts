@@ -606,8 +606,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
       editing?.id === item.id ? editorRow() : row(item, index, item.id === expandedId),
     );
     if (editing?.id === null) rows.push(editorRow());
-    // 出題中の問題が一覧から消えていても、状況と「Close now」の置き場は残す。
-    if (open && !quizzes.some((item) => item.id === openId)) {
+    // 出題中の問題が一覧から消えていても、編集中で行が編集欄に替わっていても、状況と「Close now」の置き場は残す。
+    if (open && (editing?.id === openId || !quizzes.some((item) => item.id === openId))) {
       const orphan = el("li", "quiz-card");
       orphan.append(live);
       rows.unshift(orphan);

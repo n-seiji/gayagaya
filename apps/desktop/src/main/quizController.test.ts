@@ -708,6 +708,13 @@ describe("受理を待つ", () => {
     untouched();
   });
 
+  it("外から出した知らせ (ショートカットの失敗の理由) も、ルームを離れたら消える", () => {
+    quiz.notify("届きませんでした");
+    expect(lastNotice()).toBe("届きませんでした");
+    quiz.reset();
+    expect(lastNotice()).toBeNull();
+  });
+
   it("ルームを離れたら (reset) 失敗で解決し、そのあとの受理は無視する", async () => {
     const { result } = pendingStart();
     quiz.reset();

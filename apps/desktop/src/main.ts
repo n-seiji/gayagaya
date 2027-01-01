@@ -117,7 +117,7 @@ const advanceQuiz = async (): Promise<boolean> => {
     const result = await controller.startPreparedQuiz(action.quiz.id);
     // message が null の失敗は、ルームを離れて捨てられた出題。知らせるものは無い。
     if (!result.ok && result.message !== null) {
-      emitControl({ type: "quiz-notice", message: result.message });
+      controller.notifyQuiz(result.message);
     }
     return result.ok;
   } catch (error) {

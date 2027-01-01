@@ -187,7 +187,7 @@ export class QuizController {
    */
   private beginOpen({ id, input, durationMs, sentAt }: PendingOpen): void {
     this.clearTimer();
-    // ショートカットやメニューバーで断った理由は main.ts が直接出していて、ここの notice には無い。変化を見ずに消す。
+    // 問題の一覧を読めなかった知らせは RoomController が直接出していて、ここの notice には無い。変化を見ずに消す。
     this.notice = null;
     this.deps.emitControl({ type: "quiz-notice", message: null });
     const closesAt = sentAt + durationMs;
@@ -377,6 +377,10 @@ export class QuizController {
 
   private emitState(): void {
     this.deps.emitControl({ type: "quiz", state: this.controlState() });
+  }
+
+  notify(message: string): void {
+    this.setNotice(message);
   }
 
   private setNotice(message: string | null): void {
