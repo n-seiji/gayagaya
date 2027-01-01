@@ -43,7 +43,7 @@ let soundEnabled = true;
 let tray: Tray | undefined;
 let trayTexts: MainTexts | undefined;
 let trayMenuKey = "";
-let lastAdvanceAt = 0;
+let lastAdvanceAt: number | undefined;
 // 操作窓と同じイベントを畳んだ写し。メニューバーと全体のショートカットが、操作窓と同じ状態から決めるために持つ。
 // コメントは持たない (届くたびに配列を作り直さないため)。必要なスパチャの有無だけを `hasTippers` に持つ。
 let controlState = initialControlState;
@@ -103,7 +103,7 @@ const advanceQuiz = (): boolean => {
 
 // 時刻を覚えるのは進めたときだけ。何も起きなかった押下 (出題の失敗を含む) のあとは、すぐ押し直せる。
 const advanceByShortcut = (): void => {
-  const now = Date.now();
+  const now = performance.now();
   if (shouldAcceptShortcut(lastAdvanceAt, now) && advanceQuiz()) lastAdvanceAt = now;
 };
 

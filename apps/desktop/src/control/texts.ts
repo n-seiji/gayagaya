@@ -45,6 +45,7 @@ const en = {
   copy: "Copy",
   until: (time: string): string => `Until ${time}`,
   creatingRoom: "Creating room…",
+  endingRoom: "Ending room…",
   roomExpired: "This room has expired",
 
   quizTitle: "Quiz",
@@ -140,6 +141,7 @@ const ja: ControlTexts = {
   copy: "コピー",
   until: (time) => `${time} まで`,
   creatingRoom: "ルームを作っています…",
+  endingRoom: "ルームを終えています…",
   roomExpired: "このルームは期限が切れました",
 
   quizTitle: "クイズ",

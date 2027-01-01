@@ -60,6 +60,8 @@ export type QuizControllerDeps = Readonly<{
   emitControl: (event: ControlEvent) => void;
   emitOverlay: (event: OverlayEvent) => void;
   now: () => number;
+  /** 出題の間隔を測る単調な時計 (ミリ秒)。端末の時計 (`now`) は、合わせ直されると戻る。 */
+  monotonicNow: () => number;
   newId: () => string;
 }>;
 
@@ -133,7 +135,7 @@ export class QuizController {
     this.notice = null;
     this.deps.emitControl({ type: "quiz-notice", message: null });
     const closesAt = this.deps.now() + durationMs;
-    this.lastOpenAt = this.deps.now();
+    this.lastOpenAt = this.deps.monotonicNow();
     this.open = { id, input: parsed.input, closesAt, durationMs, answers: new Map() };
     this.timer = setTimeout(() => this.close(), durationMs + QUIZ_CLOSE_GRACE_MS);
     this.show({ kind: "open", closesAt, durationMs, answerCount: 0 }, this.openView(this.open));
@@ -143,7 +145,7 @@ export class QuizController {
   private openedTooRecently(): boolean {
     return (
       this.lastOpenAt !== undefined &&
-      this.deps.now() - this.lastOpenAt < QUIZ_OPEN_MIN_INTERVAL_MS + QUIZ_OPEN_MARGIN_MS
+      this.deps.monotonicNow() - this.lastOpenAt < QUIZ_OPEN_MIN_INTERVAL_MS + QUIZ_OPEN_MARGIN_MS
     );
   }
 

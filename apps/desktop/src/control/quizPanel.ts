@@ -664,6 +664,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   function render(): void {
     notice.textContent = current.notice ?? "";
     const open = current.quiz.kind === "open";
+    // ショートカットなど、この欄のボタンを通らずに出題できたときも、前に断られた理由を残さない。
+    if (open) startError.textContent = "";
     if (
       rendered === undefined ||
       rendered.quizzes !== current.quizzes ||

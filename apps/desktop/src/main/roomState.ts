@@ -1,10 +1,11 @@
 import { canCreateRoom } from "../shared/canCreateRoom";
 import type { RoomSession, RoomState } from "../shared/types";
 
-export const initialRoomState: RoomState = { kind: "no-room" };
+export const initialRoomState: RoomState = { kind: "loading" };
 
 export type RoomEvent = Readonly<
   | { type: "config-invalid"; message: string }
+  | { type: "no-saved-room" }
   | { type: "restore"; room: RoomSession; now: number }
   | { type: "create-requested" }
   | { type: "created"; room: RoomSession }
@@ -14,8 +15,9 @@ export type RoomEvent = Readonly<
   | { type: "socket-closed" }
   | { type: "unauthorized"; message: string }
   | { type: "gone" }
-  | { type: "storage-failed"; message: string }
+  | { type: "storage-failed"; message: string; room?: RoomSession }
   | { type: "tick"; now: number }
+  | { type: "end-requested" }
   | { type: "end" }
 >;
 
@@ -38,6 +40,8 @@ export const reduceRoom = (state: RoomState, event: RoomEvent): RoomState => {
   switch (event.type) {
     case "config-invalid":
       return { kind: "error", reason: "config", message: event.message, room: null };
+    case "no-saved-room":
+      return state.kind === "loading" ? { kind: "no-room" } : state;
     case "restore":
       return isExpired(event.room, event.now)
         ? { kind: "expired", room: event.room }
@@ -62,17 +66,29 @@ export const reduceRoom = (state: RoomState, event: RoomEvent): RoomState => {
         : state;
     case "gone": {
       const room = roomOf(state);
-      return room && state.kind !== "error" ? { kind: "expired", room } : state;
+      return room && state.kind !== "error" && state.kind !== "ending"
+        ? { kind: "expired", room }
+        : state;
     }
     case "storage-failed":
-      return { kind: "error", reason: "storage", message: event.message, room: roomOf(state) };
+      return {
+        kind: "error",
+        reason: "storage",
+        message: event.message,
+        room: event.room ?? roomOf(state),
+      };
     case "tick": {
       const room = roomOf(state);
       return room && isLive(state) && isExpired(room, event.now)
         ? { kind: "expired", room }
         : state;
     }
+    case "end-requested": {
+      // ルームを持たない状態と、すでに手放している最中は、手放すものが無い。
+      const room = roomOf(state);
+      return room && state.kind !== "ending" ? { kind: "ending", room } : state;
+    }
     case "end":
-      return initialRoomState;
+      return { kind: "no-room" };
   }
 };

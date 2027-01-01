@@ -97,7 +97,7 @@ export const renderRoomPanel = (
   createForm: CreateForm | null,
 ): HTMLElement => {
   const panel = el("section", "room");
-  if (state === null) return panel;
+  if (state === null || state.kind === "loading") return panel;
   if (isLiveKind(state)) {
     const status = el("p", "status", t.status[state.kind]);
     status.dataset.status = state.kind;
@@ -110,6 +110,9 @@ export const renderRoomPanel = (
       break;
     case "creating":
       panel.append(el("p", "status", t.creatingRoom), createButton(actions, createForm, true));
+      break;
+    case "ending":
+      panel.append(el("p", "status", t.endingRoom));
       break;
     case "expired":
       panel.append(

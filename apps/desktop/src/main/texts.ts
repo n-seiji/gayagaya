@@ -34,6 +34,8 @@ const en = {
 
   createFailed: "Couldn't create the room. Check that the server is reachable, then try again.",
   loadFailed: "Couldn't load the saved room. Create a new one.",
+  endFailed: "Couldn't end the room. Try again.",
+  commentGone: "That comment isn't in the current room's record.",
   writeFailed: "Couldn't save comments on this Mac. Check your free disk space and reopen the app.",
   encryptionUnavailable: "Can't save the room key: OS encryption isn't available here.",
   savedRoomDamaged: "The saved room data is damaged.",
@@ -90,6 +92,8 @@ const ja: MainTexts = {
   createFailed:
     "ルームを作れませんでした。サーバーに接続できるか確かめて、もう一度お試しください。",
   loadFailed: "保存したルームを読み込めませんでした。新しく作ってください。",
+  endFailed: "ルームを終えられませんでした。もう一度お試しください。",
+  commentGone: "今のルームの記録に、そのコメントがありません。",
   writeFailed:
     "この Mac にコメントを保存できませんでした。ディスクの空き容量を確かめて、アプリを開き直してください。",
   encryptionUnavailable: "ルームの鍵を保存できません。この環境では OS の暗号化が使えません。",
