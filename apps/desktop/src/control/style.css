@@ -172,8 +172,9 @@ body::before {
   flex-direction: column;
   gap: var(--space-4);
   min-height: 0;
-  /* 縦に流れる枠は影を切るので、昼のカードのずらした影 (4px) の分だけ右と下に余白を取る。 */
-  padding: 0 var(--space-1) var(--space-1) 0;
+  /* 縦に流れる枠は、はみ出す影とフォーカスの枠 (どちらも 4px) を切るので、その分の余白を取る。左は同じだけ外へ広げ、中身の位置を変えない。 */
+  margin-left: calc(-1 * var(--space-1));
+  padding: 0 var(--space-1) var(--space-1);
   overflow-y: auto;
 }
 
@@ -304,6 +305,8 @@ input[type="text"]::placeholder {
 }
 
 select.display-select {
+  overflow: hidden;
+  text-overflow: ellipsis;
   min-height: 36px;
   padding: 0 var(--space-3);
   border: var(--border-w) solid var(--line-strong);
