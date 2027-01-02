@@ -3,6 +3,7 @@ import type { Comment, SealedComment, ServerConfig, ServerEvent } from "@gayagay
 import type {
   ControlEvent,
   OverlayEvent,
+  QuizOpenResult,
   QuizStartResult,
   RoomSession,
   RoomState,
@@ -61,6 +62,8 @@ type HeldRoom = {
 export class RoomController {
   private state: RoomState = initialRoomState;
   private held: HeldRoom | undefined;
+  /** 出題を送って、サーバーの受理を待っている問題の ID。 */
+  private startingQuizId: string | undefined;
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly connection: HostConnection;
   private readonly quiz: QuizController;
@@ -80,19 +83,19 @@ export class RoomController {
       emitControl: deps.emitControl,
       emitOverlay: deps.emitOverlay,
       now: () => Date.now(),
-      monotonicNow: () => performance.now(),
       newId: () => crypto.randomUUID(),
     });
     this.connection = new HostConnection({
       onEvent: (event) => this.handleServerEvent(event),
       onStatus: (status) => {
         if (status === "connecting" && this.held) this.held.lastAcked = 0;
+        // 返事を待っている出題は、つながっていないあいだは返事を受け取れない。
+        if (status !== "connected") this.quiz.connectionLost();
         this.dispatch({ type: SOCKET_EVENT[status] });
       },
       onUnauthorized: () =>
         this.dispatch({ type: "unauthorized", message: deps.texts.unauthorized }),
       onGone: () => this.dispatch({ type: "gone" }),
-      onPolicyViolation: () => this.quiz.serverRejectedQuiz(),
     });
   }
 
@@ -100,7 +103,7 @@ export class RoomController {
   initialControlEvents(): readonly ControlEvent[] {
     return [
       { type: "state", state: this.state },
-      { type: "history", comments: this.held?.log?.comments() ?? [] },
+      this.historyEvent(),
       ...this.quiz.controlEvents(),
       this.quizzes.controlEvent(),
       // 壊れた一覧を読めなかった理由は、窓が読み込み直しても見えるように、ここで毎回出す。
@@ -224,6 +227,13 @@ export class RoomController {
 
   /** `rawInput` は操作窓から来た値なので、使う前に検証する。 */
   saveQuiz(rawInput: unknown): Promise<QuizStartResult> {
+    // 操作窓の表示が届く前の操作に備える。出題を送っている問題の書き換えは断る (ほかの問題は変えられる)。
+    if (
+      this.startingQuizId !== undefined &&
+      (rawInput as { id?: unknown } | null)?.id === this.startingQuizId
+    ) {
+      return Promise.resolve({ ok: false, message: this.deps.texts.quizEditWhileOpening });
+    }
     return this.quizzes.save(rawInput);
   }
 
@@ -237,6 +247,9 @@ export class RoomController {
   }
 
   deleteQuiz(id: string): Promise<void> {
+    if (id === this.startingQuizId) {
+      return Promise.reject(new UserFacingError(this.deps.texts.quizEditWhileOpening));
+    }
     return this.quizzes.remove(id);
   }
 
@@ -244,13 +257,28 @@ export class RoomController {
     return this.quizzes.move(id, toIndex);
   }
 
-  /** 用意した問題を出す。出題を始められたときだけ「出した」に入れる。 */
-  startPreparedQuiz(id: string): QuizStartResult {
+  /**
+   * 用意した問題を出す。サーバーが受理するまで待ち、出題が開いたときだけ「出した」に入れる。
+   * 待つあいだに問題が一覧から消えていたら、出題は開くが、「出した」には入れない (一覧に無い ID を覚えない)。
+   */
+  async startPreparedQuiz(id: string): Promise<QuizOpenResult> {
     const prepared = this.quizzes.find(id);
     if (!prepared) return { ok: false, message: this.deps.texts.quizGone };
-    const result = this.quiz.start(prepared);
-    if (result.ok) this.quizzes.markAsked(id);
-    return result;
+    // 待ちに入ったときだけ、この問題を「出題を始めているところ」にする (断られた出題が、別の出題の待ちを塞がない)。
+    const owner = this.startingQuizId === undefined;
+    if (owner) this.startingQuizId = id;
+    try {
+      const result = await this.quiz.start(prepared);
+      if (result.ok && this.quizzes.find(id)) this.quizzes.markAsked(id);
+      return result;
+    } finally {
+      if (owner) this.startingQuizId = undefined;
+    }
+  }
+
+  /** 操作窓のボタンを通らない出題 (ショートカット・メニューバー) が失敗した理由を出す。次の出題かルームを離れるまで残る。 */
+  notifyQuiz(message: string): void {
+    this.quiz.notify(message);
   }
 
   closeQuizNow(): void {
@@ -379,10 +407,16 @@ export class RoomController {
     this.expiryTimer = setTimeout(() => this.dispatch({ type: "tick", now: Date.now() }), wait);
   }
 
+  /** 操作窓向けの履歴。記録を開けているかも載せる (開けなかったルームは書き出せない)。 */
+  private historyEvent(): Extract<ControlEvent, { type: "history" }> {
+    const log = this.held?.log;
+    return { type: "history", comments: log?.comments() ?? [], exportable: log !== undefined };
+  }
+
   private broadcastHistory(): void {
-    const comments = this.held?.log?.comments() ?? [];
-    this.deps.emitControl({ type: "history", comments });
-    this.deps.emitOverlay({ type: "history", comments });
+    const event = this.historyEvent();
+    this.deps.emitControl(event);
+    this.deps.emitOverlay({ type: "history", comments: event.comments });
   }
 
   private handleServerEvent(event: ServerEvent): void {
@@ -396,6 +430,10 @@ export class RoomController {
     }
     if (event.type === "participants") {
       this.quiz.setParticipants(event.count);
+      return;
+    }
+    if (event.type === "quiz-open-result") {
+      this.quiz.handleOpenResult(event);
       return;
     }
     const isSnapshot = event.type === "snapshot";

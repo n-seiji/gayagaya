@@ -84,3 +84,15 @@ describe("残り時間の秒数", () => {
     expect(countdownSeconds(20_000, 25_000)).toBe(0);
   });
 });
+
+describe("出題の受理を待っているあいだ (opening)", () => {
+  it("出題・今すぐ閉じる・最終結果・スパチャ順位・表示を消す、のどれも使えない", () => {
+    expect(quizControls(connected, { kind: "opening" }, true)).toMatchObject({
+      canStart: false,
+      canClose: false,
+      canShowFinal: false,
+      canShowTippers: false,
+      canHide: false,
+    });
+  });
+});

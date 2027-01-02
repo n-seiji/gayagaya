@@ -26,7 +26,11 @@ import { mainTextsFor, type MainTexts } from "./main/texts";
 import { resolveServerUrl } from "./main/serverUrl";
 import { createControlWindow, createOverlayWindow } from "./main/windows";
 import { overlaySoundEnabled } from "./shared/overlaySound";
-import { QUIZ_ADVANCE_ACCELERATOR, shouldAcceptShortcut } from "./shared/quizShortcut";
+import {
+  QUIZ_ADVANCE_ACCELERATOR,
+  shortcutBaseAfterQuizChange,
+  shouldAcceptShortcut,
+} from "./shared/quizShortcut";
 import type {
   ControlEvent,
   DisplayInfo,
@@ -66,6 +70,15 @@ const emitControl = (event: ControlEvent): void => {
   const tippersBefore = hasTippers;
   hasTippers = hasTippersAfter(hasTippers, event);
   if (event.type !== "comment" && event.type !== "history") {
+    // 出題が開いた時刻を、入口を問わず起点にする (操作窓やメニューバーで始めた直後のショートカットで、発表まで飛ばさない)。
+    if (event.type === "quiz") {
+      lastAdvanceAt = shortcutBaseAfterQuizChange(
+        lastAdvanceAt,
+        controlState.quiz,
+        event.state,
+        performance.now(),
+      );
+    }
     controlState = applyControlEvent(controlState, event);
     refreshTray();
   } else if (hasTippers !== tippersBefore) {
@@ -87,24 +100,36 @@ const createController = (): RoomController => {
   });
 };
 
-/** 次の 1 手 (出題・正解を出す) を、操作窓のボタンと同じ判断で行う。進めたときだけ true。 */
-const advanceQuiz = (): boolean => {
-  const { room, quiz, quizzes, askedIds } = controlState;
-  const action = quizAdvance(room, quiz, quizzes, askedIds);
-  if (!action) return false;
-  if (action.kind === "close") {
-    controller.closeQuizNow();
-    return true;
+/**
+ * 次の 1 手 (出題・正解を出す) を、操作窓のボタンと同じ判断で行う。進めたときだけ true。
+ * 出題はサーバーの受理を待つあいだ、クイズの状態が opening になり、`quizAdvance` は何も返さない
+ * (操作窓から始めた出題の待ちも同じ。2 回目の操作は、何もせず false を返す)。
+ */
+const advanceQuiz = async (): Promise<boolean> => {
+  try {
+    const { room, quiz, quizzes, askedIds } = controlState;
+    const action = quizAdvance(room, quiz, quizzes, askedIds);
+    if (!action) return false;
+    if (action.kind === "close") {
+      controller.closeQuizNow();
+      return true;
+    }
+    const result = await controller.startPreparedQuiz(action.quiz.id);
+    // message が null の失敗は、ルームを離れて捨てられた出題。知らせるものは無い。
+    if (!result.ok && result.message !== null) {
+      controller.notifyQuiz(result.message);
+    }
+    return result.ok;
+  } catch (error) {
+    console.error(error);
+    return false;
   }
-  const result = controller.startPreparedQuiz(action.quiz.id);
-  if (!result.ok) emitControl({ type: "quiz-notice", message: result.message });
-  return result.ok;
 };
 
-// 時刻を覚えるのは進めたときだけ。何も起きなかった押下 (出題の失敗を含む) のあとは、すぐ押し直せる。
-const advanceByShortcut = (): void => {
-  const now = performance.now();
-  if (shouldAcceptShortcut(lastAdvanceAt, now) && advanceQuiz()) lastAdvanceAt = now;
+// 出題が開いた時刻は `emitControl` が覚える。ここで覚えるのは、正解を出した (閉じた) とき。何も起きなかった押下 (出題の失敗を含む) のあとは、すぐ押し直せる。
+const advanceByShortcut = async (): Promise<void> => {
+  if (!shouldAcceptShortcut(lastAdvanceAt, performance.now())) return;
+  if (await advanceQuiz()) lastAdvanceAt = performance.now();
 };
 
 const showControlWindow = (): void => {
@@ -157,7 +182,7 @@ const createTray = (): Tray => {
 const registerQuizShortcut = (): void => {
   const registered = (() => {
     try {
-      return globalShortcut.register(QUIZ_ADVANCE_ACCELERATOR, advanceByShortcut);
+      return globalShortcut.register(QUIZ_ADVANCE_ACCELERATOR, () => void advanceByShortcut());
     } catch (error) {
       console.error(error);
       return false;

@@ -209,6 +209,13 @@ export const serverEventSchema = v.variant("type", [
     user: sessionUserSchema,
     elapsedMs: v.pipe(v.number(), v.integer(), v.minValue(0)),
   }),
+  // `quiz-open` への返事。送ってきたホストの接続だけに届く。受理したら参加者へ配る前に返す (最初の答えより必ず先にホストへ届く)。
+  // 間隔が短すぎて捨てたときは accepted が false で、接続は閉じず、書き込みも配信もしない。
+  v.object({
+    type: v.literal("quiz-open-result"),
+    quizId: quizIdSchema,
+    accepted: v.boolean(),
+  }),
   // いまつながっている参加者の接続の数。ホストがつながったときと、増減したときに届く。名前も ID も載せない。
   // 古いアプリ (0.0.7 まで) はこの種類を知らず、検証に落ちたメッセージとして捨てる (接続は切れない)。
   v.object({

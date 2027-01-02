@@ -26,9 +26,13 @@ describe("hasTippersAfter", () => {
   });
 
   it("history は全部から数え直す (削除や終了で false に戻る)", () => {
-    expect(hasTippersAfter(true, { type: "history", comments: [comment(1, null)] })).toBe(false);
-    expect(hasTippersAfter(false, { type: "history", comments: [comment(1, 100)] })).toBe(true);
-    expect(hasTippersAfter(true, { type: "history", comments: [] })).toBe(false);
+    expect(
+      hasTippersAfter(true, { type: "history", comments: [comment(1, null)], exportable: true }),
+    ).toBe(false);
+    expect(
+      hasTippersAfter(false, { type: "history", comments: [comment(1, 100)], exportable: true }),
+    ).toBe(true);
+    expect(hasTippersAfter(true, { type: "history", comments: [], exportable: true })).toBe(false);
   });
 
   it("コメントに関係ないイベントでは変えない", () => {

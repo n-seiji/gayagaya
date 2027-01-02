@@ -148,7 +148,6 @@ type Recorded = {
   statuses: ConnectionStatus[];
   unauthorized: number;
   gone: number;
-  policyViolations: number;
 };
 
 const setup = (fetchImpl: () => Promise<Response>) => {
@@ -161,14 +160,12 @@ const setup = (fetchImpl: () => Promise<Response>) => {
     statuses: [],
     unauthorized: 0,
     gone: 0,
-    policyViolations: 0,
   };
   const connection = new HostConnection({
     onEvent: (e) => recorded.events.push(e),
     onStatus: (s) => recorded.statuses.push(s),
     onUnauthorized: () => (recorded.unauthorized += 1),
     onGone: () => (recorded.gone += 1),
-    onPolicyViolation: () => (recorded.policyViolations += 1),
   });
   return { fetchMock, recorded, connection };
 };
@@ -253,28 +250,16 @@ describe("HostConnection", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("1008 で閉じられたら、サーバーが拒んだことを知らせたうえで、ほかの切断と同じように再接続する", async () => {
+  it("1008 で閉じられても、ほかの切断と同じように再接続する", async () => {
     const { fetchMock, recorded, connection } = setup(async () => Response.json({ ticket: "t" }));
     connection.start(config);
     await flushMicrotasks();
     const socket = FakeSocket.instances[0] as FakeSocket;
     socket.emit("open");
     socket.emit("close", { code: 1008 });
-    expect(recorded.policyViolations).toBe(1);
     expect(recorded.statuses.at(-1)).toBe("disconnected");
     await vi.advanceTimersByTimeAsync(1000);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    connection.stop();
-  });
-
-  it("1006 など、1008 以外の切断では知らせない", async () => {
-    const { recorded, connection } = setup(async () => Response.json({ ticket: "t" }));
-    connection.start(config);
-    await flushMicrotasks();
-    const socket = FakeSocket.instances[0] as FakeSocket;
-    socket.emit("open");
-    socket.emit("close", { code: 1006 });
-    expect(recorded.policyViolations).toBe(0);
     connection.stop();
   });
 

@@ -18,6 +18,7 @@ import { quizPrompt } from "../shared/quizPrompt";
 import { dropIndex, trackOpenId, turnEndKind, turnQuiz } from "../shared/quizList";
 import type {
   PreparedQuiz,
+  QuizOpenResult,
   QuizStartResult,
   QuizState,
   RoomState,
@@ -42,7 +43,7 @@ export type QuizApi = Readonly<{
   setAllSeconds: (seconds: number) => Promise<QuizStartResult>;
   remove: (id: string) => Promise<void>;
   move: (id: string, toIndex: number) => Promise<void>;
-  start: (id: string) => Promise<QuizStartResult>;
+  start: (id: string) => Promise<QuizOpenResult>;
   closeNow: () => Promise<void>;
   showFinalResults: () => Promise<void>;
   showSuperchatRanking: () => Promise<void>;
@@ -116,11 +117,14 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   let editing: { id: string | null } | null = null;
   let bulkOpen = false;
   let starting = false;
+  let saving = false;
   let dragId: string | undefined;
   /** キーボードで動かした行の ID。作り直した一覧で、この行の取っ手にフォーカスを戻す。 */
   let focusGripId: string | undefined;
   let startButtons: HTMLButtonElement[] = [];
-  let rendered: { quizzes: unknown; askedIds: readonly string[]; open: boolean } | undefined;
+  let rendered:
+    | { quizzes: unknown; askedIds: readonly string[]; open: boolean; opening: boolean }
+    | undefined;
   let openId: string | undefined;
   /** 「次の番」の代わりに、操作する人が選んだ行。この窓の中だけで持つ。 */
   let selectedId: string | undefined;
@@ -197,6 +201,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
         return;
       }
       editorError.textContent = "";
+      saving = true;
       save.disabled = true;
       const id = editing?.id;
       void api
@@ -207,7 +212,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
         })
         .catch(onFailure)
         .finally(() => {
-          save.disabled = false;
+          saving = false;
+          save.disabled = current.quiz.kind === "opening";
         });
     },
     "quiz-save",
@@ -264,7 +270,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
     void api
       .start(id)
       .then((result) => {
-        if (!result.ok) startError.textContent = result.message;
+        if (!result.ok) startError.textContent = result.message ?? "";
       })
       .catch(onFailure)
       .finally(() => {
@@ -389,7 +395,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
       () => openEditor(quiz.id),
       "quiz-icon quiz-edit",
     );
-    edit.disabled = editing !== null || bulkOpen;
+    edit.disabled = editing !== null || bulkOpen || current.quiz.kind === "opening";
 
     if (!expanded) {
       const mark = el("span", "quiz-num", String(number));
@@ -581,7 +587,7 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
       quiz.kind === "open"
         ? trackOpenId(openId, rendered?.askedIds ?? [], askedIds, quizzes)
         : undefined;
-    rendered = { quizzes, askedIds, open: quiz.kind === "open" };
+    rendered = { quizzes, askedIds, open: quiz.kind === "open", opening: quiz.kind === "opening" };
     // 作り直しで取っ手が外れると dragend が届かないので、ここで終わらせる。
     dragId = undefined;
     clearDropMarks();
@@ -600,8 +606,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
       editing?.id === item.id ? editorRow() : row(item, index, item.id === expandedId),
     );
     if (editing?.id === null) rows.push(editorRow());
-    // 出題中の問題が一覧から消えていても、状況と「Close now」の置き場は残す。
-    if (open && !quizzes.some((item) => item.id === openId)) {
+    // 出題中の問題が一覧から消えていても、編集中で行が編集欄に替わっていても、状況と「Close now」の置き場は残す。
+    if (open && (editing?.id === openId || !quizzes.some((item) => item.id === openId))) {
       const orphan = el("li", "quiz-card");
       orphan.append(live);
       rows.unshift(orphan);
@@ -646,6 +652,10 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
   function applyControls(): void {
     const controls = quizControls(current.room, current.quiz, current.hasTippers);
     for (const node of startButtons) node.disabled = !controls.canStart || starting;
+    // 出題を送っているあいだは、問題の保存と削除も止める (どの問題を送っているかは main が持ち、ほかの問題は main が通す)。
+    const opening = current.quiz.kind === "opening";
+    save.disabled = opening || saving;
+    remove.disabled = opening;
     closeNow.disabled = !controls.canClose;
     showFinal.disabled = !controls.canShowFinal;
     showTippers.disabled = !controls.canShowTippers;
@@ -670,7 +680,8 @@ export const createQuizPanel = (api: QuizApi, onFailure: (error: unknown) => voi
       rendered === undefined ||
       rendered.quizzes !== current.quizzes ||
       rendered.askedIds !== current.askedIds ||
-      rendered.open !== open
+      rendered.open !== open ||
+      rendered.opening !== (current.quiz.kind === "opening")
     ) {
       renderBody();
     } else {

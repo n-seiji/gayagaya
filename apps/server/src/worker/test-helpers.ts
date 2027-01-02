@@ -152,10 +152,16 @@ export const connectHostWs = async (room: RoomCreated) => {
   // 参加者の人数 (`participants`) は別に控える。コメントなどの件数を数える既存のテストが、人数の通知で数え違えないように。
   const events: ServerEvent[] = [];
   const participantCounts: number[] = [];
+  // `quiz-open` への返事も別に控える (件数を数える既存のテストが、返事で数え違えないように)。
+  const openResults: ServerEvent[] = [];
+  // 届いた順の全部。返事と答えのどちらが先に届いたかを見るとき用。
+  const sequence: ServerEvent[] = [];
   let closed = false;
   ws.addEventListener("message", (event) => {
     const parsed = v.parse(serverEventSchema, JSON.parse(event.data as string));
+    sequence.push(parsed);
     if (parsed.type === "participants") participantCounts.push(parsed.count);
+    else if (parsed.type === "quiz-open-result") openResults.push(parsed);
     else events.push(parsed);
   });
   ws.addEventListener("close", () => {
@@ -168,7 +174,15 @@ export const connectHostWs = async (room: RoomCreated) => {
     }
     throw new Error(`expected ${count} events, got ${events.length}`);
   };
-  return { ws, events, participantCounts, waitForCount, isClosed: () => closed };
+  return {
+    ws,
+    events,
+    participantCounts,
+    openResults,
+    sequence,
+    waitForCount,
+    isClosed: () => closed,
+  };
 };
 
 /** 新しく接続して、最初の snapshot に載っているコメントを返す。 */

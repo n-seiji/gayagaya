@@ -76,6 +76,14 @@ describe("buildQuizMenuTemplate", () => {
     expect(template[tippers]?.enabled).toBe(false);
   });
 
+  it("出題の受理を待つあいだは、進める・最終結果・金額ランキングをどれも使えない", () => {
+    const template = items({ quiz: { kind: "opening" }, askedIds: ["q1"] });
+    expect(template[status]?.label).toBe("出題を始めています");
+    expect(template[advance]?.enabled).toBe(false);
+    expect(template[final]?.enabled).toBe(false);
+    expect(template[tippers]?.enabled).toBe(false);
+  });
+
   it("発表中は、発表中と出し、次の問題を出せる", () => {
     const template = items({ quiz: { kind: "revealed" }, askedIds: ["q1"] });
     expect(template[status]?.label).toBe("問題 1/3 正解発表中");
